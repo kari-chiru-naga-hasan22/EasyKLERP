@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.local
+.env.*.local
+__pycache__/
+*.pyc
+.pytest_cache/
+.vercel/
+.venv/
+venv/
+EasyKLERP/
+test_cap.png
+*.tsbuildinfo
+*.log
