@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import time
 from datetime import datetime, timezone
+from urllib.parse import quote, unquote
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 
 from api.auth import KLERPClient, router as auth_router
 from api.cache import get_cached, invalidate_user_cache, set_cached
@@ -12,7 +16,15 @@ from api.scrapers.attendance import fetch_attendance, fetch_attendance_register_
 from api.scrapers.cgpa import fetch_cgpa
 from api.scrapers.counselling import fetch_counselling
 from api.scrapers.courses import fetch_courses_and_internals, fetch_handout_content
-from api.scrapers.exams import fetch_exams_bundle
+from api.scrapers.exams import (
+    fetch_exams_bundle,
+    fetch_qp_components,
+    fetch_qp_courses,
+    fetch_qp_options,
+    is_safe_booklet_url,
+    parse_booklet_page,
+    parse_qp_paper_html,
+)
 from api.scrapers.fees import fetch_fees_overview, fetch_global_fee_catalog
 from api.scrapers.hallticket import fetch_hallticket
 from api.scrapers.profile import fetch_full_profile, fetch_profile_summary_fast
@@ -22,6 +34,12 @@ from api.term_detector import (
     match_dropdown_options,
     parse_admission_date,
 )
+
+try:
+    import fitz
+except ImportError:
+    fitz = None
+
 
 app = FastAPI(title="EasyKLERP API", version="1.0.0")
 
@@ -211,6 +229,324 @@ async def api_exams(
     result = {"synced_at": _now_iso(), "relogged": client.relogged, **data}
     set_cached(cache_key, result)
     return result
+
+
+_BOOKLET_PDF_CACHE: dict[str, tuple[float, bytes]] = {}
+
+
+def _get_cached_booklet_pdf(url: str, ttl: float = 3600.0) -> bytes | None:
+    now = time.time()
+    if url in _BOOKLET_PDF_CACHE:
+        cached_time, data = _BOOKLET_PDF_CACHE[url]
+        if now - cached_time < ttl:
+            return data
+        del _BOOKLET_PDF_CACHE[url]
+    return None
+
+
+def _set_cached_booklet_pdf(url: str, data: bytes) -> None:
+    if len(_BOOKLET_PDF_CACHE) > 12:
+        oldest = min(_BOOKLET_PDF_CACHE.keys(), key=lambda k: _BOOKLET_PDF_CACHE[k][0])
+        del _BOOKLET_PDF_CACHE[oldest]
+    _BOOKLET_PDF_CACHE[url] = (time.time(), data)
+
+
+@app.get("/api/exams/booklet")
+async def api_exams_booklet(
+    request: Request,
+    response: Response,
+    url: str = Query(..., description="Encoded booklet page URL from KLERP"),
+):
+    """
+    Fetch evaluated answer script booklet details and scorecard.
+    Validates URL host against trusted KLERP domains to prevent SSRF.
+    """
+    raw_url = unquote(url).strip()
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid booklet URL host.")
+
+    client = KLERPClient(request, response)
+    try:
+        page_res = await client.get(raw_url)
+        if page_res.status_code != 200:
+            raise HTTPException(status_code=page_res.status_code, detail="Failed to fetch booklet from KLERP.")
+
+        data = parse_booklet_page(page_res.text)
+        pdf_url = data.get("pdf_url")
+
+        total_pages = 0
+        if pdf_url and is_safe_booklet_url(pdf_url):
+            # Fetch or retrieve cached PDF to calculate total pages
+            pdf_bytes = _get_cached_booklet_pdf(pdf_url)
+            if not pdf_bytes:
+                pdf_res = await client.get(pdf_url)
+                if pdf_res.status_code == 200 and pdf_res.content.startswith(b"%PDF"):
+                    pdf_bytes = pdf_res.content
+                    _set_cached_booklet_pdf(pdf_url, pdf_bytes)
+
+            if pdf_bytes and fitz:
+                try:
+                    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                    total_pages = doc.page_count
+                    doc.close()
+                except Exception:
+                    total_pages = 1
+            elif pdf_bytes:
+                # Basic PDF page count fallback if fitz is unavailable
+                total_pages = max(1, len(re.findall(rb"/Type\s*/Page[^s]", pdf_bytes)))
+
+        data["total_pages"] = total_pages
+        data["pdf_proxy_url"] = f"/api/exams/booklet/pdf?url={quote(pdf_url)}" if pdf_url else ""
+        data["pages"] = [
+            {
+                "page_number": p,
+                "image_proxy_url": f"/api/exams/booklet/page?url={quote(pdf_url)}&page={p}",
+            }
+            for p in range(1, total_pages + 1)
+        ]
+        return data
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/booklet/page")
+async def api_exams_booklet_page(
+    request: Request,
+    response: Response,
+    url: str = Query(..., description="Target image or PDF URL"),
+    page: int = Query(default=1, ge=1, description="1-indexed page number"),
+):
+    """
+    Proxy an individual booklet page as a JPEG image or binary image.
+    Prevents SSRF and caches PDF binary in memory.
+    """
+    raw_url = unquote(url).strip()
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid target URL host.")
+
+    client = KLERPClient(request, response)
+    try:
+        content_bytes = _get_cached_booklet_pdf(raw_url)
+        content_type = "application/pdf"
+        if not content_bytes:
+            res = await client.get(raw_url)
+            if res.status_code != 200:
+                raise HTTPException(status_code=res.status_code, detail="Failed to fetch page asset.")
+            content_bytes = res.content
+            content_type = res.headers.get("content-type", "")
+
+        # If already an image, return it directly
+        if "image" in content_type and not content_bytes.startswith(b"%PDF"):
+            return Response(
+                content=content_bytes,
+                media_type=content_type,
+                headers={"Cache-Control": "private, max-age=3600"},
+            )
+
+        # PDF rendering using PyMuPDF (fitz)
+        _set_cached_booklet_pdf(raw_url, content_bytes)
+        if fitz:
+            try:
+                doc = fitz.open(stream=content_bytes, filetype="pdf")
+                p_idx = max(0, min(page - 1, doc.page_count - 1))
+                page_obj = doc.load_page(p_idx)
+                # 150 DPI provides crisp handwriting clarity without excessive payload (~250-400KB)
+                pix = page_obj.get_pixmap(dpi=150)
+                jpeg_bytes = pix.tobytes("jpeg")
+                doc.close()
+                return Response(
+                    content=jpeg_bytes,
+                    media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"},
+                )
+            except Exception as e:
+                # If rendering failed, return raw PDF stream
+                pass
+
+        return Response(
+            content=content_bytes,
+            media_type="application/pdf",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/booklet/pdf")
+async def api_exams_booklet_pdf(
+    request: Request,
+    response: Response,
+    url: str = Query(..., description="Target PDF URL"),
+):
+    """Direct inline PDF viewer proxy with caching."""
+    raw_url = unquote(url).strip()
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid target URL host.")
+
+    client = KLERPClient(request, response)
+    try:
+        content_bytes = _get_cached_booklet_pdf(raw_url)
+        if not content_bytes:
+            res = await client.get(raw_url)
+            if res.status_code != 200:
+                raise HTTPException(status_code=res.status_code, detail="Failed to fetch booklet PDF.")
+            content_bytes = res.content
+            _set_cached_booklet_pdf(raw_url, content_bytes)
+
+        return Response(
+            content=content_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": "inline; filename=answer_booklet.pdf",
+                "Cache-Control": "private, max-age=3600",
+            },
+        )
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/qp/options")
+async def api_exams_qp_options(
+    request: Request,
+    response: Response,
+    refresh: bool = Query(default=False),
+):
+    """Fetch academic year, semester, and exam regularity dropdown options for Question Papers."""
+    client = KLERPClient(request, response)
+    cache_key = f"{client.username}:qp_options"
+    if not refresh:
+        cached = get_cached(cache_key, ttl=3600.0)
+        if cached:
+            return cached
+
+    try:
+        data = await fetch_qp_options(client)
+        result = {"synced_at": _now_iso(), **data}
+        set_cached(cache_key, result)
+        return result
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/qp/courses")
+async def api_exams_qp_courses(
+    request: Request,
+    response: Response,
+    year_id: str = Query(...),
+    sem_id: str = Query(...),
+    exam_type: str = Query(default="1"),
+    refresh: bool = Query(default=False),
+):
+    """Fetch registered courses for the chosen term via KLERP getcoursesjax."""
+    client = KLERPClient(request, response)
+    cache_key = f"{client.username}:qp_courses:{year_id}:{sem_id}:{exam_type}"
+    if not refresh:
+        cached = get_cached(cache_key, ttl=1800.0)
+        if cached:
+            return cached
+
+    try:
+        courses = await fetch_qp_courses(client, year_id=year_id, sem_id=sem_id, exam_type=exam_type)
+        result = {"synced_at": _now_iso(), "courses": courses}
+        set_cached(cache_key, result)
+        return result
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/qp/list")
+async def api_exams_qp_list(
+    request: Request,
+    response: Response,
+    year_id: str = Query(...),
+    sem_id: str = Query(...),
+    course_id: str = Query(...),
+    exam_type: str = Query(default="1"),
+    refresh: bool = Query(default=False),
+):
+    """Fetch question paper component rows for the selected course."""
+    client = KLERPClient(request, response)
+    cache_key = f"{client.username}:qp_list:{year_id}:{sem_id}:{course_id}:{exam_type}"
+    if not refresh:
+        cached = get_cached(cache_key, ttl=1800.0)
+        if cached:
+            return cached
+
+    try:
+        data = await fetch_qp_components(
+            client,
+            year_id=year_id,
+            sem_id=sem_id,
+            course_id=course_id,
+            exam_type=exam_type,
+        )
+        result = {"synced_at": _now_iso(), **data}
+        set_cached(cache_key, result)
+        return result
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/qp/paper")
+async def api_exams_qp_paper(
+    request: Request,
+    response: Response,
+    url: str = Query(..., description="Encoded question paper URL from KLERP"),
+):
+    """Fetch and return parsed question paper (HTML or PDF). SSRF validated."""
+    raw_url = unquote(url).strip()
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid question paper URL host.")
+
+    client = KLERPClient(request, response)
+    try:
+        res = await client.get(raw_url)
+        if res.status_code != 200:
+            raise HTTPException(status_code=res.status_code, detail="Failed to fetch question paper from KLERP.")
+
+        c_type = res.headers.get("content-type", "").lower()
+        if res.content.startswith(b"%PDF") or "application/pdf" in c_type:
+            # Return streaming PDF
+            return StreamingResponse(
+                io.BytesIO(res.content),
+                media_type="application/pdf",
+                headers={"Content-Disposition": "inline; filename=question_paper.pdf"},
+            )
+
+        # Parse HTML question paper
+        parsed = parse_qp_paper_html(res.text)
+        return parsed
+    finally:
+        await client.close()
+
+
+@app.get("/api/exams/qp/asset")
+async def api_exams_qp_asset(
+    request: Request,
+    response: Response,
+    url: str = Query(..., description="Target image or asset URL"),
+):
+    """Proxy individual diagram/equation images embedded in question papers."""
+    raw_url = unquote(url).strip()
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid asset URL host.")
+
+    client = KLERPClient(request, response)
+    try:
+        res = await client.get(raw_url)
+        if res.status_code != 200:
+            raise HTTPException(status_code=res.status_code, detail="Failed to fetch question paper asset.")
+
+        c_type = res.headers.get("content-type", "image/png")
+        return Response(
+            content=res.content,
+            media_type=c_type,
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
+    finally:
+        await client.close()
+
+
 
 
 @app.get("/api/fees")

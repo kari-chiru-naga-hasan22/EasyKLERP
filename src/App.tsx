@@ -424,7 +424,9 @@ export const App: React.FC = () => {
       {route === "courses" && (
         <CoursesPage courses={courses?.courses || []} loading={moduleLoading} />
       )}
-      {route === "exams" && <ExamsPage exams={exams} loading={moduleLoading} />}
+      {route === "exams" && (
+        <ExamsPage exams={exams} loading={moduleLoading} isDemo={demoMode} />
+      )}
       {route === "fees" && (
         <FeesPage
           fees={fees}

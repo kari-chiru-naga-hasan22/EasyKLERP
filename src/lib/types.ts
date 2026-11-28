@@ -120,13 +120,129 @@ export interface CoursesResponse {
   courses: CourseItem[];
 }
 
+export interface BookletPage {
+  page_number: number;
+  image_proxy_url: string;
+}
+
+export interface BookletQuestion {
+  question_no: string;
+  max_marks: number;
+  obtained_marks: number | null;
+  not_attempted: boolean;
+  remarks: string;
+  evaluator_name?: string;
+  evaluator_uniid?: string;
+}
+
+export interface BookletSummary {
+  total_obtained: number;
+  attempted_max: number;
+  paper_max: number;
+  attempted_count: number;
+  not_attempted_count: number;
+  remarks_count: number;
+}
+
+export interface BookletResponse {
+  title: string;
+  student_name: string;
+  pdf_url?: string;
+  pdf_proxy_url?: string;
+  total_pages: number;
+  pages: BookletPage[];
+  questions: BookletQuestion[];
+  summary: BookletSummary;
+}
+
+export interface AnswerScriptItem {
+  course_code?: string;
+  course_name?: string;
+  academic_year?: string;
+  semester?: string;
+  study_year?: string;
+  type?: string;
+  exam?: string;
+  eval_no?: string;
+  booklet_url?: string;
+  revaluation_available?: boolean;
+  revaluation_url?: string;
+  [key: string]: any;
+}
+
 export interface ExamsResponse {
   synced_at: string;
   end_results: Record<string, string>[];
   seating: Record<string, string>[];
-  answer_scripts: Record<string, string>[];
+  answer_scripts: AnswerScriptItem[];
   online_exams: Record<string, string>[];
 }
+
+export interface QpOptionItem {
+  id: string;
+  label: string;
+}
+
+export interface QpOptionsResponse {
+  synced_at: string;
+  sprofile_id: string;
+  academic_years: QpOptionItem[];
+  semesters: QpOptionItem[];
+  exam_types: QpOptionItem[];
+}
+
+export interface QpCourseItem {
+  id: string;
+  code: string;
+  name: string;
+  label: string;
+}
+
+export interface QpComponentItem {
+  exam: string;
+  type: string;
+  mode: string;
+  set_no: number | null;
+  assigned: boolean;
+  question_codes: string[];
+  raw_questions_label: string;
+  qp_url: string | null;
+}
+
+export interface QpListResponse {
+  synced_at: string;
+  course_code: string;
+  course_name: string;
+  components: QpComponentItem[];
+}
+
+export interface QpQuestionItem {
+  q_no: string;
+  marks: number;
+  co: string;
+  co_btl: string;
+  coi_btl: string;
+  plain_text: string;
+  html_content: string;
+}
+
+export interface QpPaperResponse {
+  title: string;
+  degree: string;
+  academic_year: string;
+  course_code: string;
+  course_name: string;
+  set_no: number | null;
+  time: string;
+  max_marks: number;
+  instructions: string;
+  total_questions: number;
+  questions: QpQuestionItem[];
+  raw_html?: string;
+  is_pdf?: boolean;
+  pdf_url?: string;
+}
+
 
 export interface FeeStructureTable {
   title: string;

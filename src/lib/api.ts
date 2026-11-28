@@ -1,4 +1,5 @@
 import {
+  DEMO_BOOKLET,
   DEMO_BOOTSTRAP,
   DEMO_CGPA,
   DEMO_COUNSELLING,
@@ -8,11 +9,16 @@ import {
   DEMO_FEES,
   DEMO_HALLTICKET,
   DEMO_PROFILE,
+  DEMO_QP_COURSES,
+  DEMO_QP_LIST,
+  DEMO_QP_OPTIONS,
+  DEMO_QP_PAPER,
   DEMO_SUBJECTS_CURRENT,
   DEMO_TIMETABLE,
 } from "./demoData";
 import type {
   AttendanceResponse,
+  BookletResponse,
   BootstrapResponse,
   CgpaResponse,
   CounsellingResponse,
@@ -22,6 +28,10 @@ import type {
   FeesResponse,
   HallticketResponse,
   ProfileResponse,
+  QpCourseItem,
+  QpListResponse,
+  QpOptionsResponse,
+  QpPaperResponse,
   TimetableResponse,
 } from "./types";
 
@@ -115,6 +125,70 @@ export const api = {
     if (refresh) params.refresh = "true";
     const qs = new URLSearchParams(params);
     return fetchJson<ExamsResponse>(`/api/exams?${qs.toString()}`);
+  },
+
+  booklet: async (url: string, demo = false): Promise<BookletResponse> => {
+    if (demo || url.startsWith("#demo")) {
+      return { ...DEMO_BOOKLET };
+    }
+    const params = new URLSearchParams({ url });
+    return fetchJson<BookletResponse>(`/api/exams/booklet?${params.toString()}`);
+  },
+
+  qpOptions: async (demo = false, refresh = false): Promise<QpOptionsResponse> => {
+    if (demo) return { ...DEMO_QP_OPTIONS, synced_at: new Date().toISOString() };
+    return fetchJson<QpOptionsResponse>(refresh ? "/api/exams/qp/options?refresh=true" : "/api/exams/qp/options");
+  },
+
+  qpCourses: async (
+    yearId: string,
+    semId: string,
+    examType = "1",
+    demo = false,
+    refresh = false
+  ): Promise<QpCourseItem[]> => {
+    if (demo) {
+      const key = `${yearId}-${semId}`;
+      return DEMO_QP_COURSES[key] || DEMO_QP_COURSES["29-1"] || [];
+    }
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId, exam_type: examType };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
+    const res = await fetchJson<{ courses: QpCourseItem[] }>(`/api/exams/qp/courses?${qs.toString()}`);
+    return res.courses || [];
+  },
+
+  qpList: async (
+    yearId: string,
+    semId: string,
+    courseId: string,
+    examType = "1",
+    demo = false,
+    refresh = false
+  ): Promise<QpListResponse> => {
+    if (demo) {
+      return {
+        ...DEMO_QP_LIST,
+        synced_at: new Date().toISOString(),
+      };
+    }
+    const params: Record<string, string> = {
+      year_id: yearId,
+      sem_id: semId,
+      course_id: courseId,
+      exam_type: examType,
+    };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
+    return fetchJson<QpListResponse>(`/api/exams/qp/list?${qs.toString()}`);
+  },
+
+  qpPaper: async (url: string, demo = false): Promise<QpPaperResponse> => {
+    if (demo || url.startsWith("#demo")) {
+      return { ...DEMO_QP_PAPER };
+    }
+    const params = new URLSearchParams({ url });
+    return fetchJson<QpPaperResponse>(`/api/exams/qp/paper?${params.toString()}`);
   },
 
   fees: async (demo: boolean, refresh = false): Promise<FeesResponse> => {
