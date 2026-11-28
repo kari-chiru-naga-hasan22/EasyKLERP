@@ -102,13 +102,13 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           </div>
         </div>
         <div className="rounded-xl border border-[#D99B26]/30 bg-[#141413] p-4">
-          <div className="text-xs text-[#EAB64D]">Borderline (75–84%)</div>
+          <div className="text-xs text-[#EAB64D]">Condonation (75–84%)</div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#EAB64D]">
             {warnCount}
           </div>
         </div>
         <div className="rounded-xl border border-[#D1493F]/30 bg-[#141413] p-4">
-          <div className="text-xs text-[#EC756C]">Condonation Risk (&lt;75%)</div>
+          <div className="text-xs text-[#EC756C]">Detention Risk (&lt;75%)</div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#EC756C]">
             {dangerCount}
           </div>
@@ -241,7 +241,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     <div className="rounded-lg border border-[#262523] bg-[#141413] p-4">
                       <div className="text-xs font-semibold text-[#F3F1EC] mb-2.5">
-                        Bunk & Recovery Thresholds (85% Safe vs 75% Condonation)
+                        Bunk & Recovery Thresholds (85% Safe vs 75% Detention Threshold)
                       </div>
                       <div className="space-y-2 text-xs font-mono tabular-nums">
                         {Object.keys(m.bunk_85).map((ltps) => {

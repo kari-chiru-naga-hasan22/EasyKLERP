@@ -79,9 +79,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
           <div className="mt-1 text-xs text-[#9B968E]">
             {riskSubjects.length > 0 ? (
-              <span className="text-[#EC756C]">{riskSubjects.length} below 75% condonation risk</span>
+              <span className="text-[#EC756C]">{riskSubjects.length} below 75% detention risk</span>
             ) : warnSubjects.length > 0 ? (
-              <span className="text-[#EAB64D]">{warnSubjects.length} borderline (75–84%)</span>
+              <span className="text-[#EAB64D]">{warnSubjects.length} condonation (75–84%)</span>
             ) : (
               <span className="text-[#4CC38A]">All {subjects.length} subjects ≥85% safe</span>
             )}
@@ -282,7 +282,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-[#D1493F]/40 bg-[#D1493F]/10 p-3 text-xs text-[#EC756C]">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                 <div>
-                  <strong>Condonation Alert:</strong>{" "}
+                  <strong>Detention Alert:</strong>{" "}
                   {riskSubjects.map((s) => `${s.course_code} (${s.modes[tcbrMode].percentage}%)`).join(", ")}.
                   Check the Attendance Register recovery calculator.
                 </div>
