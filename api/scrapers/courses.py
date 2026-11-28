@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 from urllib.parse import urljoin
 
@@ -12,8 +13,23 @@ INTERNALS_URL = "index.php?r=studentinfo%2Fstudentendexamresult%2Fgetstudentinte
 HANDOUTS_URL = "index.php?r=studentinfo%2Fstudentcoursemappingmasterinfoview%2Fgetstudentcourseshandouts"
 HANDOUTS_AJAX_URL = "index.php?r=studentinfo%2Fstudentcoursemappingmasterinfoview%2Fgetstudentcourseshandoutsbyid"
 
+# Standard KLERP component weights & max marks fallback when unfinalized (-1 or 0)
+COMPONENT_DEFAULTS: dict[str, dict[str, float]] = {
+    "semester in exam-i": {"max": 50.0, "weight": 12.0},
+    "semester in exam-ii": {"max": 50.0, "weight": 12.0},
+    "lab in semester exam": {"max": 50.0, "weight": 6.0},
+    "skill in-sem exam": {"max": 50.0, "weight": 6.0},
+    "continuous evaluation - lab exercise": {"max": 100.0, "weight": 6.0},
+    "skilling continuous evaluation": {"max": 100.0, "weight": 15.0},
+    "moocs review": {"max": 100.0, "weight": 4.0},
+    "alm": {"max": 100.0, "weight": 4.0},
+    "home assignment and textbook": {"max": 100.0, "weight": 4.0},
+    "sem in exam-quiz": {"max": 20.0, "weight": 2.0},
+    "tutorial": {"max": 100.0, "weight": 4.0},
+}
 
-def parse_internal_detail_page(html: str) -> dict[str, Any]:
+
+def parse_internal_detail_page(html: str, comp_name: str = "") -> dict[str, Any]:
     soup = BeautifulSoup(html, "html.parser")
     result: dict[str, Any] = {
         "max_marks": 0.0,
@@ -28,15 +44,75 @@ def parse_internal_detail_page(html: str) -> dict[str, Any]:
             lower_map = {k.lower(): v for k, v in row.items()}
             for key, val in lower_map.items():
                 if "max" in key and "mark" in key:
-                    result["max_marks"] = max(result["max_marks"], safe_float(val))
+                    f = safe_float(val)
+                    if f > 0:
+                        result["max_marks"] = max(result["max_marks"], f)
                 elif key == "weight" or "weightage" in key:
-                    result["weight"] = max(result["weight"], safe_float(val))
+                    f = safe_float(val)
+                    if f > 0:
+                        result["weight"] = max(result["weight"], f)
                 elif "weighted" in key:
-                    result["weighted_marks"] = safe_float(val)
+                    f = safe_float(val)
+                    if f > 0:
+                        result["weighted_marks"] = f
                 elif "total" in key or "obtained" in key or "scored" in key:
-                    result["total_marks"] = safe_float(val)
+                    f = safe_float(val)
+                    if f > 0:
+                        result["total_marks"] = f
                 elif key.startswith("co") and not key.startswith("course") and key.lower() not in ("co no", "co"):
-                    result["co_breakdown"].append({"co": key.upper(), "marks": safe_float(val)})
+                    f = safe_float(val)
+                    if f >= 0:
+                        result["co_breakdown"].append({"co": key.upper(), "marks": f})
+
+            # If total_marks <= 0 (e.g. KLERP put -1 or 'A' in summary), reconstruct from question marks or COs
+            if result["total_marks"] <= 0:
+                co_sum = sum(c["marks"] for c in result["co_breakdown"] if c["marks"] > 0)
+                if co_sum > 0:
+                    result["total_marks"] = round(co_sum, 2)
+                else:
+                    q_sum = 0.0
+                    found_q = False
+                    for k, v in row.items():
+                        lk = k.lower().strip()
+                        if lk in (
+                            "sno",
+                            "#",
+                            "coursecode",
+                            "coursedesc",
+                            "remarks",
+                            "student uniid",
+                            "max marks",
+                            "weight",
+                            "total marks",
+                            "weighted marks",
+                        ):
+                            continue
+                        if re.match(r"^[0-9]+(\s*[A-Za-z])?$", k.strip()) or re.match(r"^q[0-9]+", k.strip(), re.I):
+                            f = safe_float(v)
+                            # -2 means question option not attempted, -1 means absent
+                            if f > 0:
+                                q_sum += f
+                                found_q = True
+                    if found_q:
+                        result["total_marks"] = round(q_sum, 2)
+
+            # Fallback max marks & weight if unfinalized (-1 or 0)
+            cn_lower = comp_name.lower().strip()
+            def_info = COMPONENT_DEFAULTS.get(cn_lower, {})
+            if result["max_marks"] <= 0:
+                result["max_marks"] = def_info.get(
+                    "max",
+                    100.0 if any(c["marks"] > 25 for c in result["co_breakdown"]) else 50.0,
+                )
+            if result["weight"] <= 0:
+                result["weight"] = def_info.get("weight", 4.0)
+
+            # Fallback weighted marks if 0
+            if result["weighted_marks"] <= 0 and result["max_marks"] > 0 and result["total_marks"] > 0:
+                result["weighted_marks"] = round(
+                    (result["total_marks"] / result["max_marks"]) * result["weight"], 2
+                )
+
     return result
 
 
@@ -228,7 +304,7 @@ async def fetch_courses_and_internals(
         async with sem:
             try:
                 res = await client.get(url)
-                parsed = parse_internal_detail_page(res.text)
+                parsed = parse_internal_detail_page(res.text, comp_name=label)
                 return code, {"name": label, **parsed}
             except Exception:
                 return code, None
