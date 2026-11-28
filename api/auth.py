@@ -233,6 +233,7 @@ class KLERPClient:
         self.session_data = decrypt_payload(request.cookies.get(COOKIE_SESSION))
         self.creds_data = decrypt_payload(request.cookies.get(COOKIE_CREDS))
         self.relogged = False
+        self.username = (self.session_data or {}).get("username") or (self.creds_data or {}).get("username") or "student"
 
         if not self.session_data and not self.creds_data:
             # Check terminal ERP credentials if available locally
@@ -485,7 +486,11 @@ async def auth_login(payload: LoginRequest, request: Request, response: Response
 
 
 @router.post("/logout")
-async def auth_logout(response: Response):
+async def auth_logout(request: Request, response: Response):
+    from api.cache import invalidate_user_cache
+    session_data = decrypt_payload(request.cookies.get(COOKIE_SESSION))
+    if session_data and session_data.get("username"):
+        invalidate_user_cache(session_data["username"])
     response.delete_cookie(COOKIE_PREAUTH)
     response.delete_cookie(COOKIE_SESSION)
     response.delete_cookie(COOKIE_CREDS)

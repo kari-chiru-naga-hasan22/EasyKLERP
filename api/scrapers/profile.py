@@ -157,6 +157,16 @@ def parse_tab_content(html: str) -> dict[str, Any]:
     return {"fields": kv, "tables": tables_out}
 
 
+async def fetch_profile_summary_fast(client) -> dict[str, Any]:
+    """
+    Lightweight profile fetch that only queries the main profile page
+    to extract student name, ID, admission date, and photo.
+    Runs in ~300ms without fetching the 13 sub-tabs.
+    """
+    res = await client.get(PROFILE_URL)
+    return parse_profile_summary(res.text)
+
+
 async def fetch_full_profile(client) -> dict[str, Any]:
     res = await client.get(PROFILE_URL)
     html = res.text

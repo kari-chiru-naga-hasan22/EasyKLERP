@@ -73,12 +73,12 @@ export const api = {
       "/api/auth/status"
     ),
 
-  bootstrap: async (demo: boolean): Promise<BootstrapResponse> => {
+  bootstrap: async (demo: boolean, refresh = false): Promise<BootstrapResponse> => {
     if (demo) return { ...DEMO_BOOTSTRAP, synced_at: new Date().toISOString() };
-    return fetchJson<BootstrapResponse>("/api/bootstrap");
+    return fetchJson<BootstrapResponse>(refresh ? "/api/bootstrap?refresh=true" : "/api/bootstrap");
   },
 
-  attendance: async (demo: boolean, yearId: string, semId: string): Promise<AttendanceResponse> => {
+  attendance: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<AttendanceResponse> => {
     if (demo) {
       return {
         synced_at: new Date().toISOString(),
@@ -86,68 +86,81 @@ export const api = {
         options: DEMO_BOOTSTRAP.options,
       };
     }
-    const qs = new URLSearchParams({ year_id: yearId, sem_id: semId });
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<AttendanceResponse>(`/api/attendance?${qs.toString()}`);
   },
 
-  courses: async (demo: boolean, yearId: string, semId: string): Promise<CoursesResponse> => {
+  courses: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<CoursesResponse> => {
     if (demo) return { ...DEMO_COURSES, synced_at: new Date().toISOString() };
-    const qs = new URLSearchParams({ year_id: yearId, sem_id: semId });
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<CoursesResponse>(`/api/courses?${qs.toString()}`);
   },
 
-  courseHandout: async (handoutUrl: string) => {
-    const qs = new URLSearchParams({ url: handoutUrl });
+  courseHandout: async (handoutUrl: string, refresh = false) => {
+    const params: Record<string, string> = { url: handoutUrl };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<{ synced_at: string } & import("./types").HandoutDetail>(
       `/api/courses/handout?${qs.toString()}`
     );
   },
 
-  exams: async (demo: boolean, yearId: string, semId: string): Promise<ExamsResponse> => {
+  exams: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<ExamsResponse> => {
     if (demo) return { ...DEMO_EXAMS, synced_at: new Date().toISOString() };
-    const qs = new URLSearchParams({ year_id: yearId, sem_id: semId });
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<ExamsResponse>(`/api/exams?${qs.toString()}`);
   },
 
-  fees: async (demo: boolean): Promise<FeesResponse> => {
+  fees: async (demo: boolean, refresh = false): Promise<FeesResponse> => {
     if (demo) return { ...DEMO_FEES, synced_at: new Date().toISOString() };
-    return fetchJson<FeesResponse>("/api/fees");
+    return fetchJson<FeesResponse>(refresh ? "/api/fees?refresh=true" : "/api/fees");
   },
 
-  feeCatalog: async (demo: boolean): Promise<FeeCatalogResponse> => {
+  feeCatalog: async (demo: boolean, refresh = false): Promise<FeeCatalogResponse> => {
     if (demo) return { ...DEMO_FEE_CATALOG, synced_at: new Date().toISOString() };
-    return fetchJson<FeeCatalogResponse>("/api/fees/catalog");
+    return fetchJson<FeeCatalogResponse>(refresh ? "/api/fees/catalog?refresh=true" : "/api/fees/catalog");
   },
 
-  profile: async (demo: boolean): Promise<ProfileResponse> => {
+  profile: async (demo: boolean, refresh = false): Promise<ProfileResponse> => {
     if (demo) return { ...DEMO_PROFILE, synced_at: new Date().toISOString() };
-    return fetchJson<ProfileResponse>("/api/profile");
+    return fetchJson<ProfileResponse>(refresh ? "/api/profile?refresh=true" : "/api/profile");
   },
 
-  timetable: async (demo: boolean, yearId: string, semId: string): Promise<TimetableResponse> => {
+  timetable: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<TimetableResponse> => {
     if (demo) return { ...DEMO_TIMETABLE, synced_at: new Date().toISOString() };
-    const qs = new URLSearchParams({ year_id: yearId, sem_id: semId });
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<TimetableResponse>(`/api/timetable?${qs.toString()}`);
   },
 
-  cgpa: async (demo: boolean): Promise<CgpaResponse> => {
+  cgpa: async (demo: boolean, refresh = false): Promise<CgpaResponse> => {
     if (demo) return { ...DEMO_CGPA, synced_at: new Date().toISOString() };
-    return fetchJson<CgpaResponse>("/api/cgpa");
+    return fetchJson<CgpaResponse>(refresh ? "/api/cgpa?refresh=true" : "/api/cgpa");
   },
 
-  counselling: async (demo: boolean): Promise<CounsellingResponse> => {
+  counselling: async (demo: boolean, refresh = false): Promise<CounsellingResponse> => {
     if (demo) return { ...DEMO_COUNSELLING, synced_at: new Date().toISOString() };
-    return fetchJson<CounsellingResponse>("/api/counselling");
+    return fetchJson<CounsellingResponse>(refresh ? "/api/counselling?refresh=true" : "/api/counselling");
   },
 
   hallticket: async (
     demo: boolean,
     yearId: string,
     semId: string,
-    regularity = "Regular"
+    regularity = "Regular",
+    refresh = false
   ): Promise<HallticketResponse> => {
     if (demo) return { ...DEMO_HALLTICKET, synced_at: new Date().toISOString() };
-    const qs = new URLSearchParams({ year_id: yearId, sem_id: semId, regularity });
+    const params: Record<string, string> = { year_id: yearId, sem_id: semId, regularity };
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
     return fetchJson<HallticketResponse>(`/api/hallticket?${qs.toString()}`);
   },
 };

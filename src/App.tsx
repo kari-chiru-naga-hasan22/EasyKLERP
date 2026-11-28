@@ -110,17 +110,35 @@ export const App: React.FC = () => {
         setTermOptions(fresh.options);
         setLastSynced(saved.savedAt);
 
-        // Pre-warm lightweight dashboard widgets in background
+        // Pre-warm lightweight dashboard widgets & prefetch courses in background
         const [cgpaRes, examsRes, feesRes, counsRes] = await Promise.allSettled([
           api.cgpa(isDemo),
           api.exams(isDemo, fresh.defaults.academic_year_id, fresh.defaults.semester_id),
           api.fees(isDemo),
           api.counselling(isDemo),
         ]);
-        if (cgpaRes.status === "fulfilled") setCgpa(cgpaRes.value);
-        if (examsRes.status === "fulfilled") setExams(examsRes.value);
-        if (feesRes.status === "fulfilled") setFees(feesRes.value);
-        if (counsRes.status === "fulfilled") setCounselling(counsRes.value);
+        if (cgpaRes.status === "fulfilled") {
+          writeCache(`${isDemo ? "demo" : "live"}:cgpa`, cgpaRes.value);
+          setCgpa(cgpaRes.value);
+        }
+        if (examsRes.status === "fulfilled") {
+          writeCache(`${isDemo ? "demo" : "live"}:exams:${fresh.defaults.academic_year_id}:${fresh.defaults.semester_id}:`, examsRes.value);
+          setExams(examsRes.value);
+        }
+        if (feesRes.status === "fulfilled") {
+          writeCache(`${isDemo ? "demo" : "live"}:fees`, feesRes.value);
+          setFees(feesRes.value);
+        }
+        if (counsRes.status === "fulfilled") {
+          writeCache(`${isDemo ? "demo" : "live"}:counselling`, counsRes.value);
+          setCounselling(counsRes.value);
+        }
+
+        // Speculatively prefetch current term courses in background
+        void api.courses(isDemo, fresh.defaults.academic_year_id, fresh.defaults.semester_id).then((cRes) => {
+          writeCache(`${isDemo ? "demo" : "live"}:courses:${fresh.defaults.academic_year_id}:${fresh.defaults.semester_id}:`, cRes);
+          setCourses(cRes);
+        }).catch(() => {});
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           handleUnauthorized();
@@ -138,55 +156,122 @@ export const App: React.FC = () => {
     }
   }, [authenticated, demoMode, loadBootstrap]);
 
-  // Lazy-load tab-specific endpoints on navigation or term switch
+  // Stale-While-Revalidate (SWR) tab & term loader: instant cached render + non-blocking background sync
   const loadRouteData = useCallback(
-    async (targetRoute: NavRoute, yId: string, sId: string, reg = "Regular") => {
+    async (
+      targetRoute: NavRoute,
+      yId: string,
+      sId: string,
+      reg = "Regular",
+      forceRefresh = false
+    ) => {
       if (!authenticated) return;
-      setModuleLoading(true);
+
+      const isTermScoped = ["attendance", "courses", "exams", "timetable", "hallticket"].includes(
+        targetRoute
+      );
+      const cacheKey = isTermScoped
+        ? `${demoMode ? "demo" : "live"}:${targetRoute}:${yId}:${sId}:${
+            targetRoute === "hallticket" ? reg : ""
+          }`
+        : `${demoMode ? "demo" : "live"}:${targetRoute}`;
+
+      // 1. Instant cache hit: render immediately (0ms latency)
+      let hadCache = false;
+      if (!forceRefresh) {
+        const cached = readCache<any>(cacheKey);
+        if (cached) {
+          hadCache = true;
+          if (targetRoute === "attendance") {
+            setSubjects(cached.data.subjects || []);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "courses") {
+            setCourses(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "exams") {
+            setExams(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "fees") {
+            setFees(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "profile") {
+            setProfile(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "timetable") {
+            setTimetable(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "cgpa") {
+            setCgpa(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "counselling") {
+            setCounselling(cached.data);
+            setLastSynced(cached.savedAt);
+          } else if (targetRoute === "hallticket") {
+            setHallticket(cached.data);
+            setLastSynced(cached.savedAt);
+          }
+        }
+      }
+
+      // If no cache was present, show loading state; otherwise keep cached UI visible and sync in background
+      if (!hadCache) {
+        setModuleLoading(true);
+      }
+      setRefreshing(true);
+
       try {
         if (targetRoute === "attendance") {
-          const res = await api.attendance(demoMode, yId, sId);
+          const res = await api.attendance(demoMode, yId, sId, forceRefresh);
+          writeCache(cacheKey, res);
           setSubjects(res.subjects);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "courses") {
-          const res = await api.courses(demoMode, yId, sId);
+          const res = await api.courses(demoMode, yId, sId, forceRefresh);
+          writeCache(cacheKey, res);
           setCourses(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "exams") {
-          const res = await api.exams(demoMode, yId, sId);
+          const res = await api.exams(demoMode, yId, sId, forceRefresh);
+          writeCache(cacheKey, res);
           setExams(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "fees") {
-          const feesRes = await api.fees(demoMode);
+          const feesRes = await api.fees(demoMode, forceRefresh);
+          writeCache(cacheKey, feesRes);
           setFees(feesRes);
           setLastSynced(feesRes.synced_at);
           if (!feeCatalog) {
             setCatalogLoading(true);
             try {
-              const catRes = await api.feeCatalog(demoMode);
+              const catRes = await api.feeCatalog(demoMode, forceRefresh);
               setFeeCatalog(catRes);
             } finally {
               setCatalogLoading(false);
             }
           }
         } else if (targetRoute === "profile") {
-          const res = await api.profile(demoMode);
+          const res = await api.profile(demoMode, forceRefresh);
+          writeCache(cacheKey, res);
           setProfile(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "timetable") {
-          const res = await api.timetable(demoMode, yId, sId);
+          const res = await api.timetable(demoMode, yId, sId, forceRefresh);
+          writeCache(cacheKey, res);
           setTimetable(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "cgpa") {
-          const res = await api.cgpa(demoMode);
+          const res = await api.cgpa(demoMode, forceRefresh);
+          writeCache(cacheKey, res);
           setCgpa(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "counselling") {
-          const res = await api.counselling(demoMode);
+          const res = await api.counselling(demoMode, forceRefresh);
+          writeCache(cacheKey, res);
           setCounselling(res);
           setLastSynced(res.synced_at);
         } else if (targetRoute === "hallticket") {
-          const res = await api.hallticket(demoMode, yId, sId, reg);
+          const res = await api.hallticket(demoMode, yId, sId, reg, forceRefresh);
+          writeCache(cacheKey, res);
           setHallticket(res);
           setLastSynced(res.synced_at);
         }
@@ -196,6 +281,7 @@ export const App: React.FC = () => {
         }
       } finally {
         setModuleLoading(false);
+        setRefreshing(false);
       }
     },
     [authenticated, demoMode, feeCatalog, handleUnauthorized]
@@ -209,6 +295,7 @@ export const App: React.FC = () => {
   const handleTermChange = (nextYear: string, nextSem: string) => {
     setYearId(nextYear);
     setSemId(nextSem);
+    // Instant switch to cached data for next term, with background sync
     void loadRouteData(route, nextYear, nextSem);
   };
 
@@ -255,7 +342,7 @@ export const App: React.FC = () => {
       onTermChange={handleTermChange}
       lastSynced={lastSynced}
       refreshing={refreshing || moduleLoading}
-      onRefresh={() => void loadRouteData(route, yearId, semId)}
+      onRefresh={() => void loadRouteData(route, yearId, semId, "Regular", true)}
       onLogout={() => void handleLogout()}
     >
       {route === "dashboard" && (
