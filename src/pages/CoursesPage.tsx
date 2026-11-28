@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, ChevronDown, ChevronUp, ExternalLink, FileText, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { CourseItem, HandoutDetail } from "@/lib/types";
@@ -7,6 +8,14 @@ interface CoursesPageProps {
   courses: CourseItem[];
   loading: boolean;
 }
+
+const SEGMENT_TONES = [
+  "bg-emerald",
+  "bg-brass",
+  "bg-status-safe/70",
+  "bg-status-warn/75",
+  "bg-ink-secondary",
+];
 
 export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -35,14 +44,10 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
       api
         .courseHandout(activeHandout.handout_url)
         .then((res) => {
-          if (isMounted) {
-            setHandoutDetail(res);
-          }
+          if (isMounted) setHandoutDetail(res);
         })
         .catch((err) => {
-          if (isMounted) {
-            setHandoutError(err.message || "Failed to load handout from KLERP");
-          }
+          if (isMounted) setHandoutError(err.message || "Failed to load handout from KLERP");
         })
         .finally(() => {
           if (isMounted) setHandoutLoading(false);
@@ -55,26 +60,38 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
   }, [activeHandout]);
 
   if (loading && courses.length === 0) {
-    return <div className="text-sm text-[#9B968E]">Loading courses, handouts, and internals...</div>;
+    return (
+      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+        Loading courses, handouts, and internals...
+      </div>
+    );
   }
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[#F3F1EC]">
-          Courses — Handouts & Internals
-        </h1>
-        <p className="mt-1 text-xs text-[#9B968E]">
-          Aggregated In-Sem exams, Home Assignments, Quizzes, Lab evaluations, and syllabus handouts
-          in one view.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            Syllabus &amp; Continuous Evaluation
+          </div>
+          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
+            Courses — Handouts &amp; Internals
+          </h1>
+        </div>
+        <span className="font-mono text-xs text-ink-secondary tabular-nums">
+          {courses.length} Registered Courses
+        </span>
       </div>
 
       {courses.length === 0 ? (
-        <div className="rounded-xl border border-[#262523] bg-[#141413] p-12 text-center">
-          <BookOpen className="mx-auto h-8 w-8 text-[#9B968E]/60 mb-2" />
-          <div className="text-sm font-medium text-[#F3F1EC]">No courses registered for this term</div>
-          <div className="text-xs text-[#9B968E] mt-1">Select an active semester from the dropdowns above</div>
+        <div className="rounded-xl border border-hairline bg-surface-1 p-12 text-center">
+          <BookOpen className="mx-auto h-8 w-8 text-ink-muted mb-2" />
+          <div className="text-sm font-medium text-ink-primary">
+            No courses registered for this term
+          </div>
+          <div className="text-xs text-ink-muted mt-1">
+            Select an active semester from the top command bar
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -88,44 +105,64 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
             return (
               <div
                 key={course.course_code}
-                className="rounded-xl border border-[#262523] bg-[#141413] p-5 flex flex-col justify-between"
+                className="rounded-xl border border-hairline bg-surface-1 p-5 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <span className="font-mono text-xs text-[#D97736]">{course.course_code}</span>
-                      <h2 className="mt-0.5 font-display text-base font-semibold text-[#F3F1EC]">
+                    <div className="min-w-0">
+                      <span className="font-mono text-xs font-semibold text-brass">
+                        {course.course_code}
+                      </span>
+                      <h2 className="mt-0.5 font-display text-base font-semibold text-ink-primary">
                         {course.course_name}
                       </h2>
                       {course.faculty && (
-                        <div className="mt-0.5 text-xs text-[#9B968E]">{course.faculty}</div>
+                        <div className="mt-0.5 text-xs text-ink-secondary">{course.faculty}</div>
                       )}
                     </div>
                     {course.handout_url && (
                       <button
                         onClick={() => setActiveHandout(course)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#262523] bg-[#1C1B1A] px-3 py-1.5 text-xs font-medium text-[#F3F1EC] hover:border-[#D97736]/60 transition-colors shrink-0"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-emerald/60 transition-colors shrink-0"
                       >
-                        <FileText className="h-3.5 w-3.5 text-[#D97736]" />
-                        Handout
+                        <FileText className="h-3.5 w-3.5 text-emerald" />
+                        <span>Handout</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Internal Score Progress */}
-                  <div className="mt-4 rounded-lg border border-[#262523] bg-[#0C0C0B] p-3.5">
+                  {/* Segmented Stacked Internal Progress Bar */}
+                  <div className="mt-4 rounded-lg border border-hairline bg-canvas p-3.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#9B968E]">Summed Internals</span>
-                      <span className="font-mono font-semibold text-[#F3F1EC] tabular-nums">
+                      <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+                        Summed Internals
+                      </span>
+                      <span className="font-mono font-semibold text-ink-primary tabular-nums">
                         {course.total_weighted.toFixed(1)} / {course.max_weighted.toFixed(0)}{" "}
-                        <span className="text-[#D97736]">({pct}%)</span>
+                        <span className="text-emerald">({pct}%)</span>
                       </span>
                     </div>
-                    <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#1C1B1A]">
-                      <div
-                        className="h-full rounded-full bg-[#D97736]"
-                        style={{ width: `${Math.min(100, pct)}%` }}
-                      />
+
+                    <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-2 gap-0.5">
+                      {course.max_weighted > 0 && course.components.length > 0 ? (
+                        course.components.map((comp, idx) => {
+                          const share = (comp.weighted_marks / course.max_weighted) * 100;
+                          if (share <= 0) return null;
+                          return (
+                            <div
+                              key={`${comp.name}-${idx}`}
+                              style={{ width: `${Math.min(100, share)}%` }}
+                              title={`${comp.name}: ${comp.weighted_marks}/${comp.weight}`}
+                              className={`h-full ${SEGMENT_TONES[idx % SEGMENT_TONES.length]}`}
+                            />
+                          );
+                        })
+                      ) : (
+                        <div
+                          className="h-full rounded-full bg-emerald"
+                          style={{ width: `${Math.min(100, pct)}%` }}
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -134,42 +171,56 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                     onClick={() =>
                       setExpanded((p) => ({ ...p, [course.course_code]: !p[course.course_code] }))
                     }
-                    className="mt-3 flex w-full items-center justify-between text-xs font-medium text-[#9B968E] hover:text-[#F3F1EC]"
+                    className="mt-3 flex w-full items-center justify-between text-xs font-medium text-ink-secondary hover:text-ink-primary"
                   >
-                    <span>
+                    <span className="font-mono">
                       {course.components.length} Evaluation Components
                     </span>
                     {isOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                   </button>
 
                   {isOpen && (
-                    <div className="mt-3 space-y-2 border-t border-[#262523] pt-3">
+                    <div className="mt-3 space-y-2 border-t border-hairline pt-3">
                       {course.components.length === 0 ? (
-                        <div className="text-xs text-[#9B968E] italic py-1">
+                        <div className="text-xs text-ink-muted italic py-1">
                           No evaluation components published yet for this course.
                         </div>
                       ) : (
                         course.components.map((comp, idx) => (
                           <div
-                            key={idx}
-                            className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3 text-xs"
+                            key={`${comp.name}-${idx}`}
+                            className="rounded-lg border border-hairline bg-canvas p-3 text-xs"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium text-[#F3F1EC]">{comp.name}</span>
-                              <span className="font-mono text-[#4CC38A] tabular-nums">
-                                {comp.weighted_marks} / {comp.weight} wt
-                              </span>
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9B968E] font-mono tabular-nums">
-                              <span>
-                                Raw: {comp.total_marks} / {comp.max_marks}
-                              </span>
-                              {comp.co_breakdown.length > 0 && (
-                                <span className="text-[#D97736]">
-                                  {comp.co_breakdown.map((c) => `${c.co}: ${c.marks}`).join(" · ")}
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`h-2 w-2 rounded-full shrink-0 ${
+                                    SEGMENT_TONES[idx % SEGMENT_TONES.length]
+                                  }`}
+                                />
+                                <span className="font-medium text-ink-primary truncate">
+                                  {comp.name}
                                 </span>
-                              )}
+                              </div>
+                              <span className="font-mono text-brass tabular-nums shrink-0">
+                                {comp.weighted_marks.toFixed(2)} / {comp.weight} wt
+                              </span>
                             </div>
+                            <div className="mt-1 font-mono text-[11px] text-ink-muted tabular-nums">
+                              Raw: {comp.total_marks} / {comp.max_marks}
+                            </div>
+                            {comp.co_breakdown && comp.co_breakdown.length > 0 && (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {comp.co_breakdown.map((co, cIdx) => (
+                                  <span
+                                    key={cIdx}
+                                    className="rounded border border-hairline bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-ink-secondary tabular-nums"
+                                  >
+                                    {co.co}: <strong className="text-ink-primary">{co.marks}</strong>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         ))
                       )}
@@ -182,167 +233,184 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
         </div>
       )}
 
-      {/* Handout Modal */}
-      {activeHandout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl border border-[#262523] bg-[#141413] shadow-2xl">
-            {/* Modal Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-[#262523] p-5 shrink-0">
-              <div>
-                <div className="flex items-center gap-2 text-xs font-mono text-[#D97736]">
-                  <BookOpen className="h-4 w-4" />
-                  {activeHandout.course_code} — Course Handout
+      {/* Handout Slide-Over Drawer */}
+      <AnimatePresence>
+        {activeHandout && (
+          <div
+            className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm"
+            onClick={() => setActiveHandout(null)}
+          >
+            <motion.aside
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ type: "spring", stiffness: 360, damping: 34 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl h-full flex flex-col border-l border-hairline-strong bg-surface-1 shadow-2xl"
+            >
+              {/* Drawer Header */}
+              <div className="flex items-start justify-between gap-4 border-b border-hairline p-5 shrink-0">
+                <div>
+                  <div className="flex items-center gap-2 text-xs font-mono text-brass">
+                    <BookOpen className="h-4 w-4 text-emerald" />
+                    <span>{activeHandout.course_code} — Course Handout</span>
+                  </div>
+                  <h3 className="mt-1 font-display text-lg font-bold text-ink-primary">
+                    {activeHandout.course_name}
+                  </h3>
                 </div>
-                <h3 className="mt-1 font-display text-lg font-bold text-[#F3F1EC]">
-                  {activeHandout.course_name}
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                {activeHandout.handout_url && !activeHandout.handout_url.startsWith("#") && (
-                  <a
-                    href={activeHandout.handout_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#262523] bg-[#1C1B1A] px-2.5 py-1.5 text-xs text-[#9B968E] hover:text-[#F3F1EC] hover:border-[#D97736]/60 transition-colors"
+                <div className="flex items-center gap-2">
+                  {activeHandout.handout_url && !activeHandout.handout_url.startsWith("#") && (
+                    <a
+                      href={activeHandout.handout_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1.5 text-xs text-ink-secondary hover:text-ink-primary hover:border-emerald/60 transition-colors"
+                    >
+                      <span>KLERP</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                  <button
+                    onClick={() => setActiveHandout(null)}
+                    className="rounded-lg border border-hairline bg-canvas p-1.5 text-ink-secondary hover:text-ink-primary"
                   >
-                    <span>KLERP</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                )}
-                <button
-                  onClick={() => setActiveHandout(null)}
-                  className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-1.5 text-[#9B968E] hover:text-[#F3F1EC]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* Modal Body */}
-            <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {handoutLoading && (
-                <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#9B968E]">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#D97736]" />
-                  <span>Loading full syllabus and course outcomes from KLERP...</span>
-                </div>
-              )}
+              {/* Drawer Body */}
+              <div className="p-5 overflow-y-auto space-y-4 text-xs flex-1">
+                {handoutLoading && (
+                  <div className="py-16 flex flex-col items-center justify-center gap-2 text-ink-secondary">
+                    <Loader2 className="h-6 w-6 animate-spin text-emerald" />
+                    <span>Loading full syllabus and course outcomes from KLERP...</span>
+                  </div>
+                )}
 
-              {handoutError && (
-                <div className="rounded-lg border border-red-900/40 bg-red-950/20 p-4 text-red-300">
-                  {handoutError}
-                </div>
-              )}
+                {handoutError && (
+                  <div className="rounded-lg border border-status-danger/40 bg-status-danger/10 p-4 text-status-danger">
+                    {handoutError}
+                  </div>
+                )}
 
-              {!handoutLoading && handoutDetail && (
-                <div className="space-y-4">
-                  {/* Metadata Chips */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {handoutDetail.ltps && (
-                      <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-2.5">
-                        <div className="text-[10px] text-[#9B968E]">L-T-P-S Structure</div>
-                        <div className="font-mono text-xs font-semibold text-[#F3F1EC] mt-0.5">
-                          {handoutDetail.ltps}
+                {!handoutLoading && handoutDetail && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {handoutDetail.ltps && (
+                        <div className="rounded-lg border border-hairline bg-canvas p-2.5">
+                          <div className="font-mono text-[10px] uppercase text-ink-muted">
+                            L-T-P-S
+                          </div>
+                          <div className="font-mono text-xs font-semibold text-ink-primary mt-0.5">
+                            {handoutDetail.ltps}
+                          </div>
+                        </div>
+                      )}
+                      {handoutDetail.credits && (
+                        <div className="rounded-lg border border-hairline bg-canvas p-2.5">
+                          <div className="font-mono text-[10px] uppercase text-ink-muted">
+                            Credits
+                          </div>
+                          <div className="font-mono text-xs font-semibold text-brass mt-0.5">
+                            {handoutDetail.credits}
+                          </div>
+                        </div>
+                      )}
+                      {handoutDetail.coordinator && (
+                        <div className="rounded-lg border border-hairline bg-canvas p-2.5 col-span-2">
+                          <div className="font-mono text-[10px] uppercase text-ink-muted">
+                            Coordinator
+                          </div>
+                          <div className="text-xs font-medium text-ink-primary mt-0.5 truncate">
+                            {handoutDetail.coordinator}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {handoutDetail.instructors && (
+                      <div className="rounded-lg border border-hairline bg-canvas p-3">
+                        <div className="font-mono text-[10px] uppercase text-ink-muted">
+                          Team of Instructors
+                        </div>
+                        <div className="mt-1 text-xs text-ink-primary leading-relaxed">
+                          {handoutDetail.instructors}
                         </div>
                       </div>
                     )}
-                    {handoutDetail.credits && (
-                      <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-2.5">
-                        <div className="text-[10px] text-[#9B968E]">Credits</div>
-                        <div className="font-mono text-xs font-semibold text-[#F3F1EC] mt-0.5">
-                          {handoutDetail.credits}
+
+                    {handoutDetail.course_outcomes && handoutDetail.course_outcomes.length > 0 && (
+                      <div>
+                        <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald mb-2">
+                          Course Outcomes (CO)
+                        </h4>
+                        <div className="space-y-2">
+                          {handoutDetail.course_outcomes.map((coItem, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-hairline bg-canvas p-3 space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono text-xs font-semibold text-brass">
+                                  {coItem.co}
+                                </span>
+                                {coItem.btl && (
+                                  <span className="rounded bg-emerald/15 px-2 py-0.5 font-mono text-[10px] text-emerald">
+                                    BTL {coItem.btl}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-ink-primary leading-relaxed">
+                                {coItem.description}
+                              </p>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}
-                    {handoutDetail.coordinator && (
-                      <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-2.5 col-span-2">
-                        <div className="text-[10px] text-[#9B968E]">Course Coordinator</div>
-                        <div className="text-xs font-medium text-[#F3F1EC] mt-0.5 truncate">
-                          {handoutDetail.coordinator}
+
+                    {handoutDetail.syllabus && (
+                      <div>
+                        <h4 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald mb-2">
+                          Detailed Syllabus
+                        </h4>
+                        <div className="rounded-lg border border-hairline bg-canvas p-4 text-xs leading-relaxed text-ink-primary whitespace-pre-line">
+                          {handoutDetail.syllabus}
                         </div>
                       </div>
                     )}
                   </div>
-
-                  {handoutDetail.instructors && (
-                    <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3">
-                      <div className="text-[11px] text-[#9B968E]">Team of Instructors</div>
-                      <div className="mt-1 text-xs text-[#F3F1EC] leading-relaxed">
-                        {handoutDetail.instructors}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Course Outcomes */}
-                  {handoutDetail.course_outcomes && handoutDetail.course_outcomes.length > 0 && (
-                    <div>
-                      <h4 className="font-display text-xs font-semibold text-[#F3F1EC] mb-2 uppercase tracking-wider text-[#D97736]">
-                        Course Outcomes (CO)
-                      </h4>
-                      <div className="space-y-2">
-                        {handoutDetail.course_outcomes.map((coItem, idx) => (
-                          <div
-                            key={idx}
-                            className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3 space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-mono text-xs font-semibold text-[#D97736]">
-                                {coItem.co}
-                              </span>
-                              {coItem.btl && (
-                                <span className="rounded bg-[#1C1B1A] px-2 py-0.5 font-mono text-[10px] text-[#4CC38A]">
-                                  BTL {coItem.btl}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-[#F3F1EC] leading-relaxed">
-                              {coItem.description}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Syllabus */}
-                  {handoutDetail.syllabus && (
-                    <div>
-                      <h4 className="font-display text-xs font-semibold text-[#F3F1EC] mb-2 uppercase tracking-wider text-[#D97736]">
-                        Detailed Syllabus
-                      </h4>
-                      <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-4 text-xs leading-relaxed text-[#F3F1EC] whitespace-pre-line">
-                        {handoutDetail.syllabus}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Demo fallback */}
-              {!handoutLoading && !handoutDetail && activeHandout.handout_summary && (
-                <div className="space-y-2">
-                  {activeHandout.handout_summary.map((line, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3 text-xs leading-relaxed text-[#F3F1EC]"
-                    >
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {!handoutLoading &&
-                !handoutDetail &&
-                !activeHandout.handout_summary &&
-                !handoutError && (
-                  <p className="text-xs text-[#9B968E] text-center py-6">
-                    Handout syllabus details could not be parsed. Click &quot;KLERP&quot; in the header to view directly.
-                  </p>
                 )}
-            </div>
+
+                {!handoutLoading && !handoutDetail && activeHandout.handout_summary && (
+                  <div className="space-y-2">
+                    {activeHandout.handout_summary.map((line, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-lg border border-hairline bg-canvas p-3 text-xs leading-relaxed text-ink-primary"
+                      >
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {!handoutLoading &&
+                  !handoutDetail &&
+                  !activeHandout.handout_summary &&
+                  !handoutError && (
+                    <p className="text-xs text-ink-muted text-center py-6">
+                      Handout syllabus details could not be parsed. Click &quot;KLERP&quot; in the
+                      header to view directly.
+                    </p>
+                  )}
+              </div>
+            </motion.aside>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
   );
 };

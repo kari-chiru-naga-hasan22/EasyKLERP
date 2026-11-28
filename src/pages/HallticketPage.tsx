@@ -22,21 +22,21 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-hairline">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#F3F1EC]">
+          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            Examination Permit
+          </div>
+          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
             Hallticket
           </h1>
-          <p className="mt-1 text-xs text-[#9B968E]">
-            Preview eligibility and print your end-semester examination hallticket.
-          </p>
         </div>
 
         <div className="flex items-center gap-2.5">
           <select
             value={regularity}
             onChange={(e) => handleRegChange(e.target.value)}
-            className="rounded-lg border border-[#262523] bg-[#141413] px-3 py-2 text-xs text-[#F3F1EC] focus:border-[#D97736] focus:outline-none"
+            className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 text-xs text-ink-primary focus:border-emerald focus:outline-none"
           >
             <option value="Regular">Regular</option>
             <option value="Supplementary">Supplementary</option>
@@ -45,35 +45,39 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
           {data?.published && (
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#D97736] px-4 py-2 text-xs font-semibold text-[#0C0C0B] hover:bg-[#E68748]"
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity"
             >
               <Printer className="h-3.5 w-3.5" />
-              Print / Save PDF
+              <span>Print / Save PDF</span>
             </button>
           )}
         </div>
       </div>
 
       {loading && !data ? (
-        <div className="text-sm text-[#9B968E]">Checking hallticket publication status...</div>
+        <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+          Checking hallticket publication status...
+        </div>
       ) : !data?.published ? (
-        <div className="rounded-xl border border-[#D99B26]/35 bg-[#D99B26]/10 p-6 flex items-center gap-3 text-xs text-[#EAB64D]">
+        <div className="rounded-xl border border-status-warn/35 bg-status-warn/10 p-6 flex items-center gap-3 text-xs text-status-warn">
           <Ticket className="h-5 w-5 shrink-0" />
           <div>
             <div className="font-semibold">Not Yet Published</div>
-            <div className="mt-0.5 text-[#9B968E]">
+            <div className="mt-0.5 text-ink-secondary">
               {data?.message || "Hallticket has not been published for the selected term yet."}
             </div>
           </div>
         </div>
       ) : (
-        <div className="print-card rounded-xl border border-[#262523] bg-[#141413] p-6 space-y-5">
-          <div className="border-b border-[#262523] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="print-card rounded-xl border border-hairline bg-surface-1 p-6 lg:p-8 space-y-6">
+          <div className="border-b border-hairline pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="font-mono text-xs text-[#D97736]">KL UNIVERSITY — EXAMINATION HALLTICKET</div>
-              <div className="mt-1 font-display text-lg font-bold">{data.student_info}</div>
+              <div className="font-mono text-[11px] uppercase tracking-widest text-brass">
+                KL University — Official Examination Hallticket
+              </div>
+              <div className="mt-1 font-serif text-2xl text-ink-primary">{data.student_info}</div>
             </div>
-            <span className="rounded-md border border-[#2F9E66]/40 bg-[#2F9E66]/15 px-2.5 py-1 text-xs font-mono text-[#4CC38A]">
+            <span className="self-start sm:self-auto rounded-md border border-status-safe/40 bg-status-safe/15 px-3 py-1 text-xs font-mono font-semibold text-status-safe">
               {regularity.toUpperCase()}
             </span>
           </div>
@@ -81,24 +85,24 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-[#262523] text-[#9B968E]">
+                <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
                   {data.exams.length > 0 &&
                     Object.keys(data.exams[0])
                       .filter((k) => !k.endsWith("_href"))
                       .map((h) => (
-                        <th key={h} className="px-3 py-2.5 font-medium">
+                        <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">
                           {h}
                         </th>
                       ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#262523] font-mono tabular-nums">
+              <tbody className="divide-y divide-hairline font-mono tabular-nums">
                 {data.exams.map((row, idx) => (
                   <tr key={idx}>
                     {Object.keys(data.exams[0])
                       .filter((k) => !k.endsWith("_href"))
                       .map((h) => (
-                        <td key={h} className="px-3 py-2.5">
+                        <td key={h} className="px-3 py-2.5 text-ink-primary">
                           {row[h]}
                         </td>
                       ))}

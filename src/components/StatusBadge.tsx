@@ -7,24 +7,22 @@ interface StatusBadgeProps {
 }
 
 const STYLES: Record<AttendanceStatus, string> = {
-  safe: "bg-[#2F9E66]/15 text-[#4CC38A] border-[#2F9E66]/35",
-  warn: "bg-[#D99B26]/15 text-[#EAB64D] border-[#D99B26]/35",
-  danger: "bg-[#D1493F]/15 text-[#EC756C] border-[#D1493F]/35",
+  safe: "bg-status-safe/15 text-status-safe border-status-safe/35",
+  warn: "bg-status-warn/15 text-status-warn border-status-warn/35",
+  danger: "bg-status-danger/15 text-status-danger border-status-danger/35",
+};
+
+const DOT_STYLES: Record<AttendanceStatus, string> = {
+  safe: "bg-status-safe",
+  warn: "bg-status-warn",
+  danger: "bg-status-danger",
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => (
   <span
-    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium tabular-nums ${STYLES[status]}`}
+    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${STYLES[status]}`}
   >
-    <span
-      className={`h-1.5 w-1.5 rounded-full ${
-        status === "safe"
-          ? "bg-[#2F9E66]"
-          : status === "warn"
-            ? "bg-[#D99B26]"
-            : "bg-[#D1493F]"
-      }`}
-    />
+    <span className={`h-1.5 w-1.5 rounded-full ${DOT_STYLES[status]}`} />
     {label}
   </span>
 );

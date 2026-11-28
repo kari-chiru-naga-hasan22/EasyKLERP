@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
-import { ArrowUpDown, Search } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowUpDown, Check, Copy, Search } from "lucide-react";
 import type { FeeCatalogResponse, FeesResponse } from "@/lib/types";
 
 interface FeesPageProps {
@@ -21,6 +22,15 @@ export const FeesPage: React.FC<FeesPageProps> = ({
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    (catalog?.catalog || []).forEach((i) => {
+      counts[i.category] = (counts[i.category] || 0) + 1;
+    });
+    return counts;
+  }, [catalog]);
 
   const filteredCatalog = useMemo(() => {
     const items = catalog?.catalog || [];
@@ -42,39 +52,54 @@ export const FeesPage: React.FC<FeesPageProps> = ({
       });
   }, [catalog, search, selectedCategory, sortAsc]);
 
+  const handleCopy = (idx: number, text: string) => {
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedIdx(idx);
+    setTimeout(() => setCopiedIdx(null), 1400);
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-[#F3F1EC]">
-          Fee Payments & Global Price Catalog
-        </h1>
-        <p className="mt-1 text-xs text-[#9B968E]">
-          Read-only access to My Payments, Semester Fee Structure, and every item extracted across
-          all ERP &ldquo;Payment For&rdquo; dropdowns.
-        </p>
-      </div>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-hairline">
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            Financial Ledger &amp; Directory
+          </div>
+          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
+            Fee Payments &amp; Global Price Catalog
+          </h1>
+        </div>
 
-      {/* Sub-Tabs */}
-      <div className="inline-flex flex-wrap rounded-xl border border-[#262523] bg-[#141413] p-1 gap-1">
-        {(
-          [
-            { id: "catalog", label: `All Fee Prices (${catalog?.catalog.length || 0})` },
-            { id: "payments", label: `My Payments (${fees?.payments.length || 0})` },
-            { id: "structure", label: "My SEM Fee Structure" },
-          ] as { id: FeeTab; label: string }[]
-        ).map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
-              tab === t.id
-                ? "bg-[#D97736] text-[#0C0C0B] font-semibold"
-                : "text-[#9B968E] hover:text-[#F3F1EC]"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+        {/* Animated Sub-Tabs */}
+        <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-surface-1 p-1 gap-1">
+          {(
+            [
+              { id: "catalog", label: `All Fee Prices (${catalog?.catalog.length || 0})` },
+              { id: "payments", label: `My Payments (${fees?.payments.length || 0})` },
+              { id: "structure", label: "My SEM Fee Structure" },
+            ] as { id: FeeTab; label: string }[]
+          ).map((t) => {
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => setTab(t.id)}
+                className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+                  active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="fee-tab-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-emerald"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* TAB 1: GLOBAL PRICE CATALOG */}
@@ -82,82 +107,109 @@ export const FeesPage: React.FC<FeesPageProps> = ({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9B968E]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search Condonation, Revaluation, Coursera, Migration, Duplicate..."
-                className="w-full rounded-lg border border-[#262523] bg-[#141413] pl-10 pr-4 py-2.5 text-xs text-[#F3F1EC] placeholder-[#6E6A63] focus:border-[#D97736] focus:outline-none"
+                className="w-full rounded-lg border border-hairline-strong bg-surface-1 pl-10 pr-4 py-2.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
               />
             </div>
             <button
               onClick={() => setSortAsc((s) => !s)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#262523] bg-[#141413] px-4 py-2.5 text-xs font-medium text-[#F3F1EC] hover:border-[#D97736]/60"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-1 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-brass/60 transition-colors"
             >
-              <ArrowUpDown className="h-3.5 w-3.5 text-[#D97736]" />
-              Price: {sortAsc ? "Low → High" : "High → Low"}
+              <ArrowUpDown className="h-3.5 w-3.5 text-brass" />
+              <span className="font-mono">Price: {sortAsc ? "Low → High" : "High → Low"}</span>
             </button>
           </div>
 
-          {/* Category Filter Chips */}
+          {/* Category Filter Pills with Counts */}
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => setSelectedCategory("ALL")}
-              className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                 selectedCategory === "ALL"
-                  ? "border-[#D97736] bg-[#D97736]/15 text-[#F3F1EC]"
-                  : "border-[#262523] bg-[#141413] text-[#9B968E] hover:text-[#F3F1EC]"
+                  ? "border-emerald bg-emerald/15 text-ink-primary"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
               }`}
             >
-              All Categories
+              <span>All Categories</span>
+              <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                {catalog?.catalog.length || 0}
+              </span>
             </button>
             {(catalog?.categories || []).map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`rounded-md border px-2.5 py-1 text-[11px] font-medium ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                   selectedCategory === cat
-                    ? "border-[#D97736] bg-[#D97736]/15 text-[#F3F1EC]"
-                    : "border-[#262523] bg-[#141413] text-[#9B968E] hover:text-[#F3F1EC]"
+                    ? "border-emerald bg-emerald/15 text-ink-primary"
+                    : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
                 }`}
               >
-                {cat}
+                <span>{cat}</span>
+                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                  {categoryCounts[cat] || 0}
+                </span>
               </button>
             ))}
           </div>
 
-          <div className="rounded-xl border border-[#262523] bg-[#141413] overflow-hidden">
+          <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
             {loadingCatalog && filteredCatalog.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[#9B968E]">
+              <div className="p-8 text-center text-xs font-mono text-ink-secondary">
                 Scanning ERP payment sections concurrently...
               </div>
             ) : filteredCatalog.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[#9B968E]">
+              <div className="p-8 text-center text-xs text-ink-muted">
                 No fee items match &ldquo;{search}&rdquo;.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="max-h-[60vh] overflow-auto">
                 <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#262523] bg-[#0C0C0B] text-[#9B968E]">
+                  <thead className="sticky top-0 z-10 bg-surface-2 border-b border-hairline">
+                    <tr className="text-ink-muted font-mono uppercase text-[10px]">
                       <th className="px-4 py-3 font-medium">Payment Item</th>
                       <th className="px-4 py-3 font-medium">ERP Section</th>
                       <th className="px-4 py-3 font-medium text-right">Fee Amount</th>
+                      <th className="px-3 py-3 w-10" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#262523]">
-                    {filteredCatalog.map((item, idx) => (
-                      <tr key={`${item.category}-${item.item}-${idx}`} className="hover:bg-[#1C1B1A]">
-                        <td className="px-4 py-3 font-medium text-[#F3F1EC]">{item.item}</td>
-                        <td className="px-4 py-3 text-[#9B968E]">{item.category}</td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold text-[#D97736] tabular-nums">
-                          {item.price !== null
-                            ? `₹${item.price.toLocaleString("en-IN")}`
-                            : "Variable"}
-                        </td>
-                      </tr>
-                    ))}
+                  <tbody className="divide-y divide-hairline">
+                    {filteredCatalog.map((item, idx) => {
+                      const priceStr =
+                        item.price !== null
+                          ? `₹${item.price.toLocaleString("en-IN")}`
+                          : "Variable";
+                      return (
+                        <tr
+                          key={`${item.category}-${item.item}-${idx}`}
+                          className="hover:bg-surface-2/60 transition-colors"
+                        >
+                          <td className="px-4 py-3 font-medium text-ink-primary">{item.item}</td>
+                          <td className="px-4 py-3 text-ink-secondary">{item.category}</td>
+                          <td className="px-4 py-3 text-right font-mono font-semibold text-brass tabular-nums">
+                            {priceStr}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <button
+                              onClick={() => handleCopy(idx, `${item.item} — ${priceStr}`)}
+                              title="Copy item and fee"
+                              className="rounded border border-hairline bg-canvas p-1 text-ink-muted hover:text-ink-primary"
+                            >
+                              {copiedIdx === idx ? (
+                                <Check className="h-3 w-3 text-status-safe" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -168,35 +220,50 @@ export const FeesPage: React.FC<FeesPageProps> = ({
 
       {/* TAB 2: MY PAYMENTS */}
       {tab === "payments" && (
-        <div className="rounded-xl border border-[#262523] bg-[#141413] overflow-hidden">
+        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
           {loading && !fees ? (
-            <div className="p-8 text-center text-xs text-[#9B968E]">Loading payment receipts...</div>
+            <div className="p-8 text-center text-xs font-mono text-ink-secondary">
+              Loading payment receipts...
+            </div>
           ) : (fees?.payments.length || 0) === 0 ? (
-            <div className="p-8 text-center text-xs text-[#9B968E]">No payment history found.</div>
+            <div className="p-8 text-center text-xs text-ink-muted">No payment history found.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#262523] bg-[#0C0C0B] text-[#9B968E]">
+                  <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
                     {Object.keys(fees!.payments[0])
                       .filter((k) => !k.endsWith("_href"))
                       .map((col) => (
-                        <th key={col} className="px-4 py-3 font-medium">
+                        <th
+                          key={col}
+                          className={`px-4 py-3 font-medium ${
+                            col.toLowerCase().includes("amount") ? "text-right" : ""
+                          }`}
+                        >
                           {col}
                         </th>
                       ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#262523] font-mono tabular-nums">
+                <tbody className="divide-y divide-hairline font-mono tabular-nums">
                   {fees!.payments.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-[#1C1B1A]">
+                    <tr key={idx} className="hover:bg-surface-2/60">
                       {Object.keys(fees!.payments[0])
                         .filter((k) => !k.endsWith("_href"))
-                        .map((col) => (
-                          <td key={col} className="px-4 py-3 text-[#F3F1EC]">
-                            {col.toLowerCase().includes("amount") ? `₹${row[col]}` : row[col]}
-                          </td>
-                        ))}
+                        .map((col) => {
+                          const isAmt = col.toLowerCase().includes("amount");
+                          return (
+                            <td
+                              key={col}
+                              className={`px-4 py-3 ${
+                                isAmt ? "text-right font-semibold text-brass" : "text-ink-primary"
+                              }`}
+                            >
+                              {isAmt ? `₹${row[col]}` : row[col]}
+                            </td>
+                          );
+                        })}
                     </tr>
                   ))}
                 </tbody>
@@ -212,30 +279,45 @@ export const FeesPage: React.FC<FeesPageProps> = ({
           {(fees?.sem_fee_structure || []).map((tbl, idx) => (
             <div
               key={idx}
-              className="rounded-xl border border-[#262523] bg-[#141413] overflow-hidden"
+              className="rounded-xl border border-hairline bg-surface-1 overflow-hidden"
             >
-              <div className="border-b border-[#262523] bg-[#0C0C0B] px-4 py-3 font-display text-sm font-semibold text-[#F3F1EC]">
+              <div className="border-b border-hairline bg-surface-2 px-4 py-3 font-display text-sm font-semibold text-ink-primary">
                 {tbl.title}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#262523] text-[#9B968E]">
+                    <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
                       {tbl.headers.map((h) => (
-                        <th key={h} className="px-4 py-2.5 font-medium">
+                        <th
+                          key={h}
+                          className={`px-4 py-2.5 font-medium ${
+                            h.toLowerCase().includes("amount") || h.includes("₹")
+                              ? "text-right"
+                              : ""
+                          }`}
+                        >
                           {h}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#262523] font-mono tabular-nums">
+                  <tbody className="divide-y divide-hairline font-mono tabular-nums">
                     {tbl.rows.map((r, rIdx) => (
-                      <tr key={rIdx} className="hover:bg-[#1C1B1A]">
-                        {tbl.headers.map((h) => (
-                          <td key={h} className="px-4 py-2.5 text-[#F3F1EC]">
-                            {r[h]}
-                          </td>
-                        ))}
+                      <tr key={rIdx} className="hover:bg-surface-2/60">
+                        {tbl.headers.map((h) => {
+                          const isAmt = h.toLowerCase().includes("amount") || h.includes("₹");
+                          return (
+                            <td
+                              key={h}
+                              className={`px-4 py-2.5 ${
+                                isAmt ? "text-right font-semibold text-brass" : "text-ink-primary"
+                              }`}
+                            >
+                              {r[h]}
+                            </td>
+                          );
+                        })}
                       </tr>
                     ))}
                   </tbody>

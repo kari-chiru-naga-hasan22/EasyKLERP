@@ -6,6 +6,13 @@ interface LoginPageProps {
   onSuccess: (demo: boolean) => void;
 }
 
+const FORMULA_SAMPLES = [
+  { key: "L", name: "Lecture", weight: 100, attended: 28, conducted: 34, tcbr: 2 },
+  { key: "T", name: "Tutorial", weight: 100, attended: 10, conducted: 12, tcbr: 0 },
+  { key: "P", name: "Practical", weight: 50, attended: 18, conducted: 20, tcbr: 0 },
+  { key: "S", name: "Skilling", weight: 25, attended: 14, conducted: 16, tcbr: 0 },
+];
+
 export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -18,6 +25,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedUsername, setSavedUsername] = useState<string | null>(null);
+
+  // Interactive formula preview state on left panel
+  const [activeKeys, setActiveKeys] = useState<Record<string, boolean>>({
+    L: true,
+    T: false,
+    P: true,
+    S: true,
+  });
+  const [applyTcbr, setApplyTcbr] = useState(true);
 
   const loadCaptcha = async () => {
     setLoadingCaptcha(true);
@@ -36,12 +52,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
   useEffect(() => {
     void loadCaptcha();
-    api.getSavedCreds().then((res) => {
-      if (res.available && res.username) {
-        setSavedUsername(res.username);
-        setUsername((prev) => prev || res.username || "");
-      }
-    }).catch(() => {});
+    api
+      .getSavedCreds()
+      .then((res) => {
+        if (res.available && res.username) {
+          setSavedUsername(res.username);
+          setUsername((prev) => prev || res.username || "");
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const handleLoginWithTerminal = async () => {
@@ -55,7 +74,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
       });
       onSuccess(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Terminal ERP auto-login failed. Please enter password manually.");
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Terminal ERP auto-login failed. Please enter password manually."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -93,209 +116,276 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     }
   };
 
+  // Compute interactive preview
+  const selectedSamples = FORMULA_SAMPLES.filter((s) => activeKeys[s.key]);
+  const previewAtt = selectedSamples.reduce((acc, s) => acc + s.attended * s.weight, 0);
+  const previewCon = selectedSamples.reduce(
+    (acc, s) => acc + Math.max(0, s.conducted - (applyTcbr ? s.tcbr : 0)) * s.weight,
+    0
+  );
+  const previewRaw = previewCon > 0 ? (previewAtt / previewCon) * 100 : 0;
+  const previewCeil = previewCon > 0 ? Math.ceil(previewRaw) : 0;
+
   return (
-    <div className="min-h-screen bg-[#0C0C0B] text-[#F3F1EC] flex items-center justify-center p-4 lg:p-10">
-      <div className="grid w-full max-w-5xl grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Brand Architectural Panel */}
-        <div className="lg:col-span-7 flex flex-col justify-between rounded-2xl border border-[#262523] bg-[#141413] p-8 lg:p-10">
+    <div className="min-h-screen bg-canvas text-ink-primary flex items-center justify-center p-4 lg:p-10">
+      <div className="grid w-full max-w-6xl grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Left Architectural & Interactive Formula Panel */}
+        <div className="lg:col-span-7 hairline-grid flex flex-col justify-between rounded-2xl border border-hairline bg-surface-1 p-7 lg:p-10">
           <div>
-            <div className="inline-flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#D97736] text-[#0C0C0B] font-display font-bold text-base">
-                EK
+            <div className="flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-emerald text-canvas font-display font-bold text-sm tracking-tight">
+                  EK
+                </div>
+                <div>
+                  <div className="font-display text-base font-bold tracking-tight">EasyKLERP</div>
+                  <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+                    KL University Academic Command
+                  </div>
+                </div>
               </div>
-              <div>
-                <div className="font-display text-lg font-bold tracking-tight">EasyKLERP</div>
-                <div className="text-xs text-[#9B968E]">KL University Stateless Academic Workspace</div>
-              </div>
+              <span className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-hairline-strong bg-surface-2 px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                Stateless Session
+              </span>
             </div>
 
-            <h1 className="mt-8 font-display text-3xl lg:text-4xl font-bold leading-tight tracking-tight text-[#F3F1EC]">
-              Every attendance weight, internal mark, and fee catalog — minus the ERP friction.
+            <h1 className="mt-8 font-serif text-4xl lg:text-5xl leading-[1.08] tracking-tight text-ink-primary">
+              Precision attendance math, internal marks, and fee catalogs —{" "}
+              <span className="italic text-brass">zero ERP friction.</span>
             </h1>
-            <p className="mt-4 text-sm leading-relaxed text-[#9B968E] max-w-xl">
-              Zero database. Encrypted HttpOnly session cookies stay in your browser, auto-detect
-              your current Academic Year & Semester from your Admission Date, and compute exact
-              L-T-P-S (100/100/50/25) + TCBR attendance instantly.
+
+            <p className="mt-4 text-sm leading-relaxed text-ink-secondary max-w-xl">
+              No database. Encrypted HttpOnly session cookies stay in your browser, auto-detect
+              your current Academic Year &amp; Semester from your Admission Date, and compute exact
+              KL ceiling-rounded weights in real time.
             </p>
+
+            {/* Interactive Formula Sandbox */}
+            <div className="mt-7 rounded-xl border border-hairline-strong bg-canvas/85 p-4 lg:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-hairline">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+                  Interactive KL Formula Preview
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setApplyTcbr((v) => !v)}
+                  className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                    applyTcbr
+                      ? "border-emerald/40 bg-emerald/15 text-emerald"
+                      : "border-hairline bg-surface-2 text-ink-muted"
+                  }`}
+                >
+                  TCBR Deduction: {applyTcbr ? "ON (-2h)" : "OFF"}
+                </button>
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {FORMULA_SAMPLES.map((s) => {
+                  const on = !!activeKeys[s.key];
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() =>
+                        setActiveKeys((prev) => {
+                          const next = { ...prev, [s.key]: !prev[s.key] };
+                          if (!Object.values(next).some(Boolean)) return prev;
+                          return next;
+                        })
+                      }
+                      className={`rounded-lg border p-2.5 text-left transition-colors ${
+                        on
+                          ? "border-emerald/45 bg-surface-2"
+                          : "border-hairline bg-surface-1/50 opacity-55 hover:opacity-85"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-mono text-xs">
+                        <span className="font-bold text-brass">{s.key}</span>
+                        <span className="text-[10px] text-ink-secondary">×{s.weight}</span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-ink-primary font-medium">{s.name}</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+                        {s.attended}/{s.conducted} hrs
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-surface-1 px-3 py-2 font-mono text-xs tabular-nums">
+                <span className="text-ink-secondary">
+                  Weighted: <strong className="text-ink-primary">{previewAtt}</strong> /{" "}
+                  {previewCon}
+                </span>
+                <span className="text-ink-secondary">
+                  Raw {previewRaw.toFixed(2)}% →{" "}
+                  <strong className="text-emerald">Ceil {previewCeil}%</strong>
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="rounded-xl border border-[#262523] bg-[#0C0C0B] p-4">
-              <div className="font-mono text-xs text-[#D97736]">100 · 100 · 50 · 25</div>
-              <div className="mt-1.5 text-xs font-medium text-[#F3F1EC]">3-Way TCBR Engine</div>
-              <div className="mt-1 text-[11px] text-[#9B968E]">
-                Official, All-TCBR & Raw views with bunk calculator.
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#262523] bg-[#0C0C0B] p-4">
-              <div className="font-mono text-xs text-[#2F9E66]">100% STATELESS</div>
-              <div className="mt-1.5 text-xs font-medium text-[#F3F1EC]">Auto-Relogin Proxy</div>
-              <div className="mt-1 text-[11px] text-[#9B968E]">
-                Optional ddddocr session recovery when KLERP times out.
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#262523] bg-[#0C0C0B] p-4">
-              <div className="font-mono text-xs text-[#D99B26]">ALL PAY-* ITEMS</div>
-              <div className="mt-1.5 text-xs font-medium text-[#F3F1EC]">Global Fee Catalog</div>
-              <div className="mt-1 text-[11px] text-[#9B968E]">
-                Searchable price list across every ERP fee dropdown.
-              </div>
-            </div>
+          <div className="mt-6 pt-4 border-t border-hairline flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-ink-muted">
+            <span>L=100 · T=100 · P=50 · S=25</span>
+            <span>FERNET ENCRYPTED COOKIES · ZERO TELEMETRY</span>
           </div>
         </div>
 
-        {/* Right Login Form Card */}
-        <div className="lg:col-span-5 flex flex-col justify-between rounded-2xl border border-[#262523] bg-[#141413] p-6 lg:p-8">
+        {/* Right Sign-In Card */}
+        <div className="lg:col-span-5 rounded-2xl border border-hairline bg-surface-1 p-7 lg:p-8 flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-xl font-semibold text-[#F3F1EC]">Sign in to KLERP</h2>
-              <ShieldCheck className="h-5 w-5 text-[#2F9E66]" />
+              <h2 className="font-display text-xl font-bold text-ink-primary">Sign in to KLERP</h2>
+              <span className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-0.5 font-mono text-[10px] text-emerald">
+                <ShieldCheck className="h-3 w-3" /> Encrypted
+              </span>
             </div>
-            <p className="mt-1 text-xs text-[#9B968E]">
-              Authenticates directly with newerp.kluniversity.in
+            <p className="mt-1 text-xs text-ink-secondary">
+              Use your KL University Student ERP ID &amp; password.
             </p>
 
             {savedUsername && (
-              <div className="mt-4 rounded-xl border border-[#2F9E66]/40 bg-[#2F9E66]/10 p-3 flex items-center justify-between gap-3">
-                <div>
-                  <div className="text-xs font-semibold text-[#2F9E66] flex items-center gap-1.5">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    Terminal ERP Account Detected
+              <div className="mt-4 rounded-xl border border-emerald/40 bg-emerald/10 p-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald">
+                      <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                      <span>Terminal ERP Credentials Found</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-mono text-ink-primary truncate">
+                      ID: {savedUsername}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#9B968E] mt-0.5">
-                    ID: <span className="font-mono text-[#F3F1EC]">{savedUsername}</span> (saved in terminal)
-                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleLoginWithTerminal()}
+                    className="shrink-0 rounded-lg bg-emerald px-3 py-1.5 text-xs font-semibold text-canvas hover:opacity-90 disabled:opacity-50 transition-opacity"
+                  >
+                    Quick Login
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleLoginWithTerminal}
-                  className="shrink-0 px-3 py-1.5 rounded-lg bg-[#2F9E66] text-[#0C0C0B] text-xs font-semibold hover:bg-[#3ec480] disabled:opacity-60 transition-colors shadow-sm"
-                >
-                  {submitting ? "Signing In..." : "1-Click Sign In"}
-                </button>
-              </div>
-            )}
-
-            {error && (
-              <div className="mt-4 rounded-lg border border-[#D1493F]/40 bg-[#D1493F]/10 px-3.5 py-2.5 text-xs text-[#EC756C]">
-                {error}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-[#9B968E] mb-1.5">
-                  University ID
+                <label className="block font-mono text-[11px] uppercase tracking-wider text-ink-secondary mb-1.5">
+                  University ID / Roll No
                 </label>
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. 2400030104"
-                  className="w-full rounded-lg border border-[#262523] bg-[#0C0C0B] px-3.5 py-2.5 text-sm font-mono text-[#F3F1EC] placeholder-[#6E6A63] focus:border-[#D97736] focus:outline-none"
+                  placeholder="e.g. 2400040466"
+                  className="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#9B968E] mb-1.5">
-                  ERP Password
+                <label className="block font-mono text-[11px] uppercase tracking-wider text-ink-secondary mb-1.5">
+                  Password
                 </label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your KLERP password"
-                  className="w-full rounded-lg border border-[#262523] bg-[#0C0C0B] px-3.5 py-2.5 text-sm text-[#F3F1EC] placeholder-[#6E6A63] focus:border-[#D97736] focus:outline-none"
+                  placeholder="••••••••"
+                  className="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                 />
               </div>
 
-              {!autoSolve && (
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-xs font-medium text-[#9B968E]">Captcha Verification</label>
-                    <button
-                      type="button"
-                      onClick={() => void loadCaptcha()}
-                      disabled={loadingCaptcha}
-                      className="inline-flex items-center gap-1 text-[11px] text-[#D97736] hover:text-[#E68748]"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${loadingCaptcha ? "animate-spin" : ""}`} />
-                      Refresh
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-11 w-36 shrink-0 overflow-hidden rounded-lg border border-[#262523] bg-[#F3F1EC] flex items-center justify-center">
+              {/* Captcha & Auto-Solve Control */}
+              <div className="rounded-xl border border-hairline bg-canvas p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ink-primary cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoSolve}
+                      onChange={(e) => setAutoSolve(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-emerald"
+                    />
+                    <Sparkles className="h-3.5 w-3.5 text-brass" />
+                    <span>Auto-Solve Captcha (ddddocr)</span>
+                  </label>
+                  {!ocrAvailable && (
+                    <span className="font-mono text-[10px] text-brass">OCR Unavailable</span>
+                  )}
+                </div>
+
+                {!autoSolve && (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-2">
                       {captchaImg ? (
                         <img
                           src={captchaImg}
                           alt="KLERP Captcha"
-                          className="h-full w-full object-contain"
+                          className="h-10 rounded border border-hairline-strong bg-white px-2"
                         />
                       ) : (
-                        <span className="text-[11px] font-mono text-[#6E6A63]">No captcha</span>
+                        <div className="h-10 w-32 rounded border border-hairline bg-surface-1 flex items-center justify-center text-[11px] font-mono text-ink-muted">
+                          No preview
+                        </div>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void loadCaptcha()}
+                        disabled={loadingCaptcha}
+                        className="rounded-lg border border-hairline bg-surface-1 p-2 text-ink-secondary hover:text-ink-primary"
+                        title="Refresh Captcha"
+                      >
+                        <RefreshCw
+                          className={`h-4 w-4 ${loadingCaptcha ? "animate-spin" : ""}`}
+                        />
+                      </button>
                     </div>
                     <input
                       type="text"
                       value={captcha}
                       onChange={(e) => setCaptcha(e.target.value)}
-                      placeholder="Code (lowercase)"
-                      className="w-full rounded-lg border border-[#262523] bg-[#0C0C0B] px-3 py-2.5 text-sm font-mono lowercase text-[#F3F1EC] placeholder-[#6E6A63] focus:border-[#D97736] focus:outline-none"
+                      placeholder="Enter captcha characters"
+                      className="w-full rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 font-mono text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                     />
                   </div>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-emerald"
+                />
+                <span>Remember encrypted session for silent auto-relogin</span>
+              </label>
+
+              {error && (
+                <div className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger">
+                  {error}
                 </div>
               )}
-
-              <div className="space-y-2.5 pt-1">
-                {ocrAvailable && (
-                  <label className="flex items-center gap-2.5 cursor-pointer text-xs text-[#9B968E] hover:text-[#F3F1EC]">
-                    <input
-                      type="checkbox"
-                      checked={autoSolve}
-                      onChange={(e) => setAutoSolve(e.target.checked)}
-                      className="h-4 w-4 rounded border-[#262523] bg-[#0C0C0B] accent-[#D97736]"
-                    />
-                    <span className="inline-flex items-center gap-1">
-                      <Sparkles className="h-3.5 w-3.5 text-[#D97736]" />
-                      Auto-solve captcha with ddddocr
-                    </span>
-                  </label>
-                )}
-
-                <label className="flex items-center gap-2.5 cursor-pointer text-xs text-[#9B968E] hover:text-[#F3F1EC]">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#262523] bg-[#0C0C0B] accent-[#D97736]"
-                  />
-                  <span className="inline-flex items-center gap-1">
-                    <KeyRound className="h-3.5 w-3.5 text-[#9B968E]" />
-                    Keep me logged in (encrypted cookie auto-relogin)
-                  </span>
-                </label>
-              </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#D97736] px-4 py-2.5 text-sm font-semibold text-[#0C0C0B] hover:bg-[#E68748] disabled:opacity-60 transition-colors"
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald px-4 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50 transition-opacity"
               >
-                <span>{submitting ? "Authenticating..." : "Sign In"}</span>
+                <span>{submitting ? "Signing in to KLERP..." : "Sign In"}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </form>
           </div>
 
-          <div className="mt-6 pt-5 border-t border-[#262523]">
+          <div className="mt-6 pt-5 border-t border-hairline">
             <button
               type="button"
               onClick={() => onSuccess(true)}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#262523] bg-[#1C1B1A] px-4 py-2.5 text-xs font-semibold text-[#F3F1EC] hover:border-[#D97736]/60 transition-colors"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-2 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-brass/60 transition-colors"
             >
-              <Play className="h-3.5 w-3.5 text-[#D97736]" />
-              <span>Launch Demo Mode (Full Sample KL Data)</span>
+              <Play className="h-3.5 w-3.5 text-brass" />
+              <span>Enter Demo Mode (Offline Preview with Real Math)</span>
             </button>
           </div>
         </div>

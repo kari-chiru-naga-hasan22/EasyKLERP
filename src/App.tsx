@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
+import { AppShell, type ThemeMode } from "@/components/AppShell";
+import { CommandPalette } from "@/components/CommandPalette";
 import { api, ApiError } from "@/lib/api";
 import { clearAllCache, readCache, writeCache } from "@/lib/cache";
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
@@ -59,6 +60,48 @@ export const App: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [moduleLoading, setModuleLoading] = useState(false);
   const [catalogLoading, setCatalogLoading] = useState(false);
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem("easyklerp_theme") === "light" ? "light" : "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  const [cmdOpen, setCmdOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      localStorage.setItem("easyklerp_theme", theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (authenticated) {
+          setCmdOpen((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [authenticated]);
+
+  const ensureFeeCatalog = useCallback(() => {
+    if (!authenticated || feeCatalog || catalogLoading) return;
+    setCatalogLoading(true);
+    void api
+      .feeCatalog(demoMode)
+      .then((res) => setFeeCatalog(res))
+      .catch(() => {})
+      .finally(() => setCatalogLoading(false));
+  }, [authenticated, feeCatalog, catalogLoading, demoMode]);
 
   const handleUnauthorized = useCallback(() => {
     setAuthenticated(false);
@@ -312,7 +355,7 @@ export const App: React.FC = () => {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-[#0C0C0B] flex items-center justify-center text-xs font-mono text-[#9B968E]">
+      <div className="min-h-screen bg-canvas flex items-center justify-center text-xs font-mono text-ink-secondary">
         Checking EasyKLERP session...
       </div>
     );
@@ -330,21 +373,34 @@ export const App: React.FC = () => {
   }
 
   return (
-    <AppShell
-      route={route}
-      onNavigate={handleNavigate}
-      demoMode={demoMode}
-      profile={bootstrap?.profile_summary || null}
-      studyYear={studyYear}
-      termOptions={termOptions}
-      yearId={yearId}
-      semId={semId}
-      onTermChange={handleTermChange}
-      lastSynced={lastSynced}
-      refreshing={refreshing || moduleLoading}
-      onRefresh={() => void loadRouteData(route, yearId, semId, "Regular", true)}
-      onLogout={() => void handleLogout()}
-    >
+    <>
+      <CommandPalette
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={handleNavigate}
+        subjects={subjects}
+        tcbrMode={tcbrMode}
+        feeCatalog={feeCatalog}
+        onEnsureCatalog={ensureFeeCatalog}
+      />
+      <AppShell
+        route={route}
+        onNavigate={handleNavigate}
+        demoMode={demoMode}
+        profile={bootstrap?.profile_summary || null}
+        studyYear={studyYear}
+        termOptions={termOptions}
+        yearId={yearId}
+        semId={semId}
+        onTermChange={handleTermChange}
+        lastSynced={lastSynced}
+        refreshing={refreshing || moduleLoading}
+        onRefresh={() => void loadRouteData(route, yearId, semId, "Regular", true)}
+        onLogout={() => void handleLogout()}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onOpenCommandPalette={() => setCmdOpen(true)}
+      >
       {route === "dashboard" && (
         <DashboardPage
           subjects={subjects}
@@ -391,5 +447,6 @@ export const App: React.FC = () => {
         />
       )}
     </AppShell>
+    </>
   );
 };

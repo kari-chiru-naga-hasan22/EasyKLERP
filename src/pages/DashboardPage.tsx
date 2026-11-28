@@ -3,13 +3,15 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Award,
-  CheckCircle2,
-  Clock,
+  BookOpen,
+  CalendarClock,
   CreditCard,
-  FileText,
+  MapPin,
   MessageSquare,
 } from "lucide-react";
+import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
+import { getAttendanceStatus } from "@/lib/attendanceMath";
 import type {
   AttendanceSubject,
   CgpaResponse,
@@ -50,199 +52,296 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           subjects.reduce((acc, s) => acc + s.modes[tcbrMode].percentage, 0) / subjects.length
         )
       : 0;
+  const avgStatus = getAttendanceStatus(avgAttendance);
+
   const riskSubjects = subjects.filter((s) => s.modes[tcbrMode].percentage < 75);
   const warnSubjects = subjects.filter(
     (s) => s.modes[tcbrMode].percentage >= 75 && s.modes[tcbrMode].percentage < 85
   );
-
-  const attendanceByCode = new Map(
-    subjects.map((s) => [s.course_code, s.modes[tcbrMode]])
-  );
-
   const nextExam = exams?.seating?.[0];
   const latestNote = counselling?.entries?.[0];
 
+  const totalPaid =
+    fees?.payments?.reduce((sum, p) => sum + (Number(p["Amount"]) || 0), 0) || 0;
+
   return (
     <div className="space-y-6">
-      {/* Top KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
+        <div>
+          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            Academic Telemetry
+          </div>
+          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
+            Command Overview
+          </h1>
+        </div>
+        <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
+          <span className="rounded border border-hairline bg-surface-1 px-2.5 py-1">
+            Mode:{" "}
+            <strong className="text-ink-primary">
+              {tcbrMode === "official" ? "Official" : tcbrMode === "all_tcbr" ? "All TCBR" : "Raw"}
+            </strong>
+          </span>
+          <span className="rounded border border-hairline bg-surface-1 px-2.5 py-1 tabular-nums">
+            {subjects.length} Subjects
+          </span>
+        </div>
+      </div>
+
+      {/* Hero Bento KPI Strip (12-column) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-4">
+        {/* Hero Attendance Gauge Card */}
         <button
           onClick={() => onNavigate("attendance")}
-          className="text-left rounded-xl border border-[#262523] bg-[#141413] p-5 hover:bg-[#1C1B1A] hover:border-[#353330] transition-colors"
+          className="xl:col-span-4 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex items-center justify-between gap-4"
         >
-          <div className="flex items-center justify-between text-xs text-[#9B968E]">
-            <span>Avg Attendance ({tcbrMode === "official" ? "Official" : tcbrMode === "all_tcbr" ? "All TCBR" : "Raw"})</span>
-            <CheckCircle2 className="h-4 w-4 text-[#2F9E66]" />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+              <span>Weighted Attendance</span>
+              <ArrowUpRight className="h-3.5 w-3.5 text-emerald" />
+            </div>
+            <div className="mt-2 font-display text-lg font-bold text-ink-primary">
+              {riskSubjects.length > 0 ? (
+                <span className="text-status-danger">
+                  {riskSubjects.length} below 75% detention risk
+                </span>
+              ) : warnSubjects.length > 0 ? (
+                <span className="text-status-warn">
+                  {warnSubjects.length} condonation (75–84%)
+                </span>
+              ) : (
+                <span className="text-status-safe">All {subjects.length} subjects ≥85% safe</span>
+              )}
+            </div>
+            <div className="mt-1.5 font-mono text-[11px] text-ink-muted">
+              Click for LTPS weights &amp; What-If simulator
+            </div>
           </div>
-          <div className="mt-2 font-mono text-3xl font-bold tabular-nums text-[#F3F1EC]">
-            {avgAttendance}%
-          </div>
-          <div className="mt-1 text-xs text-[#9B968E]">
-            {riskSubjects.length > 0 ? (
-              <span className="text-[#EC756C]">{riskSubjects.length} below 75% detention risk</span>
-            ) : warnSubjects.length > 0 ? (
-              <span className="text-[#EAB64D]">{warnSubjects.length} condonation (75–84%)</span>
-            ) : (
-              <span className="text-[#4CC38A]">All {subjects.length} subjects ≥85% safe</span>
-            )}
-          </div>
+          <RadialGauge
+            value={avgAttendance}
+            size={84}
+            strokeWidth={6}
+            status={avgStatus}
+            label={`${avgAttendance}%`}
+            sublabel="AVG"
+          />
         </button>
 
+        {/* Cumulative CGPA */}
         <button
           onClick={() => onNavigate("cgpa")}
-          className="text-left rounded-xl border border-[#262523] bg-[#141413] p-5 hover:bg-[#1C1B1A] hover:border-[#353330] transition-colors"
+          className="xl:col-span-3 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between text-xs text-[#9B968E]">
+          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
             <span>Cumulative CGPA</span>
-            <Award className="h-4 w-4 text-[#D97736]" />
+            <Award className="h-4 w-4 text-brass" />
           </div>
-          <div className="mt-2 font-mono text-3xl font-bold tabular-nums text-[#F3F1EC]">
-            {cgpa ? cgpa.overall_cgpa.toFixed(2) : "—"}
+          <div className="mt-3 flex items-baseline gap-2.5">
+            <span className="font-mono text-3xl font-bold tabular-nums text-ink-primary">
+              {cgpa ? cgpa.overall_cgpa.toFixed(2) : "—"}
+            </span>
+            <span className="font-mono text-xs text-emerald tabular-nums">
+              {cgpa ? `${cgpa.total_credits} cr` : ""}
+            </span>
           </div>
-          <div className="mt-1 text-xs text-[#9B968E] font-mono">
-            {cgpa ? `${cgpa.total_credits} credits earned` : "Open CGPA simulator"}
+          <div className="mt-2 text-xs text-ink-muted truncate">
+            {cgpa?.trend?.length
+              ? `Latest SGPA: ${cgpa.trend[cgpa.trend.length - 1].sgpa.toFixed(2)}`
+              : "Tap to simulate semester SGPA"}
           </div>
         </button>
 
+        {/* Next Exam Seating */}
         <button
           onClick={() => onNavigate("exams")}
-          className="text-left rounded-xl border border-[#262523] bg-[#141413] p-5 hover:bg-[#1C1B1A] hover:border-[#353330] transition-colors"
+          className="xl:col-span-3 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between text-xs text-[#9B968E]">
-            <span>Next Exam Room</span>
-            <FileText className="h-4 w-4 text-[#D99B26]" />
+          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+            <span>Next Exam Seat</span>
+            <MapPin className="h-4 w-4 text-emerald" />
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-[#F3F1EC] truncate">
-            {nextExam ? `${nextExam.Room || "TBD"} · ${nextExam.Seat || ""}` : "No Exam Listed"}
+          <div className="mt-3 font-display text-lg font-bold text-ink-primary truncate">
+            {nextExam ? nextExam["Room No"] || nextExam["Course Code"] : "No Upcoming Seat"}
           </div>
-          <div className="mt-1 text-xs text-[#9B968E] truncate">
-            {nextExam ? `${nextExam["Course Code"]} — ${nextExam.Date}` : "Check Exam Section"}
+          <div className="mt-2 font-mono text-xs text-ink-secondary truncate tabular-nums">
+            {nextExam
+              ? `${nextExam["Course Code"]} · Seat ${nextExam["Seat No"] || "—"}`
+              : "Seating, results & scripts"}
           </div>
         </button>
 
+        {/* Financial Ledger */}
         <button
           onClick={() => onNavigate("fees")}
-          className="text-left rounded-xl border border-[#262523] bg-[#141413] p-5 hover:bg-[#1C1B1A] hover:border-[#353330] transition-colors"
+          className="xl:col-span-2 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between text-xs text-[#9B968E]">
-            <span>Fee Payments & Catalog</span>
-            <CreditCard className="h-4 w-4 text-[#D97736]" />
+          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+            <span>Fees Paid</span>
+            <CreditCard className="h-4 w-4 text-brass" />
           </div>
-          <div className="mt-2 font-mono text-2xl font-bold text-[#F3F1EC]">
-            {fees ? `${fees.payments.length} Receipts` : "Catalog Ready"}
+          <div className="mt-3 font-mono text-2xl font-bold tabular-nums text-brass">
+            ₹{totalPaid > 0 ? totalPaid.toLocaleString("en-IN") : "—"}
           </div>
-          <div className="mt-1 text-xs text-[#9B968E]">
-            Search Condonation, Revaluation & Coursera fees
+          <div className="mt-2 text-xs text-ink-muted truncate">
+            {fees?.payments?.length || 0} receipts · Ctrl+K catalog
           </div>
         </button>
       </div>
 
-      {/* Main Desktop Bento Grid */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* Attendance Snapshot (7 cols) */}
-        <section className="xl:col-span-7 rounded-xl border border-[#262523] bg-[#141413] p-5">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="font-display text-base font-semibold text-[#F3F1EC]">
-                Subject Attendance Health
+      {/* Main Asymmetric 12-Col Bento Workspace */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Attendance Health Matrix (8 Cols) */}
+        <section className="xl:col-span-8 rounded-xl border border-hairline bg-surface-1 p-5 lg:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-hairline">
+            <div className="flex items-center gap-2">
+              <BookOpen className="h-4 w-4 text-emerald" />
+              <h2 className="font-display text-base font-semibold text-ink-primary">
+                Attendance Health Matrix
               </h2>
-              <p className="text-xs text-[#9B968E]">
-                Weighted L(100) · T(100) · P(50) · S(25) with ceiling rounding
-              </p>
             </div>
-            <button
-              onClick={() => onNavigate("attendance")}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#D97736] hover:text-[#E68748]"
-            >
-              Full Register <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
+            <div className="flex items-center gap-4 text-[11px] font-mono text-ink-muted">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-0.5 bg-status-danger" /> 75% Detention
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-0.5 bg-status-safe" /> 85% Safe
+              </span>
+              <button
+                onClick={() => onNavigate("attendance")}
+                className="text-emerald hover:underline font-medium"
+              >
+                Open Register →
+              </button>
+            </div>
           </div>
 
-          <div className="space-y-3">
+          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             {subjects.map((subj) => {
               const m = subj.modes[tcbrMode];
-              const barColor =
+              const fillColor =
                 m.status === "safe"
-                  ? "bg-[#2F9E66]"
+                  ? "bg-status-safe"
                   : m.status === "warn"
-                    ? "bg-[#D99B26]"
-                    : "bg-[#D1493F]";
+                    ? "bg-status-warn"
+                    : "bg-status-danger";
+              const riskTag =
+                m.percentage >= 85
+                  ? "Safe"
+                  : m.percentage >= 75
+                    ? "Condonation"
+                    : "Detention Risk";
+
               return (
-                <div
+                <button
                   key={subj.course_code}
-                  className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3.5"
+                  onClick={() => onNavigate("attendance")}
+                  className="text-left rounded-lg border border-hairline bg-canvas p-3.5 hover:border-hairline-strong transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-[#D97736]">{subj.course_code}</span>
-                        <span className="text-sm font-medium text-[#F3F1EC] truncate">
-                          {subj.course_name}
+                        <span className="font-mono text-xs font-semibold text-brass">
+                          {subj.course_code}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                          {riskTag}
                         </span>
                       </div>
+                      <div className="mt-0.5 text-xs font-medium text-ink-primary truncate">
+                        {subj.course_name}
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2.5 shrink-0">
-                      <span className="font-mono text-xs text-[#9B968E] tabular-nums">
-                        ({m.raw_percentage.toFixed(1)}%)
-                      </span>
-                      <StatusBadge status={m.status} label={`${m.percentage}%`} />
-                    </div>
+                    <StatusBadge status={m.status} label={`${m.percentage}%`} />
                   </div>
-                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#1C1B1A]">
+
+                  {/* Proportional Bar with 75% & 85% Vertical Markers */}
+                  <div className="relative mt-3 h-2 w-full rounded-full bg-surface-2 overflow-visible">
                     <div
-                      className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                      className={`h-full rounded-full transition-all ${fillColor}`}
                       style={{ width: `${Math.min(100, m.percentage)}%` }}
                     />
+                    <span
+                      title="75% Detention Threshold"
+                      className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-danger/80"
+                      style={{ left: "75%" }}
+                    />
+                    <span
+                      title="85% Safe Threshold"
+                      className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-safe/80"
+                      style={{ left: "85%" }}
+                    />
                   </div>
-                </div>
+
+                  <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-ink-muted tabular-nums">
+                    <span>Raw {m.raw_percentage.toFixed(1)}%</span>
+                    <span>
+                      {m.weighted_attended}/{m.weighted_conducted} wt
+                    </span>
+                  </div>
+                </button>
               );
             })}
           </div>
         </section>
 
-        {/* Right Column (5 cols): Today's Live Timeline + Counselling Note */}
-        <div className="xl:col-span-5 space-y-6">
-          <section className="rounded-xl border border-[#262523] bg-[#141413] p-5">
-            <div className="flex items-center justify-between mb-4">
+        {/* Right Rail: Today's Live Class Timeline + Counselling / Detention Alert (4 Cols) */}
+        <div className="xl:col-span-4 space-y-6">
+          <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+            <div className="flex items-center justify-between pb-3 border-b border-hairline">
               <div className="flex items-center gap-2">
-                <Clock className="h-4 w-4 text-[#D97736]" />
-                <h2 className="font-display text-base font-semibold text-[#F3F1EC]">
-                  Today&apos;s Classes ({todayDay})
+                <CalendarClock className="h-4 w-4 text-emerald" />
+                <h2 className="font-display text-base font-semibold text-ink-primary">
+                  Today ({todayDay})
                 </h2>
               </div>
               <button
                 onClick={() => onNavigate("timetable")}
-                className="inline-flex items-center gap-1 text-xs font-medium text-[#D97736] hover:text-[#E68748]"
+                className="font-mono text-xs text-emerald hover:underline"
               >
-                Weekly Grid <ArrowUpRight className="h-3.5 w-3.5" />
+                Weekly →
               </button>
             </div>
 
             {todaySlots.length === 0 ? (
-              <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-4 text-xs text-[#9B968E]">
-                No classes scheduled for today.
+              <div className="py-8 text-center text-xs text-ink-muted">
+                No scheduled classes for {todayDay}.
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="mt-4 relative pl-4 border-l border-hairline-strong space-y-3">
                 {todaySlots.map((slot, idx) => {
-                  const att = attendanceByCode.get(slot.course_code);
+                  const att = subjects.find((s) => s.course_code === slot.course_code)?.modes[
+                    tcbrMode
+                  ];
+                  const slotType =
+                    slot.label.match(/\(([LTPS])\)|\b([LTPS])\b/i)?.[1]?.toUpperCase() ||
+                    slot.label.match(/\(([LTPS])\)|\b([LTPS])\b/i)?.[2]?.toUpperCase() ||
+                    `P${slot.period_start}`;
                   return (
                     <div
-                      key={`${slot.course_code}-${idx}`}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#262523] bg-[#0C0C0B] p-3"
+                      key={`${slot.start_time}-${idx}`}
+                      className="relative rounded-lg border border-hairline bg-canvas p-3"
                     >
-                      <div className="min-w-0">
-                        <div className="font-mono text-xs text-[#D97736] tabular-nums">
+                      <span className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-surface-1 bg-emerald" />
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-semibold text-brass tabular-nums">
                           {slot.start_time} – {slot.end_time}
-                        </div>
-                        <div className="mt-0.5 text-sm font-medium text-[#F3F1EC] truncate">
-                          {slot.course_name || slot.label}
-                        </div>
-                        <div className="text-xs text-[#9B968E] font-mono">
-                          {slot.course_code} {slot.room ? `· Room ${slot.room}` : ""}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
+                            {slotType}
+                          </span>
+                          {att && <StatusBadge status={att.status} label={`${att.percentage}%`} />}
                         </div>
                       </div>
-                      {att && <StatusBadge status={att.status} label={`${att.percentage}%`} />}
+                      <div className="mt-1 text-xs font-medium text-ink-primary">
+                        {slot.course_code} · {slot.course_name}
+                      </div>
+                      {slot.room && (
+                        <div className="mt-1 font-mono text-[10px] text-ink-muted">
+                          Room: {slot.room}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -250,41 +349,45 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
           </section>
 
-          {/* Latest Counselling / Risk Alert */}
-          <section className="rounded-xl border border-[#262523] bg-[#141413] p-5">
-            <div className="flex items-center justify-between mb-3">
+          <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+            <div className="flex items-center justify-between pb-3 border-b border-hairline">
               <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-[#D97736]" />
-                <h2 className="font-display text-base font-semibold text-[#F3F1EC]">
-                  Latest Counselling Remark
+                <MessageSquare className="h-4 w-4 text-brass" />
+                <h2 className="font-display text-base font-semibold text-ink-primary">
+                  Counselling &amp; Alerts
                 </h2>
               </div>
               <button
                 onClick={() => onNavigate("counselling")}
-                className="text-xs font-medium text-[#D97736] hover:text-[#E68748]"
+                className="font-mono text-xs text-emerald hover:underline"
               >
-                View All
+                Diary →
               </button>
             </div>
+
             {latestNote ? (
-              <div className="rounded-lg border border-[#262523] bg-[#0C0C0B] p-3.5 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-[#9B968E]">
-                  <span className="font-medium text-[#F3F1EC]">{latestNote.Category || "Session"}</span>
-                  <span className="font-mono">{latestNote.Date}</span>
+              <div className="mt-3 rounded-lg border border-hairline bg-canvas p-3.5 space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-ink-secondary">
+                  <span className="font-medium text-ink-primary">
+                    {latestNote.Category || "Session"}
+                  </span>
+                  <span className="font-mono tabular-nums">{latestNote.Date}</span>
                 </div>
-                <p className="text-xs leading-relaxed text-[#9B968E]">{latestNote.Remarks}</p>
+                <p className="text-xs leading-relaxed text-ink-secondary">{latestNote.Remarks}</p>
               </div>
             ) : (
-              <div className="text-xs text-[#9B968E]">No recent counselling diary remarks.</div>
+              <div className="mt-3 text-xs text-ink-muted">No recent counselling diary remarks.</div>
             )}
 
             {riskSubjects.length > 0 && (
-              <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-[#D1493F]/40 bg-[#D1493F]/10 p-3 text-xs text-[#EC756C]">
+              <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-status-danger/40 bg-status-danger/10 p-3 text-xs text-status-danger">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                 <div>
                   <strong>Detention Alert:</strong>{" "}
-                  {riskSubjects.map((s) => `${s.course_code} (${s.modes[tcbrMode].percentage}%)`).join(", ")}.
-                  Check the Attendance Register recovery calculator.
+                  {riskSubjects
+                    .map((s) => `${s.course_code} (${s.modes[tcbrMode].percentage}%)`)
+                    .join(", ")}
+                  . Open Attendance Register to plan recovery.
                 </div>
               </div>
             )}

@@ -1,7 +1,9 @@
 import React, { useState } from "react";
-import { Calculator, ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
+import { motion } from "framer-motion";
+import { Calculator, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw } from "lucide-react";
+import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
-import { simulateAttendance } from "@/lib/attendanceMath";
+import { getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
 import type { AttendanceSubject, TcbrMode } from "@/lib/types";
 
 interface AttendancePageProps {
@@ -15,6 +17,13 @@ const MODE_TABS: { id: TcbrMode; label: string; desc: string }[] = [
   { id: "all_tcbr", label: "All TCBR Included", desc: "Subtracts TCBR for all components" },
   { id: "raw", label: "Raw (No TCBR)", desc: "Uses raw conducted hours for all" },
 ];
+
+const LTPS_COLORS: Record<string, string> = {
+  L: "bg-emerald",
+  T: "bg-brass",
+  P: "bg-status-safe/70",
+  S: "bg-ink-secondary",
+};
 
 export const AttendancePage: React.FC<AttendancePageProps> = ({
   subjects,
@@ -57,65 +66,98 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   ).length;
   const dangerCount = subjects.filter((s) => s.modes[tcbrMode].percentage < 75).length;
 
+  const tcbrImprovedCount = subjects.filter(
+    (s) => s.modes.all_tcbr.percentage > s.modes.official.percentage
+  ).length;
+
   return (
     <div className="space-y-6">
-      {/* Header & 3-Way TCBR Mode Switcher */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      {/* Header & Animated 3-Way TCBR Control */}
+      <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-4 border-b border-hairline">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[#F3F1EC]">
+          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
+            Weighted Engine · L=100 · T=100 · P=50 · S=25
+          </div>
+          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
             Attendance Register
           </h1>
-          <p className="mt-1 text-xs text-[#9B968E]">
-            Exact KL formula: L=100 · T=100 · P=50 · S=25 with ceiling rounding. TCBR reduces
-            conducted hours.
-          </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-[#262523] bg-[#141413] p-1">
-          {MODE_TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => onModeChange(t.id)}
-              title={t.desc}
-              className={`rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
-                tcbrMode === t.id
-                  ? "bg-[#D97736] text-[#0C0C0B] font-semibold"
-                  : "text-[#9B968E] hover:text-[#F3F1EC]"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div className="inline-flex rounded-xl border border-hairline bg-surface-1 p-1">
+          {MODE_TABS.map((t) => {
+            const active = tcbrMode === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => onModeChange(t.id)}
+                title={t.desc}
+                className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+                  active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="tcbr-mode-pill"
+                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                    className="absolute inset-0 rounded-lg bg-emerald"
+                  />
+                )}
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
+      {/* TCBR Delta Notice */}
+      {tcbrImprovedCount > 0 && (
+        <div className="flex items-center gap-2.5 rounded-lg border border-emerald/30 bg-emerald/10 px-3.5 py-2 text-xs text-ink-primary">
+          <Info className="h-4 w-4 text-emerald shrink-0" />
+          <span>
+            <strong className="font-mono text-emerald">{tcbrImprovedCount}</strong>{" "}
+            {tcbrImprovedCount === 1 ? "subject improves" : "subjects improve"} under{" "}
+            <strong>All TCBR Included</strong> compared to Official Portal Fr-Date filtering.
+          </span>
+        </div>
+      )}
+
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-[#262523] bg-[#141413] p-4">
-          <div className="text-xs text-[#9B968E]">Total Subjects</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums">{subjects.length}</div>
+        <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
+            Total Subjects
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-ink-primary">
+            {subjects.length}
+          </div>
         </div>
-        <div className="rounded-xl border border-[#2F9E66]/30 bg-[#141413] p-4">
-          <div className="text-xs text-[#4CC38A]">Safe (≥85%)</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#4CC38A]">
+        <div className="rounded-xl border border-status-safe/30 bg-surface-1 p-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-status-safe">
+            Safe (≥85%)
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-status-safe">
             {safeCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#D99B26]/30 bg-[#141413] p-4">
-          <div className="text-xs text-[#EAB64D]">Condonation (75–84%)</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#EAB64D]">
+        <div className="rounded-xl border border-status-warn/30 bg-surface-1 p-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-status-warn">
+            Condonation (75–84%)
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-status-warn">
             {warnCount}
           </div>
         </div>
-        <div className="rounded-xl border border-[#D1493F]/30 bg-[#141413] p-4">
-          <div className="text-xs text-[#EC756C]">Detention Risk (&lt;75%)</div>
-          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-[#EC756C]">
+        <div className="rounded-xl border border-status-danger/30 bg-surface-1 p-4">
+          <div className="font-mono text-[11px] uppercase tracking-wider text-status-danger">
+            Detention Risk (&lt;75%)
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-status-danger">
             {dangerCount}
           </div>
         </div>
       </div>
 
-      {/* Subject Expandable List */}
+      {/* Subject Master-Detail Inspector List */}
       <div className="space-y-3">
         {subjects.map((subj) => {
           const m = subj.modes[tcbrMode];
@@ -126,42 +168,79 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           const hasSim = Object.values(deltas).some((d) => d.attend > 0 || d.skip > 0);
           const simResult = hasSim ? simulateAttendance(m, deltas) : null;
 
+          // Visual LTPS Weight Contribution
+          const compWeights = subj.components.map((c) => {
+            const w = getComponentWeight(c.ltps);
+            const eff =
+              tcbrMode === "raw"
+                ? c.conducted
+                : tcbrMode === "all_tcbr"
+                  ? Math.max(0, c.conducted - c.tcbr)
+                  : Math.max(0, c.conducted - (c.fr_date === "Y" ? c.tcbr : 0));
+            return { ltps: c.ltps, weightedCon: eff * w };
+          });
+          const totalWeightCon = compWeights.reduce((acc, x) => acc + x.weightedCon, 0);
+
           return (
             <div
               key={subj.course_code}
-              className="rounded-xl border border-[#262523] bg-[#141413] overflow-hidden"
+              className="rounded-xl border border-hairline bg-surface-1 overflow-hidden"
             >
               {/* Summary Row */}
               <button
                 onClick={() => toggleExpand(subj.course_code)}
-                className="flex w-full flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 lg:p-5 text-left hover:bg-[#1C1B1A] transition-colors"
+                className="flex w-full flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 lg:p-5 text-left hover:bg-surface-2/50 transition-colors"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-[#0C0C0B] border border-[#262523] px-2 py-0.5 font-mono text-xs text-[#D97736]">
+                    <span className="rounded bg-canvas border border-hairline px-2 py-0.5 font-mono text-xs font-semibold text-brass">
                       {subj.course_code}
                     </span>
-                    <span className="font-display text-sm lg:text-base font-semibold text-[#F3F1EC]">
+                    <span className="font-display text-sm lg:text-base font-semibold text-ink-primary">
                       {subj.course_name}
                     </span>
                     {allTcbrPct > officialPct && tcbrMode === "official" && (
-                      <span className="rounded border border-[#2F9E66]/35 bg-[#2F9E66]/10 px-2 py-0.5 text-[11px] font-mono text-[#4CC38A]">
+                      <span className="rounded border border-status-safe/35 bg-status-safe/10 px-2 py-0.5 text-[11px] font-mono text-status-safe">
                         All-TCBR: {allTcbrPct}%
                       </span>
                     )}
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#9B968E] font-mono tabular-nums">
+
+                  {/* Visual LTPS Weight Bar */}
+                  {totalWeightCon > 0 && (
+                    <div className="mt-2.5 flex items-center gap-2 max-w-md">
+                      <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+                        {compWeights.map((cw, idx) => {
+                          const share = (cw.weightedCon / totalWeightCon) * 100;
+                          if (share <= 0) return null;
+                          return (
+                            <div
+                              key={`${cw.ltps}-${idx}`}
+                              style={{ width: `${share}%` }}
+                              title={`${cw.ltps}: ${Math.round(share)}% of subject weight`}
+                              className={`${LTPS_COLORS[cw.ltps] || "bg-emerald"} border-r border-canvas last:border-r-0`}
+                            />
+                          );
+                        })}
+                      </div>
+                      <span className="font-mono text-[10px] text-ink-muted">
+                        {compWeights.map((c) => c.ltps).join("+")}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-ink-secondary font-mono tabular-nums">
                     <span>
                       Weighted: {m.weighted_attended} / {m.weighted_conducted}
                     </span>
                     <span>·</span>
                     <span>Raw: {m.raw_percentage.toFixed(2)}%</span>
                     <span>·</span>
-                    <span>TCBR hrs: {m.tcbr}</span>
+                    <span>TCBR: {m.tcbr}h</span>
                   </div>
                 </div>
 
-                {/* Quick Bunk / Recovery Pill + Percentage */}
+                {/* Quick Bunk / Recovery Chips + Status Badge */}
                 <div className="flex items-center justify-between lg:justify-end gap-4 shrink-0">
                   <div className="flex flex-wrap gap-1.5">
                     {Object.entries(m.bunk_85).map(([ltps, br]) => (
@@ -169,12 +248,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                         key={ltps}
                         className={`rounded-md border px-2 py-1 text-[11px] font-mono tabular-nums ${
                           br.recover > 0
-                            ? "border-[#D1493F]/35 bg-[#D1493F]/10 text-[#EC756C]"
-                            : "border-[#262523] bg-[#0C0C0B] text-[#9B968E]"
+                            ? "border-status-danger/35 bg-status-danger/10 text-status-danger"
+                            : "border-hairline bg-canvas text-ink-secondary"
                         }`}
                       >
                         {br.recover > 0
-                          ? `Need +${br.recover} ${ltps} for 85%`
+                          ? `Need +${br.recover} ${ltps} (85%)`
                           : `Skip ${br.skippable} ${ltps} (≥85%)`}
                       </span>
                     ))}
@@ -183,21 +262,21 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   <div className="flex items-center gap-3">
                     <StatusBadge status={m.status} label={`${m.percentage}%`} />
                     {isOpen ? (
-                      <ChevronUp className="h-4 w-4 text-[#9B968E]" />
+                      <ChevronUp className="h-4 w-4 text-ink-secondary" />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-[#9B968E]" />
+                      <ChevronDown className="h-4 w-4 text-ink-secondary" />
                     )}
                   </div>
                 </div>
               </button>
 
-              {/* Expanded Breakdown + What-If Simulator */}
+              {/* Expanded Inspector + Tactile Simulator */}
               {isOpen && (
-                <div className="border-t border-[#262523] bg-[#0C0C0B] p-4 lg:p-5 space-y-5">
+                <div className="border-t border-hairline bg-canvas p-4 lg:p-5 space-y-5">
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-[#262523] text-[#9B968E]">
+                        <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
                           <th className="py-2 pr-3 font-medium">Component</th>
                           <th className="py-2 px-3 font-medium">Weight</th>
                           <th className="py-2 px-3 font-medium">Section</th>
@@ -209,39 +288,49 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                           <th className="py-2 pl-3 font-medium text-right">Portal %</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#262523]/70 font-mono tabular-nums">
+                      <tbody className="divide-y divide-hairline font-mono tabular-nums">
                         {subj.components.map((c, idx) => (
                           <tr key={`${c.ltps}-${idx}`}>
-                            <td className="py-2.5 pr-3 font-semibold text-[#F3F1EC]">{c.ltps}</td>
-                            <td className="py-2.5 px-3 text-[#D97736]">{c.weight}</td>
-                            <td className="py-2.5 px-3 text-[#9B968E]">{c.section}</td>
+                            <td className="py-2.5 pr-3 font-semibold text-brass">{c.ltps}</td>
+                            <td className="py-2.5 px-3 text-ink-secondary">
+                              {getComponentWeight(c.ltps)}
+                            </td>
+                            <td className="py-2.5 px-3 text-ink-primary">{c.section}</td>
                             <td className="py-2.5 px-3">
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[11px] ${
+                                className={`rounded px-1.5 py-0.5 text-[10px] ${
                                   c.fr_date === "Y"
-                                    ? "bg-[#2F9E66]/15 text-[#4CC38A]"
-                                    : "bg-[#D99B26]/15 text-[#EAB64D]"
+                                    ? "bg-status-safe/15 text-status-safe"
+                                    : "bg-surface-2 text-ink-muted"
                                 }`}
                               >
                                 {c.fr_date}
                               </span>
                             </td>
-                            <td className="py-2.5 px-3 text-right">{c.conducted}</td>
-                            <td className="py-2.5 px-3 text-right text-[#4CC38A]">{c.attended}</td>
-                            <td className="py-2.5 px-3 text-right text-[#EC756C]">{c.absent}</td>
-                            <td className="py-2.5 px-3 text-right text-[#EAB64D]">{c.tcbr}</td>
-                            <td className="py-2.5 pl-3 text-right">{c.portal_component_pct}%</td>
+                            <td className="py-2.5 px-3 text-right text-ink-primary">
+                              {c.conducted}
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-status-safe">
+                              {c.attended}
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-status-danger">
+                              {c.absent}
+                            </td>
+                            <td className="py-2.5 px-3 text-right text-brass">{c.tcbr}</td>
+                            <td className="py-2.5 pl-3 text-right text-ink-primary">
+                              {c.portal_component_pct}%
+                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
 
-                  {/* Bunk & Recovery Thresholds + Interactive Simulator */}
+                  {/* Bunk & Recovery Thresholds + Tactile What-If Simulator */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="rounded-lg border border-[#262523] bg-[#141413] p-4">
-                      <div className="text-xs font-semibold text-[#F3F1EC] mb-2.5">
-                        Bunk & Recovery Thresholds (85% Safe vs 75% Detention Threshold)
+                    <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+                      <div className="text-xs font-semibold text-ink-primary mb-3">
+                        Bunk &amp; Recovery Thresholds (85% Safe vs 75% Detention)
                       </div>
                       <div className="space-y-2 text-xs font-mono tabular-nums">
                         {Object.keys(m.bunk_85).map((ltps) => {
@@ -250,19 +339,23 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                           return (
                             <div
                               key={ltps}
-                              className="flex items-center justify-between rounded border border-[#262523] bg-[#0C0C0B] px-3 py-2"
+                              className="flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2"
                             >
-                              <span className="font-semibold text-[#D97736]">Type {ltps}</span>
-                              <span className="text-[#9B968E]">
+                              <span className="font-semibold text-brass">Type {ltps}</span>
+                              <span className="text-ink-secondary">
                                 85%:{" "}
-                                <strong className="text-[#F3F1EC]">
-                                  {b85.recover > 0 ? `+${b85.recover} attend` : `${b85.skippable} skip`}
+                                <strong className="text-ink-primary">
+                                  {b85.recover > 0
+                                    ? `+${b85.recover} attend`
+                                    : `${b85.skippable} skip`}
                                 </strong>
                               </span>
-                              <span className="text-[#9B968E]">
+                              <span className="text-ink-secondary">
                                 75%:{" "}
-                                <strong className="text-[#F3F1EC]">
-                                  {b75.recover > 0 ? `+${b75.recover} attend` : `${b75.skippable} skip`}
+                                <strong className="text-ink-primary">
+                                  {b75.recover > 0
+                                    ? `+${b75.recover} attend`
+                                    : `${b75.skippable} skip`}
                                 </strong>
                               </span>
                             </div>
@@ -271,84 +364,102 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                       </div>
                     </div>
 
-                    <div className="rounded-lg border border-[#262523] bg-[#141413] p-4">
-                      <div className="flex items-center justify-between mb-2.5">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F3F1EC]">
-                          <Calculator className="h-3.5 w-3.5 text-[#D97736]" />
-                          What-If Class Simulator
+                    <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                          <Calculator className="h-3.5 w-3.5 text-emerald" />
+                          <span>What-If Class Simulator</span>
                         </div>
                         {hasSim && (
                           <button
                             onClick={() => resetSim(subj.course_code)}
-                            className="inline-flex items-center gap-1 text-[11px] text-[#9B968E] hover:text-[#F3F1EC]"
+                            className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary"
                           >
                             <RotateCcw className="h-3 w-3" /> Reset
                           </button>
                         )}
                       </div>
 
-                      <div className="space-y-2">
-                        {Object.keys(m.bunk_85).map((ltps) => {
-                          const d = deltas[ltps] || { attend: 0, skip: 0 };
-                          return (
-                            <div
-                              key={ltps}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#262523] bg-[#0C0C0B] px-3 py-2 text-xs"
-                            >
-                              <span className="font-mono font-semibold text-[#D97736] w-8">
-                                {ltps}
-                              </span>
-                              <div className="flex items-center gap-1.5 font-mono">
-                                <span className="text-[#4CC38A]">Attend</span>
-                                <button
-                                  onClick={() => updateDelta(subj.course_code, ltps, "attend", -1)}
-                                  className="h-6 w-6 rounded border border-[#262523] bg-[#141413] hover:bg-[#1C1B1A]"
-                                >
-                                  -
-                                </button>
-                                <span className="w-5 text-center tabular-nums">{d.attend}</span>
-                                <button
-                                  onClick={() => updateDelta(subj.course_code, ltps, "attend", 1)}
-                                  className="h-6 w-6 rounded border border-[#262523] bg-[#141413] hover:bg-[#1C1B1A]"
-                                >
-                                  +
-                                </button>
-                              </div>
-                              <div className="flex items-center gap-1.5 font-mono">
-                                <span className="text-[#EC756C]">Skip</span>
-                                <button
-                                  onClick={() => updateDelta(subj.course_code, ltps, "skip", -1)}
-                                  className="h-6 w-6 rounded border border-[#262523] bg-[#141413] hover:bg-[#1C1B1A]"
-                                >
-                                  -
-                                </button>
-                                <span className="w-5 text-center tabular-nums">{d.skip}</span>
-                                <button
-                                  onClick={() => updateDelta(subj.course_code, ltps, "skip", 1)}
-                                  className="h-6 w-6 rounded border border-[#262523] bg-[#141413] hover:bg-[#1C1B1A]"
-                                >
-                                  +
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                      <div className="flex flex-col sm:flex-row items-center gap-4">
+                        <div className="flex-1 w-full space-y-2">
+                          {Object.keys(m.bunk_85).map((ltps) => {
+                            const cur = deltas[ltps] || { attend: 0, skip: 0 };
+                            return (
+                              <div
+                                key={ltps}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs font-mono"
+                              >
+                                <span className="font-semibold text-brass w-8">{ltps}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-status-safe">Attend</span>
+                                  <button
+                                    onClick={() =>
+                                      updateDelta(subj.course_code, ltps, "attend", -1)
+                                    }
+                                    className="rounded border border-hairline bg-surface-1 p-1 hover:bg-surface-2"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="w-5 text-center tabular-nums text-ink-primary">
+                                    {cur.attend}
+                                  </span>
+                                  <button
+                                    onClick={() =>
+                                      updateDelta(subj.course_code, ltps, "attend", 1)
+                                    }
+                                    className="rounded border border-hairline bg-surface-1 p-1 hover:bg-surface-2"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
 
-                      {simResult && (
-                        <div className="mt-3 flex items-center justify-between rounded-lg border border-[#D97736]/40 bg-[#D97736]/10 px-3 py-2 text-xs">
-                          <span className="text-[#F3F1EC]">Projected Attendance</span>
-                          <div className="flex items-center gap-2 font-mono">
-                            <span className="text-[#9B968E] tabular-nums">
-                              ({simResult.rawPercentage.toFixed(2)}%)
-                            </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[11px] text-status-danger">Skip</span>
+                                  <button
+                                    onClick={() =>
+                                      updateDelta(subj.course_code, ltps, "skip", -1)
+                                    }
+                                    className="rounded border border-hairline bg-surface-1 p-1 hover:bg-surface-2"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span className="w-5 text-center tabular-nums text-ink-primary">
+                                    {cur.skip}
+                                  </span>
+                                  <button
+                                    onClick={() => updateDelta(subj.course_code, ltps, "skip", 1)}
+                                    className="rounded border border-hairline bg-surface-1 p-1 hover:bg-surface-2"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Live Radial Projection */}
+                        <div className="flex flex-col items-center justify-center rounded-xl border border-hairline bg-canvas p-3 shrink-0 min-w-[120px]">
+                          <RadialGauge
+                            value={simResult ? simResult.percentage : m.percentage}
+                            size={76}
+                            strokeWidth={6}
+                            status={simResult ? simResult.status : m.status}
+                            label={`${simResult ? simResult.percentage : m.percentage}%`}
+                            sublabel={simResult ? "PROJ" : "NOW"}
+                          />
+                          <div className="mt-2">
                             <StatusBadge
-                              status={simResult.status}
-                              label={`${simResult.percentage}%`}
+                              status={simResult ? simResult.status : m.status}
+                              label={
+                                simResult
+                                  ? `${simResult.rawPercentage.toFixed(1)}% raw`
+                                  : `${m.raw_percentage.toFixed(1)}% raw`
+                              }
                             />
                           </div>
                         </div>
-                      )}
+                      </div>
                     </div>
                   </div>
                 </div>

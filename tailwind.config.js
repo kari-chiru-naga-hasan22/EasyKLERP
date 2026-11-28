@@ -1,35 +1,32 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {
-        obsidian: {
-          canvas: "#0C0C0B",
-          surface: "#141413",
-          elevated: "#1C1B1A",
-          border: "#262523",
-          borderStrong: "#353330",
+        canvas: "rgb(var(--bg-canvas) / <alpha-value>)",
+        "surface-1": "rgb(var(--bg-surface-1) / <alpha-value>)",
+        "surface-2": "rgb(var(--bg-surface-2) / <alpha-value>)",
+        hairline: "var(--border-hairline)",
+        "hairline-strong": "var(--border-strong)",
+        ink: {
+          primary: "rgb(var(--text-primary) / <alpha-value>)",
+          secondary: "rgb(var(--text-secondary) / <alpha-value>)",
+          muted: "rgb(var(--text-muted) / <alpha-value>)",
         },
-        paper: {
-          primary: "#F3F1EC",
-          secondary: "#9B968E",
-          muted: "#6E6A63",
-        },
-        terracotta: {
-          DEFAULT: "#D97736",
-          hover: "#E68748",
-          soft: "rgba(217, 119, 54, 0.14)",
-        },
+        emerald: "rgb(var(--accent-primary) / <alpha-value>)",
+        brass: "rgb(var(--accent-brass) / <alpha-value>)",
         status: {
-          safe: "#2F9E66",
-          warn: "#D99B26",
-          danger: "#D1493F",
+          safe: "rgb(var(--status-safe) / <alpha-value>)",
+          warn: "rgb(var(--status-warn) / <alpha-value>)",
+          danger: "rgb(var(--status-danger) / <alpha-value>)",
         },
       },
       fontFamily: {
         sans: ['"Plus Jakarta Sans"', "system-ui", "sans-serif"],
         display: ['"Space Grotesk"', '"Plus Jakarta Sans"', "sans-serif"],
+        serif: ['"Instrument Serif"', "Georgia", "serif"],
         mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
       },
     },
