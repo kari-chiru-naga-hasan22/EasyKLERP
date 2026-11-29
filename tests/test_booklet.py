@@ -4,7 +4,26 @@ from api.scrapers.exams import (
     natural_sort_key,
     parse_answer_scripts_table,
     parse_booklet_page,
+    sanitize_klerp_url,
 )
+
+
+def test_sanitize_klerp_url():
+    # Preserves encrypted binary tokens without double unquoting corruption
+    url = "/index.php?r=studentinfo%2Fstudentendexamresult%2Fview_my_booklet&amp;id=%B0pa%1F%7Fd%DA"
+    cleaned = sanitize_klerp_url(url)
+    assert "&amp;" not in cleaned
+    assert "%B0pa%1F%7Fd%DA" in cleaned
+    assert is_safe_booklet_url(cleaned) is True
+
+    # Re-encodes raw unprintable control characters safely
+    raw_with_ctrl = "/index.php?r=test&id=\xb0pa\x1f\x7fd"
+    sanitized = sanitize_klerp_url(raw_with_ctrl)
+    assert "\x1f" not in sanitized
+    assert "\xb0" not in sanitized
+    assert "%1F" in sanitized
+    assert "%B0" in sanitized
+    assert is_safe_booklet_url(sanitized) is True
 
 
 def test_is_safe_booklet_url():

@@ -25,6 +25,7 @@ from api.scrapers.exams import (
     parse_answer_scripts_table,
     parse_booklet_page,
     parse_qp_paper_html,
+    sanitize_klerp_url,
 )
 from api.scrapers.fees import fetch_fees_overview, fetch_global_fee_catalog
 from api.scrapers.hallticket import fetch_hallticket
@@ -267,7 +268,7 @@ async def api_exams_booklet(
     Fetch evaluated answer script booklet details and scorecard.
     Validates URL host against trusted KLERP domains to prevent SSRF.
     """
-    raw_url = unquote(url).strip()
+    raw_url = sanitize_klerp_url(url)
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid booklet URL host.")
 
@@ -275,7 +276,7 @@ async def api_exams_booklet(
     try:
         page_res = await client.get(raw_url)
         if page_res.status_code != 200:
-            raise HTTPException(status_code=page_res.status_code, detail="Failed to fetch booklet from KLERP.")
+            raise HTTPException(status_code=page_res.status_code, detail=f"KLERP returned status {page_res.status_code} for booklet.")
 
         data = parse_booklet_page(page_res.text)
         pdf_url = data.get("pdf_url")
@@ -317,6 +318,10 @@ async def api_exams_booklet(
             for p in range(1, total_pages + 1)
         ]
         return data
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet: {str(exc)}")
     finally:
         await client.close()
 
@@ -332,7 +337,7 @@ async def api_exams_booklet_page(
     Proxy an individual booklet page as a JPEG image or binary image.
     Prevents SSRF and caches PDF binary in memory.
     """
-    raw_url = unquote(url).strip()
+    raw_url = sanitize_klerp_url(url)
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid target URL host.")
 
@@ -380,6 +385,10 @@ async def api_exams_booklet_page(
             media_type="application/pdf",
             headers={"Cache-Control": "private, max-age=3600"},
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet page: {str(exc)}")
     finally:
         await client.close()
 
@@ -391,7 +400,7 @@ async def api_exams_booklet_pdf(
     url: str = Query(..., description="Target PDF URL"),
 ):
     """Direct inline PDF viewer proxy with caching."""
-    raw_url = unquote(url).strip()
+    raw_url = sanitize_klerp_url(url)
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid target URL host.")
 
@@ -413,6 +422,10 @@ async def api_exams_booklet_pdf(
                 "Cache-Control": "private, max-age=3600",
             },
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet PDF: {str(exc)}")
     finally:
         await client.close()
 
@@ -506,7 +519,7 @@ async def api_exams_qp_paper(
     url: str = Query(..., description="Encoded question paper URL from KLERP"),
 ):
     """Fetch and return parsed question paper (HTML or PDF). SSRF validated."""
-    raw_url = unquote(url).strip()
+    raw_url = sanitize_klerp_url(url)
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid question paper URL host.")
 
@@ -514,7 +527,7 @@ async def api_exams_qp_paper(
     try:
         res = await client.get(raw_url)
         if res.status_code != 200:
-            raise HTTPException(status_code=res.status_code, detail="Failed to fetch question paper from KLERP.")
+            raise HTTPException(status_code=res.status_code, detail=f"KLERP returned status {res.status_code} for question paper.")
 
         c_type = res.headers.get("content-type", "").lower()
         if res.content.startswith(b"%PDF") or "application/pdf" in c_type:
@@ -528,6 +541,10 @@ async def api_exams_qp_paper(
         # Parse HTML question paper
         parsed = parse_qp_paper_html(res.text)
         return parsed
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch question paper: {str(exc)}")
     finally:
         await client.close()
 
@@ -539,7 +556,7 @@ async def api_exams_qp_asset(
     url: str = Query(..., description="Target image or asset URL"),
 ):
     """Proxy individual diagram/equation images embedded in question papers."""
-    raw_url = unquote(url).strip()
+    raw_url = sanitize_klerp_url(url)
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid asset URL host.")
 
@@ -547,7 +564,7 @@ async def api_exams_qp_asset(
     try:
         res = await client.get(raw_url)
         if res.status_code != 200:
-            raise HTTPException(status_code=res.status_code, detail="Failed to fetch question paper asset.")
+            raise HTTPException(status_code=res.status_code, detail=f"KLERP returned status {res.status_code} for question paper asset.")
 
         c_type = res.headers.get("content-type", "image/png")
         return Response(
@@ -555,6 +572,10 @@ async def api_exams_qp_asset(
             media_type=c_type,
             headers={"Cache-Control": "private, max-age=3600"},
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Failed to fetch question paper asset: {str(exc)}")
     finally:
         await client.close()
 

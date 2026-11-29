@@ -26,6 +26,25 @@ GET_COURSES_AJAX_URL = "index.php?r=studentinfo%2Fstudentendexamresult%2Fgetcour
 ALLOWED_BOOKLET_HOSTS = {"newerp.kluniversity.in", "kluniversity.in"}
 
 
+def sanitize_klerp_url(url: str) -> str:
+    """
+    Ensure the URL is a safe, valid ASCII URL string suitable for httpx.
+    Preserves existing percent-encoding (critical for encrypted binary ID tokens),
+    unescapes HTML entities like &amp;, and encodes any raw control/non-ASCII characters.
+    """
+    if not url or not isinstance(url, str):
+        return ""
+    cleaned = url.strip(" \t\r\n").replace("&amp;", "&")
+    out = []
+    for char in cleaned:
+        code = ord(char)
+        if 32 <= code < 127:
+            out.append(char)
+        else:
+            out.append(f"%{code:02X}")
+    return "".join(out)
+
+
 def is_safe_booklet_url(url: str) -> bool:
     """Validate that the URL resolves strictly to trusted KLERP / KLU hosts (SSRF prevention)."""
     if not url or not isinstance(url, str):
