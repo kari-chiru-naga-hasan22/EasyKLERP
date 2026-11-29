@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import math
 import re
 from typing import Any, Optional
 from urllib.parse import urljoin
@@ -7,6 +9,17 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
 KLERP_BASE_URL = "https://newerp.kluniversity.in"
+
+try:
+    import lxml  # noqa: F401
+    _PARSER = "lxml"
+except ImportError:
+    _PARSER = "html.parser"
+
+
+def make_soup(html: str) -> BeautifulSoup:
+    """Return a BeautifulSoup tree using fast lxml if available, else html.parser."""
+    return BeautifulSoup(html, _PARSER)
 
 
 def clean_text(value: Any) -> str:
@@ -38,7 +51,7 @@ def safe_float(value: Any, default: float = 0.0) -> float:
 
 
 def extract_csrf(html: str) -> str:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     inp = soup.find("input", {"name": "_csrf"})
     if inp and inp.has_attr("value"):
         return inp["value"]
@@ -49,7 +62,7 @@ def extract_csrf(html: str) -> str:
 
 
 def extract_select_options(html: str, name_or_id_substrings: list[str]) -> list[dict[str, str]]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     target = None
     for select in soup.find_all("select"):
         ident = f"{select.get('id', '')} {select.get('name', '')}".lower()
@@ -71,7 +84,7 @@ def extract_select_options(html: str, name_or_id_substrings: list[str]) -> list[
 
 def extract_sidebar_links(html: str) -> list[dict[str, str]]:
     """Extract dynamic sidebar hrefs (including encrypted idesc/id tokens)."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     links: list[dict[str, str]] = []
     seen: set[str] = set()
     for a in soup.find_all("a", href=True):
@@ -119,18 +132,113 @@ def parse_generic_table(table) -> tuple[list[str], list[dict[str, str]]]:
     return headers, rows
 
 
+def extract_grid_page_urls(first_html: str, max_pages: int = 12) -> list[str]:
+    """
+    Inspect Page 1 for Yii2 GridView pagination.
+    Returns list of full URLs for pages 2..N in order, or empty list if cannot be safely determined.
+    """
+    soup = make_soup(first_html)
+    pager = soup.find("ul", class_="pagination")
+    if not pager:
+        return []
+
+    page_urls: dict[int, str] = {}
+    sample_url = ""
+
+    for li in pager.find_all("li"):
+        classes = li.get("class") or []
+        a = li.find("a", href=True)
+        if not a:
+            continue
+        href = a["href"].strip()
+        if not href or href == "#":
+            continue
+
+        sample_url = href
+        txt = a.get_text().strip()
+        if txt.isdigit():
+            page_urls[int(txt)] = href
+        elif "last" in classes:
+            m = re.search(r"[?&]page=(\d+)", href)
+            if m:
+                page_urls[int(m.group(1))] = href
+
+    # Also check .summary e.g. "Showing 1-20 of 47 items."
+    summary_el = soup.find(class_=lambda c: c and "summary" in c)
+    total_items = 0
+    per_page = 20
+    if summary_el:
+        summary_text = summary_el.get_text()
+        m_range = re.search(r"(\d+)\s*[-–]\s*(\d+)", summary_text)
+        m_total = re.search(r"of\s+(\d+)", summary_text, re.IGNORECASE)
+        if m_range:
+            start_i = int(m_range.group(1))
+            end_i = int(m_range.group(2))
+            per_page = max(1, end_i - start_i + 1)
+        if m_total:
+            total_items = int(m_total.group(1))
+
+    total_pages = 1
+    if total_items > 0:
+        total_pages = math.ceil(total_items / per_page)
+    elif page_urls:
+        total_pages = max(page_urls.keys())
+
+    total_pages = min(total_pages, max_pages)
+    if total_pages <= 1:
+        return []
+
+    has_page_param = bool(re.search(r"([?&]page=)\d+", sample_url))
+    target_urls: list[str] = []
+
+    for p in range(2, total_pages + 1):
+        if p in page_urls:
+            target_urls.append(urljoin(f"{KLERP_BASE_URL}/", page_urls[p]))
+        elif has_page_param:
+            new_url = re.sub(r"([?&]page=)\d+", r"\g<1>" + str(p), sample_url)
+            target_urls.append(urljoin(f"{KLERP_BASE_URL}/", new_url))
+        else:
+            return []
+
+    return target_urls
+
+
 async def fetch_paginated_grid(
     client,
     first_html: str,
     max_pages: int = 12,
 ) -> list[str]:
-    """Traverse Yii2 GridView ul.pagination links and collect all page HTMLs."""
+    """
+    Traverse Yii2 GridView ul.pagination links.
+    Attempts fast parallel fetch for pages 2..N via asyncio.gather and Semaphore(6).
+    Falls back cleanly to sequential traversal if pagination is non-standard.
+    """
+    target_urls = extract_grid_page_urls(first_html, max_pages=max_pages)
+    if target_urls:
+        sem = asyncio.Semaphore(6)
+
+        async def _fetch_page(u: str) -> Optional[str]:
+            async with sem:
+                try:
+                    res = await client.get(u)
+                    if res.status_code == 200:
+                        return res.text
+                except Exception:
+                    pass
+            return None
+
+        fetched = await asyncio.gather(*[_fetch_page(u) for u in target_urls])
+        # If all parallel fetches succeeded, return in strict page order [1, 2, ..., N]
+        if all(p is not None for p in fetched):
+            return [first_html] + [p for p in fetched if p is not None]
+
+    # Robust sequential traversal fallback
     pages = [first_html]
     visited: set[str] = set()
     current_html = first_html
 
     for _ in range(max_pages - 1):
-        soup = BeautifulSoup(current_html, "html.parser")
+        soup = make_soup(current_html)
         pager = soup.find("ul", class_="pagination")
         if not pager:
             break

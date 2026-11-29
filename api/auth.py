@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -224,8 +225,12 @@ async def perform_klerp_login(
     raise HTTPException(status_code=401, detail=last_error)
 
 
+_USER_RELOGIN_LOCKS: dict[str, asyncio.Lock] = {}
+_USER_LAST_COOKIES: dict[str, tuple[float, dict[str, str]]] = {}
+
+
 class KLERPClient:
-    """Stateless async KLERP proxy with transparent ddddocr auto-relogin."""
+    """Stateless async KLERP proxy with transparent ddddocr auto-relogin and connection pooling."""
 
     def __init__(self, request: Request, response: Response):
         self.request = request
@@ -256,14 +261,20 @@ class KLERPClient:
         self.cookies: dict[str, str] = dict((self.session_data or {}).get("cookies", {}))
         self._http_client: Optional[httpx.AsyncClient] = None
 
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await self.close()
+
     async def get_http_client(self) -> httpx.AsyncClient:
         if self._http_client is None or self._http_client.is_closed:
             self._http_client = httpx.AsyncClient(
                 headers=dict(DEFAULT_HEADERS),
                 cookies=self.cookies,
                 follow_redirects=True,
-                timeout=httpx.Timeout(20.0, connect=10.0),
-                limits=httpx.Limits(max_keepalive_connections=20, max_connections=30),
+                timeout=httpx.Timeout(25.0, connect=8.0),
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=12),
             )
         return self._http_client
 
@@ -279,31 +290,45 @@ class KLERPClient:
                 status_code=401,
                 detail="KLERP session expired. Please sign in again.",
             )
-        fresh_cookies = await perform_klerp_login(
-            username=self.creds_data["username"],
-            password=self.creds_data["password"],
-            auto_solve=True,
-            max_retries=6,
-        )
-        self.cookies = fresh_cookies
-        self.relogged = True
-        token = encrypt_payload({"cookies": fresh_cookies, "username": self.creds_data["username"]})
-        self.response.set_cookie(
-            key=COOKIE_SESSION,
-            value=token,
-            max_age=60 * 60 * 24 * 7,
-            httponly=True,
-            samesite="lax",
-            secure=_is_secure_cookie(self.request),
-        )
-        # Sync with terminal session file if available
-        try:
-            sess_path = Path.home() / ".kl_erp" / "session.json"
-            sess_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(sess_path, "w", encoding="utf-8") as f:
-                json.dump({"cookies": fresh_cookies, "timestamp": time.time()}, f, indent=2)
-        except Exception:
-            pass
+        uname = self.creds_data.get("username", "") or self.username
+        if uname not in _USER_RELOGIN_LOCKS:
+            _USER_RELOGIN_LOCKS[uname] = asyncio.Lock()
+        lock = _USER_RELOGIN_LOCKS[uname]
+
+        async with lock:
+            cached = _USER_LAST_COOKIES.get(uname)
+            if cached and (time.time() - cached[0] < 15.0) and cached[1]:
+                self.cookies = dict(cached[1])
+                self.relogged = True
+                return
+
+            fresh_cookies = await perform_klerp_login(
+                username=self.creds_data["username"],
+                password=self.creds_data["password"],
+                auto_solve=True,
+                max_retries=6,
+            )
+            self.cookies = fresh_cookies
+            self.relogged = True
+            _USER_LAST_COOKIES[uname] = (time.time(), fresh_cookies)
+
+            token = encrypt_payload({"cookies": fresh_cookies, "username": self.creds_data["username"]})
+            self.response.set_cookie(
+                key=COOKIE_SESSION,
+                value=token,
+                max_age=60 * 60 * 24 * 7,
+                httponly=True,
+                samesite="lax",
+                secure=_is_secure_cookie(self.request),
+            )
+            # Sync with terminal session file if available
+            try:
+                sess_path = Path.home() / ".kl_erp" / "session.json"
+                sess_path.parent.mkdir(parents=True, exist_ok=True)
+                with open(sess_path, "w", encoding="utf-8") as f:
+                    json.dump({"cookies": fresh_cookies, "timestamp": time.time()}, f, indent=2)
+            except Exception:
+                pass
 
     def _build_url(self, path_or_url: str) -> str:
         if path_or_url.startswith("http://") or path_or_url.startswith("https://"):

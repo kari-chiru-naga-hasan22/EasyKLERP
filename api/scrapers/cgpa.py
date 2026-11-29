@@ -5,7 +5,7 @@ from typing import Any
 
 from bs4 import BeautifulSoup
 
-from . import clean_text, fetch_paginated_grid, parse_generic_table, safe_float
+from . import clean_text, fetch_paginated_grid, make_soup, parse_generic_table, safe_float
 
 CGPA_URL = "index.php?r=studentinfo%2Fstudentendexamresult%2Fsearchgetmycgpa"
 
@@ -16,7 +16,7 @@ def parse_cgpa_pages(pages: list[str]) -> dict[str, Any]:
     courses: list[dict[str, Any]] = []
 
     for html in pages:
-        soup = BeautifulSoup(html, "html.parser")
+        soup = make_soup(html)
         page_text = clean_text(soup.get_text())
         if overall_cgpa == 0.0 and "cgpa" in page_text.lower():
             import re

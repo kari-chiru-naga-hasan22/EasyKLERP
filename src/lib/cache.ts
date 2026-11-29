@@ -1,8 +1,45 @@
-const CACHE_PREFIX = "easyklerp_cache_v1:";
+const CACHE_PREFIX = "easyklerp_cache_v2:";
+const LEGACY_CACHE_PREFIX = "easyklerp_cache_v1:";
 
 export interface CachedRecord<T> {
   data: T;
   savedAt: string;
+}
+
+export const TTL = {
+  PERMANENT: Infinity,
+  PROFILE_OR_CATALOG: 24 * 60 * 60 * 1000, // 24 hours
+  STANDARD_MODULE: 30 * 60 * 1000,         // 30 minutes
+  CURRENT_TERM_FAST: 10 * 60 * 1000,       // 10 minutes (attendance, timetable)
+} as const;
+
+export function getModuleTTL(moduleName: string, isPastTerm = false): number {
+  if (isPastTerm) {
+    return TTL.PERMANENT;
+  }
+  switch (moduleName) {
+    case "profile":
+    case "feeCatalog":
+      return TTL.PROFILE_OR_CATALOG;
+    case "attendance":
+    case "timetable":
+      return TTL.CURRENT_TERM_FAST;
+    case "cgpa":
+    case "courses":
+    case "exams":
+    case "fees":
+    case "counselling":
+    case "hallticket":
+    default:
+      return TTL.STANDARD_MODULE;
+  }
+}
+
+export function isCacheFresh<T>(record: CachedRecord<T> | null, ttlMs: number): boolean {
+  if (!record || !record.savedAt) return false;
+  if (ttlMs === Infinity) return true;
+  const age = Date.now() - new Date(record.savedAt).getTime();
+  return age >= 0 && age < ttlMs;
 }
 
 export function readCache<T>(key: string): CachedRecord<T> | null {
@@ -23,9 +60,28 @@ export function writeCache<T>(key: string, data: T): CachedRecord<T> {
   try {
     localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(record));
   } catch {
-    // Ignore storage quota errors gracefully
+    // Gracefully handle storage quota by purging legacy caches
+    cleanLegacyCache();
+    try {
+      localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(record));
+    } catch {
+      // Ignore
+    }
   }
   return record;
+}
+
+export function cleanLegacyCache(): void {
+  try {
+    const legacyKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LEGACY_CACHE_PREFIX)) legacyKeys.push(k);
+    }
+    legacyKeys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore
+  }
 }
 
 export function clearAllCache(): void {
@@ -33,7 +89,9 @@ export function clearAllCache(): void {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(CACHE_PREFIX)) keys.push(k);
+      if (k && (k.startsWith(CACHE_PREFIX) || k.startsWith(LEGACY_CACHE_PREFIX))) {
+        keys.push(k);
+      }
     }
     keys.forEach((k) => localStorage.removeItem(k));
   } catch {

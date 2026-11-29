@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Award,
@@ -30,6 +30,7 @@ export type ThemeMode = "dark" | "light";
 interface AppShellProps {
   route: NavRoute;
   onNavigate: (r: NavRoute) => void;
+  onPrefetch?: (r: NavRoute) => void;
   demoMode: boolean;
   profile: ProfileSummary | null;
   studyYear: number;
@@ -94,6 +95,7 @@ function getActiveMeta(route: NavRoute): { section: string; label: string } {
 export const AppShell: React.FC<AppShellProps> = ({
   route,
   onNavigate,
+  onPrefetch,
   demoMode,
   profile,
   studyYear,
@@ -113,6 +115,15 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const activeMeta = getActiveMeta(route);
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleHoverPrefetch = (target: NavRoute) => {
+    if (!onPrefetch) return;
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => {
+      onPrefetch(target);
+    }, 80);
+  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-surface-1 border-r border-hairline">
@@ -162,6 +173,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                       onNavigate(item.id);
                       setMobileOpen(false);
                     }}
+                    onMouseEnter={() => handleHoverPrefetch(item.id)}
+                    onFocus={() => handleHoverPrefetch(item.id)}
                     title={collapsed ? item.label : undefined}
                     className={`relative group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] font-medium transition-colors ${
                       active
@@ -322,11 +335,19 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="hidden md:flex items-center gap-2 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-xs text-ink-secondary">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  refreshing ? "bg-brass animate-pulse" : "bg-status-safe"
+                  refreshing
+                    ? "bg-brass animate-pulse"
+                    : typeof navigator !== "undefined" && !navigator.onLine
+                    ? "bg-zinc-500"
+                    : "bg-status-safe"
                 }`}
               />
               <span className="font-mono text-[11px] tabular-nums">
-                {refreshing ? "Syncing..." : formatRelativeTime(lastSynced)}
+                {refreshing
+                  ? "Refreshing in background..."
+                  : typeof navigator !== "undefined" && !navigator.onLine
+                  ? `Offline cache · ${formatRelativeTime(lastSynced)}`
+                  : `Synced ${formatRelativeTime(lastSynced)}`}
               </span>
             </div>
 
@@ -356,6 +377,13 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
           </div>
         </header>
+
+        {/* 2px Animated Indeterminate Progress Bar */}
+        {refreshing && (
+          <div className="h-0.5 w-full bg-surface-2 overflow-hidden sticky top-[60px] z-30">
+            <div className="h-full bg-emerald animate-indeterminate rounded-full" />
+          </div>
+        )}
 
         {/* Main View Canvas */}
         <main className="flex-1 p-4 lg:p-6 xl:p-8 max-w-[1680px] w-full mx-auto">{children}</main>

@@ -95,3 +95,22 @@
     box-shadow: none !important;
   }
 }
+
+@keyframes indeterminate-bar {
+  0% {
+    transform: translateX(-100%);
+    width: 25%;
+  }
+  50% {
+    transform: translateX(120%);
+    width: 50%;
+  }
+  100% {
+    transform: translateX(350%);
+    width: 25%;
+  }
+}
+
+.animate-indeterminate {
+  animation: indeterminate-bar 1.4s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+}

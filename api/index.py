@@ -60,6 +60,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def add_server_timing_header(request: Request, call_next):
+    start = time.perf_counter()
+    response = await call_next(request)
+    dur_ms = round((time.perf_counter() - start) * 1000, 2)
+    response.headers["Server-Timing"] = f"app;dur={dur_ms}"
+    return response
+
 app.include_router(auth_router)
 
 

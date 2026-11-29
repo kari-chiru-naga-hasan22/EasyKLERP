@@ -12,6 +12,7 @@ from . import (
     clean_text,
     extract_csrf,
     fetch_paginated_grid,
+    make_soup,
     parse_generic_table,
     safe_float,
     safe_int,
@@ -123,7 +124,7 @@ def parse_end_results_table(html: str) -> list[dict[str, Any]]:
     Filters out the metadata/profile table (dtls-table) and extracts only
     the course examination grades table with clean, strongly typed fields.
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     rows: list[dict[str, Any]] = []
 
     for table in soup.find_all("table"):
@@ -225,7 +226,7 @@ def parse_consolidate_info(html: str) -> dict[str, Any]:
     Extracts Internal Marks, External Marks, Total Marks,
     External Theory Marks/Status, and External Labs Marks/Status.
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     res: dict[str, Any] = {
         "internal_marks": None,
         "external_marks": None,
@@ -274,7 +275,7 @@ def parse_semendresult_summary(html: str) -> dict[str, Any]:
         "cumulative_points": None,
         "sgpa": None,
     }
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     text = soup.get_text()
 
     reg_m = re.search(r"Registered\s*Credits\s*[:\-]?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
@@ -299,7 +300,7 @@ def parse_semendresult_summary(html: str) -> dict[str, Any]:
 def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
     all_rows: list[dict[str, str]] = []
     for html in html_pages:
-        soup = BeautifulSoup(html, "html.parser")
+        soup = make_soup(html)
         for table in soup.find_all("table"):
             _, rows = parse_generic_table(table)
             for r in rows:
@@ -321,7 +322,7 @@ def parse_answer_scripts_table(html: str) -> list[dict[str, Any]]:
     without running parse_generic_table (avoiding raw string concatenation like 'BookletApply Revaluation'
     and duplicate 'COurse Name' / 'Course Name' keys).
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     rows: list[dict[str, Any]] = []
 
     for table in soup.find_all("table"):
@@ -462,7 +463,7 @@ def _collect_answer_scripts(html_pages: list[str]) -> list[dict[str, Any]]:
 
 def parse_booklet_page(html: str) -> dict[str, Any]:
     """Parse KLERP booklet evaluation page into structured scorecard and PDF reference."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
 
     # Title extraction
     title = ""
@@ -595,7 +596,7 @@ async def fetch_exams_bundle(
 
     if not isinstance(res_page, Exception):
         html = res_page.text
-        soup = BeautifulSoup(html, "html.parser")
+        soup = make_soup(html)
 
         # Extract available dropdown options from semendresult form
         ay_sel = soup.find("select", id="dynamicmodel-academicyear")
@@ -698,7 +699,7 @@ async def fetch_exams_bundle(
 async def fetch_qp_options(client) -> dict[str, Any]:
     """Fetch dropdown options from Take an Exam page."""
     res = await client.get(TAKE_EXAM_URL)
-    soup = BeautifulSoup(res.text, "html.parser")
+    soup = make_soup(res.text)
 
     csrf = extract_csrf(res.text)
     sprofile_input = soup.find(id="catid1")
@@ -821,7 +822,7 @@ async def fetch_qp_components(
         res2 = await client.get(loc)
         result_html = res2.text
 
-    soup = BeautifulSoup(result_html, "html.parser")
+    soup = make_soup(result_html)
     table = soup.find("table")
 
     course_code = ""
@@ -900,7 +901,7 @@ def parse_qp_paper_html(
     base_asset_proxy_url: str = "/api/exams/qp/asset?url=",
 ) -> dict[str, Any]:
     """Parse question paper HTML from KLERP viewqp into sanitized structured JSON."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
 
     # Strip scripts, forms, inputs, buttons, and styles
     for tag in soup.find_all(["script", "form", "input", "button", "meta"]):
