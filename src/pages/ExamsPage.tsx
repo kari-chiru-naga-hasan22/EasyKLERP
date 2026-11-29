@@ -186,26 +186,29 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = f
           ? filteredScripts
           : exams?.online_exams || [];
 
-  const genericColumns =
-    rawRows.length > 0
-      ? Object.keys(rawRows[0]).filter(
-          (k) =>
-            !k.endsWith("_href") &&
-            ![
-              "booklet_url",
-              "revaluation_available",
-              "revaluation_url",
-              "course_code",
-              "course_name",
-              "academic_year",
-              "semester",
-              "study_year",
-              "type",
-              "exam",
-              "eval_no",
-            ].includes(k)
-        )
-      : [];
+  const genericColumns = useMemo(() => {
+    if (rawRows.length === 0) return [];
+    return Object.keys(rawRows[0]).filter(
+      (k) =>
+        !k.endsWith("_href") &&
+        !k.startsWith("_") &&
+        ![
+          "booklet_url",
+          "revaluation_available",
+          "revaluation_url",
+          "course_code",
+          "course_name",
+          "academic_year",
+          "semester",
+          "study_year",
+          "type",
+          "exam",
+          "eval_no",
+          "COurse Name", // Filter out KLERP typo in raw table that causes duplicate column
+          "View Booklet", // Handled with dedicated interactive action buttons
+        ].includes(k)
+    );
+  }, [rawRows]);
 
   return (
     <div className="space-y-6">
@@ -374,8 +377,19 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = f
                         item.semester || item["Semester"] || ""
                       }`.trim();
                       const bookletUrl =
-                        item.booklet_url || item["View Booklet_href"] || "";
-                      const hasBooklet = Boolean(bookletUrl);
+                        item.booklet_url && item.booklet_url !== "null"
+                          ? item.booklet_url
+                          : item["View Booklet_href"] && !item["View Booklet_href"].includes("BookletApply")
+                            ? item["View Booklet_href"]
+                            : "";
+                      const hasBooklet = Boolean(
+                        bookletUrl &&
+                          (bookletUrl.includes("view_my_booklet") ||
+                            bookletUrl.includes("download_script") ||
+                            bookletUrl.startsWith("#demo") ||
+                            bookletUrl.startsWith("http") ||
+                            bookletUrl.startsWith("/"))
+                      );
                       const revalAvailable = Boolean(item.revaluation_available);
                       const revalUrl = item.revaluation_url || "";
 

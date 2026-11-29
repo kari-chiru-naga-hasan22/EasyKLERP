@@ -2,6 +2,7 @@ from api.scrapers.exams import (
     _collect_answer_scripts,
     is_safe_booklet_url,
     natural_sort_key,
+    parse_answer_scripts_table,
     parse_booklet_page,
 )
 
@@ -158,10 +159,22 @@ def test_collect_answer_scripts_extraction():
     rows = _collect_answer_scripts([table_html])
     assert len(rows) == 2
 
+    # Verify dedicated parser does NOT produce duplicate columns or raw generic headers
+    for r in rows:
+        assert "COurse Name" not in r
+        assert "View Booklet" not in r
+        assert "#" not in r
+
     # Row 1 with booklet and reval
     r1 = rows[0]
     assert r1["course_code"] == "24EC2229F"
+    assert r1["course_name"] == "WIRELESS SENSOR NETWORKS"
+    assert r1["academic_year"] == "2026-2027"
+    assert r1["semester"] == "Odd Sem"
+    assert r1["study_year"] == "3"
+    assert r1["type"] == "sem-in"
     assert r1["exam"] == "SEM-EXAM2"
+    assert r1["eval_no"] == "1"
     assert r1["booklet_url"] == "/index.php?r=studentinfo/view_my_booklet&id=123"
     assert r1["revaluation_available"] is True
     assert r1["revaluation_url"] == "/index.php?r=studentinfo/apply_for_revaluation&id=123"
@@ -169,5 +182,7 @@ def test_collect_answer_scripts_extraction():
     # Row 2 without booklet
     r2 = rows[1]
     assert r2["course_code"] == "24EDS3101A"
-    assert r2["booklet_url"] == ""
+    assert r2["course_name"] == "ADVANCED EMBEDDED SYSTEMS"
+    assert r2["booklet_url"] is None
     assert r2["revaluation_available"] is False
+    assert r2["revaluation_url"] is None

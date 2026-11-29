@@ -52,6 +52,10 @@ def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
         for table in soup.find_all("table"):
             _, rows = parse_generic_table(table)
             for r in rows:
+                if "COurse Name" in r:
+                    if not r.get("Course Name"):
+                        r["Course Name"] = r["COurse Name"]
+                    del r["COurse Name"]
                 code = r.get("Course Code") or r.get("Coursecode") or r.get("col_6") or ""
                 if code in COURSE_NAMES and not r.get("Course Name"):
                     r["Course Name"] = COURSE_NAMES[code]
@@ -59,57 +63,149 @@ def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
     return all_rows
 
 
+def parse_answer_scripts_table(html: str) -> list[dict[str, Any]]:
+    """
+    Dedicated parser for KLERP 'view_my_answer_scripts' page.
+    Directly inspects table DOM cells and extracts clean, strongly typed objects
+    without running parse_generic_table (avoiding raw string concatenation like 'BookletApply Revaluation'
+    and duplicate 'COurse Name' / 'Course Name' keys).
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    rows: list[dict[str, Any]] = []
+
+    for table in soup.find_all("table"):
+        # Header column index mapping
+        headers = [clean_text(th.get_text()).lower() for th in table.find_all("th")]
+        if not headers:
+            first_tr = table.find("tr")
+            if first_tr:
+                headers = [clean_text(td.get_text()).lower() for td in first_tr.find_all(["td", "th"])]
+
+        code_idx = next((i for i, h in enumerate(headers) if "course" in h and "code" in h), 1)
+        name_idx = next((i for i, h in enumerate(headers) if "course" in h and "name" in h), 2)
+        ay_idx = next((i for i, h in enumerate(headers) if "academic" in h), 3)
+        sem_idx = next((i for i, h in enumerate(headers) if "semester" in h), 4)
+        study_year_idx = next((i for i, h in enumerate(headers) if "study" in h), 5)
+        type_idx = next((i for i, h in enumerate(headers) if "type" in h), 6)
+        exam_idx = next((i for i, h in enumerate(headers) if "exam" in h), 7)
+        eval_idx = next((i for i, h in enumerate(headers) if "eval" in h), 8)
+        booklet_idx = next((i for i, h in enumerate(headers) if "booklet" in h), 9)
+
+        tbody = table.find("tbody") or table
+        for tr in tbody.find_all("tr"):
+            tds = tr.find_all("td")
+            if not tds or len(tds) < 3:
+                continue
+
+            # Skip empty / no records row
+            if len(tds) == 1 and "no results found" in clean_text(tds[0].get_text()).lower():
+                continue
+
+            def cell_val(idx: int, fallback_idx: int | None = None) -> str:
+                if 0 <= idx < len(tds):
+                    return clean_text(tds[idx].get_text())
+                if fallback_idx is not None and 0 <= fallback_idx < len(tds):
+                    return clean_text(tds[fallback_idx].get_text())
+                return ""
+
+            code = cell_val(code_idx, 1)
+            name = cell_val(name_idx, 2)
+            ay = cell_val(ay_idx, 3)
+            sem = cell_val(sem_idx, 4)
+            study_year = cell_val(study_year_idx, 5)
+            exam_type = cell_val(type_idx, 6)
+            exam = cell_val(exam_idx, 7)
+            eval_no = cell_val(eval_idx, 8)
+
+            # Fallback for course name using COURSE_NAMES registry
+            if code in COURSE_NAMES and not name:
+                name = COURSE_NAMES[code]
+
+            # Inspect the booklet/action cell (or scan all cells if booklet_idx is out of range)
+            action_cells = []
+            if 0 <= booklet_idx < len(tds):
+                action_cells.append(tds[booklet_idx])
+            else:
+                action_cells.append(tds[-1])
+
+            booklet_url = ""
+            revaluation_available = False
+            revaluation_url = ""
+
+            for cell in action_cells:
+                # 1. Check all anchor tags
+                for a in cell.find_all("a"):
+                    href = (
+                        a.get("href")
+                        or a.get("data-url")
+                        or a.get("data-href")
+                        or a.get("value")
+                        or ""
+                    ).strip()
+
+                    # Fallback to onclick attribute
+                    if not href and a.has_attr("onclick"):
+                        onclick_txt = a["onclick"]
+                        match = re.search(r"""['"]([^'"]*(?:view_my_booklet|apply_for_revaluation)[^'"]*)['"]""", onclick_txt)
+                        if match:
+                            href = match.group(1).strip()
+
+                    text = clean_text(a.get_text()).lower()
+                    if "view_my_booklet" in href.lower() or "booklet" in text:
+                        if not booklet_url and href:
+                            booklet_url = href
+                    elif "apply_for_revaluation" in href.lower() or "revaluation" in text:
+                        revaluation_available = True
+                        if href:
+                            revaluation_url = href
+
+                # 2. Check any button or input elements if no anchor found
+                if not booklet_url:
+                    for btn in cell.find_all(["button", "input"]):
+                        onclick_txt = btn.get("onclick") or ""
+                        val = btn.get("value") or ""
+                        data_url = btn.get("data-url") or ""
+                        target = data_url or val
+                        if not target and onclick_txt:
+                            match = re.search(r"""['"]([^'"]*(?:view_my_booklet)[^'"]*)['"]""", onclick_txt)
+                            if match:
+                                target = match.group(1).strip()
+                        if target and ("view_my_booklet" in target.lower() or "booklet" in clean_text(btn.get_text()).lower()):
+                            booklet_url = target
+
+            rows.append({
+                "course_code": code,
+                "course_name": name,
+                "academic_year": ay,
+                "semester": sem,
+                "study_year": study_year,
+                "type": exam_type,
+                "exam": exam,
+                "eval_no": eval_no,
+                "booklet_url": booklet_url if booklet_url else None,
+                "revaluation_available": revaluation_available,
+                "revaluation_url": revaluation_url if revaluation_url else None,
+            })
+
+    return rows
+
+
 def _collect_answer_scripts(html_pages: list[str]) -> list[dict[str, Any]]:
     """Extract structured rows for In Sem Answer Scripts with booklet and revaluation links."""
     all_rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str]] = set()
+
     for html in html_pages:
-        soup = BeautifulSoup(html, "html.parser")
-        for table in soup.find_all("table"):
-            headers, raw_rows = parse_generic_table(table)
-            tbody = table.find("tbody") or table
-            dom_trs = [
-                tr for tr in tbody.find_all("tr")
-                if tr.find_all("td") and not (
-                    len(tr.find_all("td")) == 1 and "no results found" in clean_text(tr.get_text()).lower()
-                )
-            ]
+        page_rows = parse_answer_scripts_table(html)
+        for r in page_rows:
+            key = (r.get("course_code") or "", r.get("exam") or "", r.get("eval_no") or "")
+            # Only deduplicate if course_code and exam are non-empty
+            if key[0] and key[1]:
+                if key in seen:
+                    continue
+                seen.add(key)
+            all_rows.append(r)
 
-            for idx, r in enumerate(raw_rows):
-                tr = dom_trs[idx] if idx < len(dom_trs) else None
-                booklet_url = ""
-                revaluation_available = False
-                revaluation_url = ""
-
-                if tr:
-                    for a in tr.find_all("a", href=True):
-                        href = a["href"].strip()
-                        txt = a.get_text().strip().lower()
-                        if "view_my_booklet" in href or "booklet" in txt:
-                            booklet_url = href
-                        elif "apply_for_revaluation" in href or "revaluation" in txt:
-                            revaluation_available = True
-                            revaluation_url = href
-
-                code = r.get("Course Code") or r.get("Coursecode") or r.get("col_1") or ""
-                c_name = r.get("COurse Name") or r.get("Course Name") or r.get("col_2") or ""
-                if code in COURSE_NAMES and not c_name:
-                    c_name = COURSE_NAMES[code]
-
-                row_dict: dict[str, Any] = dict(r)
-                row_dict.update({
-                    "course_code": code,
-                    "course_name": c_name,
-                    "academic_year": r.get("Academic Year") or r.get("col_3") or "",
-                    "semester": r.get("Semester") or r.get("col_4") or "",
-                    "study_year": r.get("Study Year") or r.get("col_5") or "",
-                    "type": r.get("Type") or r.get("col_6") or "",
-                    "exam": r.get("Exam") or r.get("col_7") or "",
-                    "eval_no": r.get("Eval No") or r.get("col_8") or "",
-                    "booklet_url": booklet_url,
-                    "revaluation_available": revaluation_available,
-                    "revaluation_url": revaluation_url,
-                })
-                all_rows.append(row_dict)
     return all_rows
 
 

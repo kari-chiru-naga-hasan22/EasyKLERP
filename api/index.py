@@ -22,6 +22,7 @@ from api.scrapers.exams import (
     fetch_qp_courses,
     fetch_qp_options,
     is_safe_booklet_url,
+    parse_answer_scripts_table,
     parse_booklet_page,
     parse_qp_paper_html,
 )
@@ -219,7 +220,7 @@ async def api_exams(
     refresh: bool = Query(default=False),
 ):
     client = KLERPClient(request, response)
-    cache_key = f"{client.username}:exams:{year_id}:{sem_id}"
+    cache_key = f"{client.username}:exams:v2:{year_id}:{sem_id}"
     if not refresh:
         cached = get_cached(cache_key, ttl=600.0)
         if cached:
