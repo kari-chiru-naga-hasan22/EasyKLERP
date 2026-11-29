@@ -170,9 +170,30 @@ export interface AnswerScriptItem {
   [key: string]: any;
 }
 
+export interface EndResultItem {
+  course_code?: string;
+  course_name?: string;
+  grade?: string;
+  grade_point?: string;
+  credits?: string;
+  promotion?: string;
+  academic_year?: string;
+  semester?: string;
+  uni_id?: string;
+  student_name?: string;
+  detail_url?: string | null;
+  [key: string]: any;
+}
+
 export interface ExamsResponse {
   synced_at: string;
-  end_results: Record<string, string>[];
+  end_results: (Record<string, string> & EndResultItem)[];
+  end_results_options?: {
+    academic_years: QpOptionItem[];
+    semesters: QpOptionItem[];
+    selected_year?: string;
+    selected_sem?: string;
+  };
   seating: Record<string, string>[];
   answer_scripts: AnswerScriptItem[];
   online_exams: Record<string, string>[];

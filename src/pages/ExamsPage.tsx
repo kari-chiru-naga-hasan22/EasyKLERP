@@ -16,6 +16,9 @@ import {
   EyeOff,
   RefreshCw,
   AlertCircle,
+  Award,
+  Calendar,
+  GraduationCap,
 } from "lucide-react";
 import type {
   AnswerScriptItem,
@@ -24,6 +27,7 @@ import type {
   QpCourseItem,
   QpListResponse,
   QpOptionsResponse,
+  TermOptionsBundle,
 } from "@/lib/types";
 import { BookletViewerModal } from "@/components/BookletViewerModal";
 import { QuestionPaperModal } from "@/components/QuestionPaperModal";
@@ -33,16 +37,31 @@ interface ExamsPageProps {
   exams: ExamsResponse | null;
   loading: boolean;
   isDemo?: boolean;
+  yearId?: string;
+  semId?: string;
+  termOptions?: TermOptionsBundle;
+  onTermChange?: (yearId: string, semId: string) => void;
 }
 
 type ExamTab = "seating" | "results" | "scripts" | "online";
 
-export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = false }) => {
+export const ExamsPage: React.FC<ExamsPageProps> = ({
+  exams,
+  loading,
+  isDemo = false,
+  yearId = "29",
+  semId = "1",
+  termOptions,
+  onTermChange,
+}) => {
   const [tab, setTab] = useState<ExamTab>("seating");
 
   // Filter state for In-Sem Answer Scripts
   const [scriptExamFilter, setScriptExamFilter] = useState<string>("ALL");
   const [scriptSearch, setScriptSearch] = useState<string>("");
+
+  // Search state for End Exam Results
+  const [resultsSearch, setResultsSearch] = useState<string>("");
 
   // Booklet modal state
   const [activeBooklet, setActiveBooklet] = useState<{
@@ -177,11 +196,62 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = f
     });
   }, [exams?.answer_scripts, scriptExamFilter, scriptSearch]);
 
+  // Filtered End Exam Results
+  const filteredResults = useMemo(() => {
+    if (!exams?.end_results) return [];
+    if (!resultsSearch.trim()) return exams.end_results;
+    const query = resultsSearch.toLowerCase().trim();
+    return exams.end_results.filter((item) => {
+      const code = (item.course_code || item["Course Code"] || "").toLowerCase();
+      const name = (item.course_name || item["Course Name"] || "").toLowerCase();
+      const grade = (item.grade || item["Grade"] || "").toLowerCase();
+      return code.includes(query) || name.includes(query) || grade.includes(query);
+    });
+  }, [exams?.end_results, resultsSearch]);
+
+  // Results KPI summary
+  const resultsSummary = useMemo(() => {
+    const list = exams?.end_results || [];
+    let totalCredits = 0;
+    let passedCount = 0;
+    list.forEach((r) => {
+      const c = parseFloat(r.credits || r["Credits"] || "0");
+      if (!isNaN(c)) totalCredits += c;
+      const prom = (r.promotion || r["Promotion"] || "").toUpperCase();
+      const gr = (r.grade || r["Grade"] || "").toUpperCase();
+      if (prom === "P" || prom === "PASS" || (gr && gr !== "F" && gr !== "FAIL")) {
+        passedCount++;
+      }
+    });
+    return {
+      totalCourses: list.length,
+      totalCredits: totalCredits.toFixed(1).replace(/\.0$/, ""),
+      passedCount,
+    };
+  }, [exams?.end_results]);
+
+  // Active Year and Semester labels
+  const currentYearLabel = useMemo(() => {
+    if (!yearId) return "";
+    const found = termOptions?.academic_years.find((y) => y.id === yearId);
+    if (found) return found.label;
+    const foundOpt = exams?.end_results_options?.academic_years.find((y) => y.id === yearId);
+    return foundOpt ? foundOpt.label : yearId;
+  }, [yearId, termOptions, exams?.end_results_options]);
+
+  const currentSemLabel = useMemo(() => {
+    if (!semId) return "";
+    const found = termOptions?.semesters.find((s) => s.id === semId);
+    if (found) return found.label;
+    const foundOpt = exams?.end_results_options?.semesters.find((s) => s.id === semId);
+    return foundOpt ? foundOpt.label : semId === "1" ? "Odd Sem" : semId === "2" ? "Even Sem" : semId;
+  }, [semId, termOptions, exams?.end_results_options]);
+
   const rawRows =
     tab === "seating"
       ? exams?.seating || []
       : tab === "results"
-        ? exams?.end_results || []
+        ? filteredResults
         : tab === "scripts"
           ? filteredScripts
           : exams?.online_exams || [];
@@ -206,6 +276,14 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = f
           "eval_no",
           "COurse Name", // Filter out KLERP typo in raw table that causes duplicate column
           "View Booklet", // Handled with dedicated interactive action buttons
+          "detail_url",
+          "uni_id",
+          "student_name",
+          "grade",
+          "grade_point",
+          "credits",
+          "promotion",
+          "s_no",
         ].includes(k)
     );
   }, [rawRows]);
@@ -702,8 +780,266 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({ exams, loading, isDemo = f
             )}
           </div>
         </div>
+      ) : tab === "results" ? (
+        /* Dedicated End Exam Results Workspace */
+        <div className="space-y-5">
+          {/* Term Selector & Search Controls */}
+          <div className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
+              <div>
+                <h3 className="font-display text-base font-bold text-ink-primary flex items-center gap-2">
+                  <GraduationCap className="h-4 w-4 text-emerald" />
+                  <span>End Semester Course Results</span>
+                </h3>
+                <p className="text-xs text-ink-secondary mt-0.5">
+                  Official end-semester course grades, grade points, credits, and promotion status.
+                </p>
+              </div>
+
+              {/* Active Term Pill */}
+              <div className="inline-flex items-center gap-2 rounded-lg border border-emerald/30 bg-emerald/10 px-3 py-1.5 font-mono text-xs text-emerald">
+                <Calendar className="h-3.5 w-3.5" />
+                <span>
+                  {currentYearLabel || "Selected Year"} • {currentSemLabel || "Selected Semester"}
+                </span>
+              </div>
+            </div>
+
+            {/* Controls Bar: Year Dropdown, Sem Dropdown, Search Input */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Academic Year */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                  Academic Year
+                </label>
+                <select
+                  value={yearId}
+                  onChange={(e) => onTermChange?.(e.target.value, semId)}
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-emerald/60 focus:outline-none"
+                >
+                  {(
+                    termOptions?.academic_years ||
+                    exams?.end_results_options?.academic_years || [
+                      { id: "29", label: "2026-2027" },
+                      { id: "19", label: "2025-2026" },
+                      { id: "16", label: "2024-2025" },
+                      { id: "15", label: "2023-2024" },
+                    ]
+                  ).map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Semester */}
+              <div className="space-y-1">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                  Semester
+                </label>
+                <select
+                  value={semId}
+                  onChange={(e) => onTermChange?.(yearId, e.target.value)}
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-emerald/60 focus:outline-none"
+                >
+                  {(
+                    termOptions?.semesters ||
+                    exams?.end_results_options?.semesters || [
+                      { id: "1", label: "Odd Sem" },
+                      { id: "2", label: "Even Sem" },
+                      { id: "3", label: "Summer Term" },
+                    ]
+                  ).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Course Search */}
+              <div className="space-y-1 lg:col-span-2">
+                <label className="text-[11px] font-mono uppercase tracking-wider text-ink-muted">
+                  Search Course / Grade
+                </label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
+                  <input
+                    type="text"
+                    placeholder="Search by code (e.g. 24EC2106), course name, or grade..."
+                    value={resultsSearch}
+                    onChange={(e) => setResultsSearch(e.target.value)}
+                    className="w-full rounded-lg border border-hairline bg-surface-2 pl-9 pr-3 py-2 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Quick KPI stats strip */}
+            {exams?.end_results && exams.end_results.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 pt-2 text-xs font-mono text-ink-muted">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-ink-primary">{resultsSummary.totalCourses}</span>
+                  <span>Courses</span>
+                </div>
+                <span>•</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-emerald">{resultsSummary.totalCredits}</span>
+                  <span>Credits Earned</span>
+                </div>
+                <span>•</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-emerald">{resultsSummary.passedCount}</span>
+                  <span>Passed</span>
+                </div>
+                {resultsSearch && (
+                  <>
+                    <span>•</span>
+                    <span className="text-brass">
+                      Showing {filteredResults.length} of {exams.end_results.length}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Results Table or Empty Fallback */}
+          {filteredResults.length === 0 ? (
+            <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-center space-y-4">
+              <div className="flex justify-center">
+                <div className="rounded-full bg-surface-2 p-3 text-ink-muted">
+                  <Award className="h-6 w-6" />
+                </div>
+              </div>
+              <div className="max-w-md mx-auto space-y-1.5">
+                <h4 className="text-sm font-bold text-ink-primary font-display">
+                  No End-Semester Results for {currentYearLabel || "Selected Year"} {currentSemLabel || ""}
+                </h4>
+                <p className="text-xs text-ink-muted leading-relaxed">
+                  End-semester examinations for this academic term might not be evaluated or released yet.
+                  Switch to completed semesters to view your past grades:
+                </p>
+              </div>
+
+              {/* Quick Jump Buttons for known completed semesters */}
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                <button
+                  onClick={() => onTermChange?.("19", "1")}
+                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
+                >
+                  2025-2026 • Odd Sem
+                </button>
+                <button
+                  onClick={() => onTermChange?.("19", "2")}
+                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
+                >
+                  2025-2026 • Even Sem
+                </button>
+                <button
+                  onClick={() => onTermChange?.("16", "1")}
+                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
+                >
+                  2024-2025 • Odd Sem
+                </button>
+                <button
+                  onClick={() => onTermChange?.("16", "2")}
+                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
+                >
+                  2024-2025 • Even Sem
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">#</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Course</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Credits</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Grade</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Grade Point</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Status</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Academic Term</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {filteredResults.map((item, idx) => {
+                      const code = item.course_code || item["Course Code"] || "";
+                      const name = item.course_name || item["Course Name"] || "";
+                      const grade = item.grade || item["Grade"] || "";
+                      const point = item.grade_point || item["Grade Point"] || item["Grade Points"] || "";
+                      const credits = item.credits || item["Credits"] || "";
+                      const promotion = (item.promotion || item["Promotion"] || item["Status"] || "").toUpperCase();
+                      const term = `${item.academic_year || item["Reg Academic Year"] || currentYearLabel} ${item.semester || item["Reg Sem"] || currentSemLabel}`.trim();
+
+                      const isOutstanding = grade === "O";
+                      const isA = grade.startsWith("A");
+                      const isB = grade.startsWith("B");
+                      const isFail = grade === "F" || grade === "FAIL";
+                      const isPass = promotion === "P" || promotion === "PASS" || (!isFail && grade);
+
+                      return (
+                        <tr key={idx} className="hover:bg-surface-2/60 transition-colors">
+                          <td className="px-4 py-3.5 font-mono text-ink-muted">{item["#"] || idx + 1}</td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex flex-col">
+                              <span className="font-mono font-bold text-ink-primary">{code}</span>
+                              <span className="text-ink-secondary text-[11px] leading-snug mt-0.5">{name}</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-ink-secondary">{credits || "—"}</td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${
+                                isOutstanding
+                                  ? "bg-emerald/20 text-emerald border-emerald/50"
+                                  : isA
+                                  ? "bg-emerald/15 text-emerald border-emerald/40"
+                                  : isB
+                                  ? "bg-brass/20 text-brass border-brass/50"
+                                  : isFail
+                                  ? "bg-red-500/15 text-red-500 border-red-500/40"
+                                  : "bg-surface-2 text-ink-primary border-hairline"
+                              }`}
+                            >
+                              {grade || "—"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono font-bold text-ink-primary tabular-nums">
+                            {point || "—"}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                                isPass
+                                  ? "bg-emerald/10 text-emerald"
+                                  : isFail
+                                  ? "bg-red-500/10 text-red-500"
+                                  : "bg-surface-2 text-ink-muted"
+                              }`}
+                            >
+                              {isPass && <CheckCircle2 className="h-3 w-3" />}
+                              <span>{isPass ? "Passed" : isFail ? "Failed" : promotion || "—"}</span>
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-ink-muted text-[11px]">
+                            {term || "—"}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       ) : (
-        /* Generic Table for Seating and End Exam Results */
+        /* Generic Table for Exam Seating Room */
         <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
           {rawRows.length === 0 ? (
             <div className="p-8 text-center text-xs text-ink-muted">

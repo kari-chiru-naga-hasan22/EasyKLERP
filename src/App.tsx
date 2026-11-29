@@ -425,7 +425,15 @@ export const App: React.FC = () => {
         <CoursesPage courses={courses?.courses || []} loading={moduleLoading} />
       )}
       {route === "exams" && (
-        <ExamsPage exams={exams} loading={moduleLoading} isDemo={demoMode} />
+        <ExamsPage
+          exams={exams}
+          loading={moduleLoading}
+          isDemo={demoMode}
+          yearId={yearId}
+          semId={semId}
+          termOptions={termOptions}
+          onTermChange={handleTermChange}
+        />
       )}
       {route === "fees" && (
         <FeesPage

@@ -64,6 +64,144 @@ def natural_sort_key(s: str) -> list[Any]:
     return [int(text) if text.isdigit() else text.lower() for text in re.split(r"(\d+)", str(s))]
 
 
+def resolve_klerp_select(soup: BeautifulSoup, select_id_or_name: str, target: str) -> str:
+    """
+    Robust resolver for KLERP select dropdown options.
+    Matches by exact value (e.g. '19', '1'), exact label ('2025-2026', 'Odd Sem'),
+    year range substring ('2025-2026'), or case-insensitive keyword ('odd', 'even').
+    """
+    target_str = str(target or "").strip()
+    sel = soup.find("select", id=select_id_or_name) or soup.find("select", attrs={"name": select_id_or_name})
+    if not sel:
+        return target_str
+
+    options: list[tuple[str, str]] = []
+    for opt in sel.find_all("option"):
+        val = (opt.get("value") or "").strip()
+        lbl = opt.get_text().strip()
+        if val:
+            options.append((val, lbl))
+
+    if not options:
+        return target_str
+
+    if not target_str:
+        for opt in sel.find_all("option"):
+            if opt.has_attr("selected") and opt.get("value"):
+                return opt.get("value").strip()
+        return options[0][0]
+
+    # 1. Exact value match
+    for val, lbl in options:
+        if val == target_str:
+            return val
+
+    # 2. Exact label match (case-insensitive)
+    for val, lbl in options:
+        if lbl.lower() == target_str.lower():
+            return val
+
+    # 3. Year range pattern match (e.g. "2025-2026" or "2024-25")
+    year_match = re.search(r"20\d\d[-–/]\d{2,4}", target_str)
+    if year_match:
+        target_year = year_match.group(0)[:9]
+        for val, lbl in options:
+            if target_year in lbl or lbl in target_year:
+                return val
+
+    # 4. Keyword / Substring match (e.g. "odd", "even", "summer")
+    for val, lbl in options:
+        if target_str.lower() in lbl.lower() or lbl.lower() in target_str.lower():
+            return val
+
+    return target_str
+
+
+def parse_end_results_table(html: str) -> list[dict[str, Any]]:
+    """
+    Dedicated parser for KLERP 'semendresult' page.
+    Filters out the metadata/profile table (dtls-table) and extracts only
+    the course examination grades table with clean, strongly typed fields.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    rows: list[dict[str, Any]] = []
+
+    for table in soup.find_all("table"):
+        headers = [clean_text(th.get_text()).lower() for th in table.find_all("th")]
+        if not headers:
+            first_tr = table.find("tr")
+            if first_tr:
+                headers = [clean_text(td.get_text()).lower() for td in first_tr.find_all(["td", "th"])]
+
+        has_course = any("course" in h for h in headers)
+        has_grade = any("grade" in h for h in headers)
+
+        if not (has_course and has_grade):
+            continue
+
+        tbody = table.find("tbody") or table
+        for tr in tbody.find_all("tr"):
+            tds = tr.find_all("td")
+            if not tds or len(tds) < 6:
+                continue
+
+            first_txt = clean_text(tds[0].get_text()).lower()
+            if first_txt in ("#", "s.no", "sno"):
+                continue
+
+            def cell_val(idx: int) -> str:
+                return clean_text(tds[idx].get_text()) if 0 <= idx < len(tds) else ""
+
+            s_no = cell_val(0)
+            uni_id = cell_val(1)
+            student_name = cell_val(2)
+            ay = cell_val(3)
+            sem = cell_val(4)
+            code = cell_val(5)
+            name = cell_val(6)
+            grade = cell_val(7)
+            grade_point = cell_val(8)
+            credits_val = cell_val(9)
+            promotion = cell_val(10)
+
+            if code in COURSE_NAMES and not name:
+                name = COURSE_NAMES[code]
+
+            detail_url = ""
+            last_td = tds[-1] if tds else None
+            if last_td:
+                a_tag = last_td.find("a", href=True)
+                if a_tag:
+                    detail_url = a_tag["href"].strip()
+
+            rows.append({
+                "#": s_no,
+                "Course Code": code,
+                "Course Name": name,
+                "Grade": grade,
+                "Grade Point": grade_point,
+                "Credits": credits_val,
+                "Promotion": promotion,
+                "Reg Academic Year": ay,
+                "Reg Sem": sem,
+                "University Id": uni_id,
+                "Student Name": student_name,
+                "course_code": code,
+                "course_name": name,
+                "grade": grade,
+                "grade_point": grade_point,
+                "credits": credits_val,
+                "promotion": promotion,
+                "academic_year": ay,
+                "semester": sem,
+                "uni_id": uni_id,
+                "student_name": student_name,
+                "detail_url": detail_url if detail_url else None,
+            })
+
+    return rows
+
+
 def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
     all_rows: list[dict[str, str]] = []
     for html in html_pages:
@@ -353,24 +491,58 @@ async def fetch_exams_bundle(
         return_exceptions=True,
     )
 
-    end_results: list[dict[str, str]] = []
+    end_results: list[dict[str, Any]] = []
+    end_results_options: dict[str, Any] = {
+        "academic_years": [],
+        "semesters": [],
+        "selected_year": "",
+        "selected_sem": "",
+    }
+
     if not isinstance(res_page, Exception):
         html = res_page.text
-        if year_id or sem_id:
+        soup = BeautifulSoup(html, "html.parser")
+
+        # Extract available dropdown options from semendresult form
+        ay_sel = soup.find("select", id="dynamicmodel-academicyear")
+        sem_sel = soup.find("select", id="dynamicmodel-semester")
+
+        if ay_sel:
+            end_results_options["academic_years"] = [
+                {"id": opt.get("value"), "label": clean_text(opt.get_text())}
+                for opt in ay_sel.find_all("option")
+                if opt.get("value")
+            ]
+        if sem_sel:
+            end_results_options["semesters"] = [
+                {"id": opt.get("value"), "label": clean_text(opt.get_text())}
+                for opt in sem_sel.find_all("option")
+                if opt.get("value")
+            ]
+
+        target_year = resolve_klerp_select(soup, "dynamicmodel-academicyear", year_id)
+        target_sem = resolve_klerp_select(soup, "dynamicmodel-semester", sem_id)
+
+        end_results_options["selected_year"] = target_year
+        end_results_options["selected_sem"] = target_sem
+
+        if target_year or target_sem:
             csrf = extract_csrf(html)
             try:
                 posted = await client.post(
                     END_RESULT_URL,
                     data={
                         "_csrf": csrf,
-                        "DynamicModel[academicyear]": year_id,
-                        "DynamicModel[semesterid]": sem_id,
+                        "DynamicModel[academicyear]": target_year,
+                        "DynamicModel[semester]": target_sem,
                     },
                 )
-                html = posted.text
+                if posted.status_code == 200:
+                    html = posted.text
             except Exception:
                 pass
-        end_results = _collect_table_rows([html])
+
+        end_results = parse_end_results_table(html)
 
     seating: list[dict[str, str]] = []
     if not isinstance(seat_page, Exception):
@@ -388,6 +560,7 @@ async def fetch_exams_bundle(
 
     return {
         "end_results": end_results,
+        "end_results_options": end_results_options,
         "seating": seating,
         "answer_scripts": answer_scripts,
         "online_exams": online_exams,
