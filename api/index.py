@@ -37,6 +37,11 @@ from api.term_detector import (
 )
 
 try:
+    import pypdf
+except ImportError:
+    pypdf = None
+
+try:
     import fitz
 except ImportError:
     fitz = None
@@ -285,16 +290,22 @@ async def api_exams_booklet(
                     pdf_bytes = pdf_res.content
                     _set_cached_booklet_pdf(pdf_url, pdf_bytes)
 
-            if pdf_bytes and fitz:
-                try:
-                    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                    total_pages = doc.page_count
-                    doc.close()
-                except Exception:
-                    total_pages = 1
-            elif pdf_bytes:
-                # Basic PDF page count fallback if fitz is unavailable
-                total_pages = max(1, len(re.findall(rb"/Type\s*/Page[^s]", pdf_bytes)))
+            if pdf_bytes:
+                if pypdf:
+                    try:
+                        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+                        total_pages = len(reader.pages)
+                    except Exception:
+                        total_pages = max(1, len(re.findall(rb"/Type\s*/Page[^s]", pdf_bytes)))
+                elif fitz:
+                    try:
+                        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                        total_pages = doc.page_count
+                        doc.close()
+                    except Exception:
+                        total_pages = 1
+                else:
+                    total_pages = max(1, len(re.findall(rb"/Type\s*/Page[^s]", pdf_bytes)))
 
         data["total_pages"] = total_pages
         data["pdf_proxy_url"] = f"/api/exams/booklet/pdf?url={quote(pdf_url)}" if pdf_url else ""

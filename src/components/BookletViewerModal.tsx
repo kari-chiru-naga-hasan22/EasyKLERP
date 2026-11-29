@@ -56,6 +56,8 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
   const [invertScan, setInvertScan] = useState<boolean>(false);
   const [activeFilter, setActiveFilter] = useState<"all" | "remarks" | "unattempted">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [viewMode, setViewMode] = useState<"image" | "pdf">("image");
+  const [imageError, setImageError] = useState<boolean>(false);
 
   // Pan / Drag state
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -73,6 +75,8 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
     setZoom(1);
     setRotation(0);
     setPan({ x: 0, y: 0 });
+    setImageError(false);
+    setViewMode("image");
 
     api
       .booklet(bookletUrl, isDemo)
@@ -256,6 +260,17 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
             )}
 
             {bookletData?.pdf_proxy_url && (
+              <button
+                onClick={() => setViewMode((m) => (m === "pdf" ? "image" : "pdf"))}
+                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-ink-secondary hover:text-ink-primary hover:border-emerald/50 transition-colors"
+                title="Toggle between Canvas view and Native PDF Reader"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{viewMode === "pdf" ? "Canvas" : "Native PDF"}</span>
+              </button>
+            )}
+
+            {bookletData?.pdf_proxy_url && (
               <a
                 href={bookletData.pdf_proxy_url}
                 target="_blank"
@@ -392,27 +407,35 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               )}
 
               {!loading && !error && (
-                <div
-                  style={{
-                    transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
-                    transformOrigin: "center center",
-                    transition: isDragging ? "none" : "transform 0.12s ease-out",
-                    filter: invertScan ? "invert(1) hue-rotate(180deg) contrast(1.15)" : "none",
-                  }}
-                  className="max-h-full max-w-full flex items-center justify-center"
-                >
-                  {imageSrc && !isDemo ? (
-                    <img
-                      src={imageSrc}
-                      alt={`Answer Booklet Page ${currentPage}`}
-                      className="max-h-[78vh] w-auto object-contain rounded shadow-lg border border-hairline bg-white"
-                      loading="eager"
-                      onError={(e) => {
-                        // Fallback if image proxy has an issue
-                        (e.target as HTMLElement).style.display = "none";
-                      }}
+                !isDemo && (viewMode === "pdf" || imageError) && bookletData?.pdf_proxy_url ? (
+                  <div className="w-full h-full flex flex-col p-2 select-text">
+                    <iframe
+                      src={`${bookletData.pdf_proxy_url}#page=${currentPage}`}
+                      title={`Evaluated Answer Booklet - Page ${currentPage}`}
+                      className="w-full flex-1 min-h-[75vh] rounded-lg border border-hairline bg-white shadow-xl"
                     />
-                  ) : (
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
+                      transformOrigin: "center center",
+                      transition: isDragging ? "none" : "transform 0.12s ease-out",
+                      filter: invertScan ? "invert(1) hue-rotate(180deg) contrast(1.15)" : "none",
+                    }}
+                    className="max-h-full max-w-full flex items-center justify-center"
+                  >
+                    {imageSrc && !isDemo && !imageError ? (
+                      <img
+                        src={imageSrc}
+                        alt={`Answer Booklet Page ${currentPage}`}
+                        className="max-h-[78vh] w-auto object-contain rounded shadow-lg border border-hairline bg-white"
+                        loading="eager"
+                        onError={() => {
+                          setImageError(true);
+                        }}
+                      />
+                    ) : (
                     /* High-Fidelity Architectural Simulated Evaluated Sheet for Demo / Offline */
                     <div className="w-[540px] h-[740px] rounded-lg border border-hairline bg-[#FAF8F5] dark:bg-[#151916] text-[#222] dark:text-[#EAE6DE] p-6 shadow-2xl relative flex flex-col justify-between font-mono select-none overflow-hidden">
                       {/* Watermark */}
@@ -530,6 +553,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                     </div>
                   )}
                 </div>
+                )
               )}
             </div>
 

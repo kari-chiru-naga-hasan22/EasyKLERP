@@ -2,7 +2,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 60,
-      "excludeFiles": "{node_modules/**,src/**,tests/**,dist/**}"
+      "excludeFiles": "{node_modules/**,src/**,tests/**,dist/**,public/**,.pytest_cache/**}"
     }
   },
   "rewrites": [
