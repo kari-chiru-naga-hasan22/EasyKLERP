@@ -8,6 +8,9 @@ import {
   ZoomOut,
   RotateCw,
   Maximize2,
+  Minimize2,
+  PanelRightClose,
+  PanelRightOpen,
   Download,
   ExternalLink,
   Sliders,
@@ -58,11 +61,40 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [viewMode, setViewMode] = useState<"image" | "pdf">("image");
   const [imageError, setImageError] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showScorecard, setShowScorecard] = useState<boolean>(true);
 
   // Pan / Drag state
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const dragStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  const toggleFullscreen = () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        }
+      } else {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+      return next;
+    });
+  };
+
+  // Sync with browser native fullscreen exit (e.g. Esc pressed natively)
+  useEffect(() => {
+    const handleFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener("fullscreenchange", handleFsChange);
+    return () => document.removeEventListener("fullscreenchange", handleFsChange);
+  }, []);
 
   // Load booklet data on open or URL change
   useEffect(() => {
@@ -110,7 +142,26 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
       switch (e.key) {
         case "Escape":
-          onClose();
+          if (isFullscreen) {
+            setIsFullscreen(false);
+            if (document.fullscreenElement && document.exitFullscreen) {
+              document.exitFullscreen().catch(() => {});
+            }
+          } else {
+            onClose();
+          }
+          break;
+        case "f":
+        case "F":
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        case "m":
+        case "M":
+        case "s":
+        case "S":
+          e.preventDefault();
+          setShowScorecard((prev) => !prev);
           break;
         case "ArrowLeft":
           e.preventDefault();
@@ -152,7 +203,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, bookletData, onClose]);
+  }, [isOpen, bookletData, onClose, isFullscreen]);
 
   // Pan interaction handlers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -200,16 +251,22 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 lg:p-6"
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md transition-all ${
+        isFullscreen ? "p-0" : "p-2 sm:p-4 lg:p-6"
+      }`}
       onClick={onClose}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
+        initial={{ opacity: 0, scale: 0.98 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        transition={{ duration: 0.18, ease: "easeOut" }}
+        exit={{ opacity: 0, scale: 0.98 }}
+        transition={{ duration: 0.15, ease: "easeOut" }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-7xl h-[94vh] flex flex-col rounded-xl border border-hairline-strong bg-surface-1 shadow-2xl overflow-hidden"
+        className={`w-full flex flex-col bg-surface-1 shadow-2xl overflow-hidden transition-all duration-200 ${
+          isFullscreen
+            ? "h-screen w-screen max-w-none max-h-none rounded-none border-0"
+            : "max-w-7xl h-[94vh] rounded-xl border border-hairline-strong"
+        }`}
       >
         {/* Top Command Bar */}
         <div className="flex items-center justify-between border-b border-hairline px-4 py-3 bg-surface-2/80 shrink-0 gap-3">
@@ -259,6 +316,23 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               </a>
             )}
 
+            {bookletData?.summary && (
+              <button
+                onClick={() => setShowScorecard((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-mono font-medium transition-colors ${
+                  showScorecard
+                    ? "bg-surface-1 text-ink-secondary border-hairline hover:text-ink-primary hover:border-hairline-strong"
+                    : "bg-brass/15 text-brass border-brass/40 hover:bg-brass/25 shadow-sm"
+                }`}
+                title={showScorecard ? "Hide scorecard & expand booklet page to 100% width (M)" : "Show scorecard & questions marks table (M)"}
+              >
+                {showScorecard ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+                <span className="hidden sm:inline">
+                  {showScorecard ? "Hide Marks" : `Score (${bookletData.summary.total_obtained}/${bookletData.summary.attempted_max})`}
+                </span>
+              </button>
+            )}
+
             {bookletData?.pdf_proxy_url && (
               <button
                 onClick={() => setViewMode((m) => (m === "pdf" ? "image" : "pdf"))}
@@ -285,6 +359,18 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
             )}
 
             <button
+              onClick={toggleFullscreen}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+                isFullscreen
+                  ? "bg-emerald/20 text-emerald border-emerald/50 hover:bg-emerald/30"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary hover:border-hairline-strong"
+              }`}
+              title={isFullscreen ? "Exit Fullscreen (F / Esc)" : "Fullscreen Mode (F)"}
+            >
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+            </button>
+
+            <button
               onClick={onClose}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary hover:border-hairline-strong transition-colors"
               title="Close (Esc)"
@@ -297,7 +383,11 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
         {/* Modal Main Workspace: Split-Pane Grid */}
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0 divide-y lg:divide-y-0 lg:divide-x divide-hairline">
           {/* Left Pane (Booklet Viewer Canvas) */}
-          <div className="lg:col-span-8 flex flex-col h-full min-h-0 bg-canvas/60 relative">
+          <div
+            className={`flex flex-col h-full min-h-0 bg-canvas/60 relative transition-all duration-200 ${
+              showScorecard ? "lg:col-span-8" : "lg:col-span-12"
+            }`}
+          >
             {/* Viewer Toolbar */}
             <div className="flex items-center justify-between border-b border-hairline px-3 py-2 bg-surface-1 text-xs gap-2 shrink-0 flex-wrap">
               {/* Pagination controls */}
@@ -373,12 +463,23 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 >
                   Invert
                 </button>
+
+                {!showScorecard && bookletData?.summary && (
+                  <button
+                    onClick={() => setShowScorecard(true)}
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-brass/30 bg-brass/10 px-2 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors ml-1"
+                    title="Click to view question-wise marks breakdown (M)"
+                  >
+                    <Sliders className="h-3 w-3" />
+                    <span>Marks: {bookletData.summary.total_obtained}/{bookletData.summary.attempted_max}</span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Canvas / Viewport */}
             <div
-              className={`flex-1 relative overflow-hidden flex items-center justify-center p-4 select-none ${
+              className={`flex-1 relative overflow-hidden flex items-center justify-center p-2 sm:p-4 select-none ${
                 isDragging ? "cursor-grabbing" : zoom > 1 ? "cursor-grab" : "cursor-default"
               }`}
               onMouseDown={handleMouseDown}
@@ -408,11 +509,11 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
               {!loading && !error && (
                 !isDemo && (viewMode === "pdf" || imageError) && bookletData?.pdf_proxy_url ? (
-                  <div className="w-full h-full flex flex-col p-2 select-text">
+                  <div className="w-full h-full flex flex-col p-1 sm:p-2 select-text min-h-0 flex-1">
                     <iframe
-                      src={`${bookletData.pdf_proxy_url}#page=${currentPage}`}
+                      src={`${bookletData.pdf_proxy_url}#page=${currentPage}&toolbar=1&navpanes=1`}
                       title={`Evaluated Answer Booklet - Page ${currentPage}`}
-                      className="w-full flex-1 min-h-[75vh] rounded-lg border border-hairline bg-white shadow-xl"
+                      className="w-full flex-1 h-full min-h-[72vh] rounded-lg border border-hairline bg-white shadow-xl min-h-0"
                     />
                   </div>
                 ) : (
@@ -579,178 +680,180 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
           </div>
 
           {/* Right Pane (Evaluation Scorecard & Remarks) */}
-          <div className="lg:col-span-4 flex flex-col h-full min-h-0 bg-surface-1">
-            {/* Scorecard Header KPI Summary */}
-            <div className="border-b border-hairline p-4 bg-surface-2/60 shrink-0">
-              <div className="flex items-baseline justify-between">
-                <span className="text-xs font-mono text-ink-muted uppercase tracking-wider">Evaluation Score</span>
-                <span className="text-xs font-mono text-emerald">
-                  {bookletData?.summary
-                    ? `${Math.round(
-                        (bookletData.summary.total_obtained / Math.max(1, bookletData.summary.attempted_max)) * 100
-                      )}% attempted score`
-                    : ""}
-                </span>
-              </div>
-
-              <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono text-3xl font-bold text-ink-primary">
-                  {bookletData?.summary?.total_obtained ?? "—"}
-                </span>
-                <span className="font-mono text-base text-ink-muted">
-                  / {bookletData?.summary?.attempted_max ?? "—"}
-                </span>
-                <span className="text-xs font-mono text-ink-muted ml-auto">
-                  Paper Max: <strong>{bookletData?.summary?.paper_max ?? "—"}</strong>
-                </span>
-              </div>
-
-              {/* KPI Mini Pills */}
-              <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs font-mono">
-                <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                  <div className="text-[10px] text-ink-muted">Attempted</div>
-                  <div className="font-bold text-emerald">
-                    {bookletData?.summary?.attempted_count ?? "—"}
-                  </div>
+          {showScorecard && (
+            <div className="lg:col-span-4 flex flex-col h-full min-h-0 bg-surface-1 animate-in fade-in duration-150">
+              {/* Scorecard Header KPI Summary */}
+              <div className="border-b border-hairline p-4 bg-surface-2/60 shrink-0">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs font-mono text-ink-muted uppercase tracking-wider">Evaluation Score</span>
+                  <span className="text-xs font-mono text-emerald">
+                    {bookletData?.summary
+                      ? `${Math.round(
+                          (bookletData.summary.total_obtained / Math.max(1, bookletData.summary.attempted_max)) * 100
+                        )}% attempted score`
+                      : ""}
+                  </span>
                 </div>
-                <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                  <div className="text-[10px] text-ink-muted">Not Attempted</div>
-                  <div className="font-bold text-ink-muted">
-                    {bookletData?.summary?.not_attempted_count ?? "—"}
-                  </div>
+
+                <div className="mt-2 flex items-baseline gap-2">
+                  <span className="font-mono text-3xl font-bold text-ink-primary">
+                    {bookletData?.summary?.total_obtained ?? "—"}
+                  </span>
+                  <span className="font-mono text-base text-ink-muted">
+                    / {bookletData?.summary?.attempted_max ?? "—"}
+                  </span>
+                  <span className="text-xs font-mono text-ink-muted ml-auto">
+                    Paper Max: <strong>{bookletData?.summary?.paper_max ?? "—"}</strong>
+                  </span>
                 </div>
-                <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                  <div className="text-[10px] text-ink-muted">Remarks</div>
-                  <div className="font-bold text-brass">
-                    {bookletData?.summary?.remarks_count ?? "—"}
-                  </div>
-                </div>
-              </div>
-            </div>
 
-            {/* Filter Chips & Search Bar */}
-            <div className="p-3 border-b border-hairline space-y-2 shrink-0 bg-surface-1">
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() => setActiveFilter("all")}
-                  className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                    activeFilter === "all"
-                      ? "bg-emerald/15 text-emerald border-emerald/40"
-                      : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
-                  }`}
-                >
-                  All ({bookletData?.questions?.length || 0})
-                </button>
-                <button
-                  onClick={() => setActiveFilter("remarks")}
-                  className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                    activeFilter === "remarks"
-                      ? "bg-brass/15 text-brass border-brass/40"
-                      : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
-                  }`}
-                >
-                  Remarks ({bookletData?.summary?.remarks_count || 0})
-                </button>
-                <button
-                  onClick={() => setActiveFilter("unattempted")}
-                  className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
-                    activeFilter === "unattempted"
-                      ? "bg-surface-2 text-ink-primary border-hairline-strong"
-                      : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
-                  }`}
-                >
-                  Not Attempted ({bookletData?.summary?.not_attempted_count || 0})
-                </button>
-              </div>
-
-              <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
-                <input
-                  type="text"
-                  placeholder="Filter by question, remark, evaluator..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Questions Table / List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-hairline">
-              {filteredQuestions.length === 0 ? (
-                <div className="p-8 text-center text-xs text-ink-muted">
-                  No questions match your current filter.
-                </div>
-              ) : (
-                filteredQuestions.map((q) => {
-                  const isFullMarks =
-                    !q.not_attempted && q.obtained_marks !== null && q.obtained_marks >= q.max_marks;
-                  const isZero =
-                    !q.not_attempted && q.obtained_marks !== null && q.obtained_marks === 0;
-
-                  return (
-                    <div
-                      key={q.question_no}
-                      className="p-3.5 hover:bg-surface-2/60 transition-colors space-y-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-sm text-ink-primary">
-                            Q{q.question_no}
-                          </span>
-                          <span className="text-ink-muted font-mono text-[11px]">
-                            Max: {q.max_marks}
-                          </span>
-                        </div>
-
-                        <div>
-                          {q.not_attempted ? (
-                            <span className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-muted border border-hairline">
-                              Not Attempted
-                            </span>
-                          ) : (
-                            <span
-                              className={`font-mono font-bold text-sm px-2 py-0.5 rounded border ${
-                                isFullMarks
-                                  ? "bg-emerald/10 text-emerald border-emerald/30"
-                                  : isZero
-                                  ? "bg-amber-500/10 text-amber-500 border-amber-500/30"
-                                  : "bg-brass/10 text-brass border-brass/30"
-                              }`}
-                            >
-                              {q.obtained_marks} / {q.max_marks}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Evaluator remarks if present */}
-                      {q.remarks && (
-                        <div className="rounded-lg border border-brass/30 bg-brass/5 p-2 text-ink-secondary text-[11px] leading-relaxed">
-                          <span className="font-semibold text-brass">Remarks:</span>{" "}
-                          <span>{q.remarks}</span>
-                        </div>
-                      )}
-
-                      {/* Evaluator identity badge */}
-                      {(q.evaluator_name || q.evaluator_uniid) && (
-                        <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono pt-1">
-                          <span>Evaluator: {q.evaluator_name || "—"}</span>
-                          {q.evaluator_uniid && <span>UniID: {q.evaluator_uniid}</span>}
-                        </div>
-                      )}
+                {/* KPI Mini Pills */}
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs font-mono">
+                  <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
+                    <div className="text-[10px] text-ink-muted">Attempted</div>
+                    <div className="font-bold text-emerald">
+                      {bookletData?.summary?.attempted_count ?? "—"}
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  </div>
+                  <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
+                    <div className="text-[10px] text-ink-muted">Not Attempted</div>
+                    <div className="font-bold text-ink-muted">
+                      {bookletData?.summary?.not_attempted_count ?? "—"}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
+                    <div className="text-[10px] text-ink-muted">Remarks</div>
+                    <div className="font-bold text-brass">
+                      {bookletData?.summary?.remarks_count ?? "—"}
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-            {/* Scorecard Footer Tip */}
-            <div className="p-3 border-t border-hairline bg-surface-2/40 text-[11px] text-ink-muted flex items-center justify-between">
-              <span>Shortcuts: ←/→ (Page) • +/- (Zoom) • R (Rotate)</span>
-              <span className="font-mono">EasyKLERP Exam Cell</span>
+              {/* Filter Chips & Search Bar */}
+              <div className="p-3 border-b border-hairline space-y-2 shrink-0 bg-surface-1">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setActiveFilter("all")}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
+                      activeFilter === "all"
+                        ? "bg-emerald/15 text-emerald border-emerald/40"
+                        : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
+                    }`}
+                  >
+                    All ({bookletData?.questions?.length || 0})
+                  </button>
+                  <button
+                    onClick={() => setActiveFilter("remarks")}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
+                      activeFilter === "remarks"
+                        ? "bg-brass/15 text-brass border-brass/40"
+                        : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
+                    }`}
+                  >
+                    Remarks ({bookletData?.summary?.remarks_count || 0})
+                  </button>
+                  <button
+                    onClick={() => setActiveFilter("unattempted")}
+                    className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
+                      activeFilter === "unattempted"
+                        ? "bg-surface-2 text-ink-primary border-hairline-strong"
+                        : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
+                    }`}
+                  >
+                    Not Attempted ({bookletData?.summary?.not_attempted_count || 0})
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
+                  <input
+                    type="text"
+                    placeholder="Filter by question, remark, evaluator..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Questions Table / List */}
+              <div className="flex-1 overflow-y-auto divide-y divide-hairline">
+                {filteredQuestions.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-ink-muted">
+                    No questions match your current filter.
+                  </div>
+                ) : (
+                  filteredQuestions.map((q) => {
+                    const isFullMarks =
+                      !q.not_attempted && q.obtained_marks !== null && q.obtained_marks >= q.max_marks;
+                    const isZero =
+                      !q.not_attempted && q.obtained_marks !== null && q.obtained_marks === 0;
+
+                    return (
+                      <div
+                        key={q.question_no}
+                        className="p-3.5 hover:bg-surface-2/60 transition-colors space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-sm text-ink-primary">
+                              Q{q.question_no}
+                            </span>
+                            <span className="text-ink-muted font-mono text-[11px]">
+                              Max: {q.max_marks}
+                            </span>
+                          </div>
+
+                          <div>
+                            {q.not_attempted ? (
+                              <span className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-muted border border-hairline">
+                                Not Attempted
+                              </span>
+                            ) : (
+                              <span
+                                className={`font-mono font-bold text-sm px-2 py-0.5 rounded border ${
+                                  isFullMarks
+                                    ? "bg-emerald/10 text-emerald border-emerald/30"
+                                    : isZero
+                                    ? "bg-amber-500/10 text-amber-500 border-amber-500/30"
+                                    : "bg-brass/10 text-brass border-brass/30"
+                                }`}
+                              >
+                                {q.obtained_marks} / {q.max_marks}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Evaluator remarks if present */}
+                        {q.remarks && (
+                          <div className="rounded-lg border border-brass/30 bg-brass/5 p-2 text-ink-secondary text-[11px] leading-relaxed">
+                            <span className="font-semibold text-brass">Remarks:</span>{" "}
+                            <span>{q.remarks}</span>
+                          </div>
+                        )}
+
+                        {/* Evaluator identity badge */}
+                        {(q.evaluator_name || q.evaluator_uniid) && (
+                          <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono pt-1">
+                            <span>Evaluator: {q.evaluator_name || "—"}</span>
+                            {q.evaluator_uniid && <span>UniID: {q.evaluator_uniid}</span>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Scorecard Footer Tip */}
+              <div className="p-3 border-t border-hairline bg-surface-2/40 text-[11px] text-ink-muted flex items-center justify-between">
+                <span>Shortcuts: ←/→ (Page) • F (Fullscreen) • M (Toggle Marks) • +/- (Zoom) • R (Rotate)</span>
+                <span className="font-mono">EasyKLERP Exam Cell</span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </motion.div>
     </div>
