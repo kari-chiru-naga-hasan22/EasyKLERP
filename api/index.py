@@ -9,6 +9,7 @@ from urllib.parse import quote, unquote
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from api.auth import KLERPClient, router as auth_router
 from api.cache import get_cached, invalidate_user_cache, set_cached
@@ -24,6 +25,7 @@ from api.scrapers.exams import (
     is_safe_booklet_url,
     parse_answer_scripts_table,
     parse_booklet_page,
+    parse_consolidate_info,
     parse_qp_paper_html,
     sanitize_klerp_url,
 )
@@ -680,6 +682,59 @@ async def api_cgpa(
     result = {"synced_at": _now_iso(), "relogged": client.relogged, **data}
     set_cached(cache_key, result)
     return result
+
+
+class CgpaMarksItem(BaseModel):
+    course_code: str
+    detail_url: str | None = None
+    term: str | None = None
+
+
+class CgpaMarksRequest(BaseModel):
+    items: list[CgpaMarksItem]
+
+
+@app.post("/api/cgpa/marks")
+async def api_cgpa_marks(
+    payload: CgpaMarksRequest,
+    request: Request,
+    response: Response,
+):
+    """
+    Hydrate internal marks, external marks, and total marks for requested courses concurrently.
+    Protects against SSRF by validating all detail URLs against allowed KLERP hosts.
+    Uses asyncio.Semaphore(10) to fetch in fast parallel batches without overloading KLERP.
+    """
+    client = KLERPClient(request, response)
+    sem = asyncio.Semaphore(10)
+    results: dict[str, Any] = {}
+
+    async def _fetch_single(item: CgpaMarksItem) -> None:
+        code = (item.course_code or "").strip()
+        detail_url = (item.detail_url or "").strip()
+        if not code or not detail_url:
+            return
+        clean_url = sanitize_klerp_url(detail_url)
+        if not is_safe_booklet_url(clean_url):
+            return
+        async with sem:
+            try:
+                res = await client.get(clean_url)
+                if res.status_code == 200:
+                    info = parse_consolidate_info(res.text)
+                    results[code] = info
+            except Exception:
+                pass
+
+    try:
+        await asyncio.gather(*[_fetch_single(it) for it in payload.items], return_exceptions=True)
+    finally:
+        await client.close()
+
+    return {
+        "synced_at": _now_iso(),
+        "marks": results,
+    }
 
 
 @app.get("/api/counselling")

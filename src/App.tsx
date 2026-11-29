@@ -447,7 +447,7 @@ export const App: React.FC = () => {
       {route === "timetable" && (
         <TimetablePage timetable={timetable} subjects={subjects} tcbrMode={tcbrMode} />
       )}
-      {route === "cgpa" && <CgpaPage cgpa={cgpa} loading={moduleLoading} />}
+      {route === "cgpa" && <CgpaPage cgpa={cgpa} loading={moduleLoading} isDemo={demoMode} />}
       {route === "counselling" && <CounsellingPage data={counselling} loading={moduleLoading} />}
       {route === "hallticket" && (
         <HallticketPage

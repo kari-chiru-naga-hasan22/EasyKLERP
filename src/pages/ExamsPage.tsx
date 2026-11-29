@@ -876,17 +876,47 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
               </div>
             </div>
 
+            {/* Term Summary Strip (SGPA, Registered Credits, Obtained Credits, Cumulative) */}
+            {(exams?.end_results_summary?.sgpa || exams?.end_results_summary?.registered_credits || (exams?.end_results && exams.end_results.length > 0)) && (
+              <div className="pt-3 border-t border-hairline grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-lg border border-emerald/30 bg-emerald/5 p-3">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-emerald">Semester SGPA</div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-emerald">
+                    {exams?.end_results_summary?.sgpa !== null && exams?.end_results_summary?.sgpa !== undefined
+                      ? exams.end_results_summary.sgpa.toFixed(2)
+                      : "—"}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-hairline bg-surface-2/60 p-3">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">Registered Credits</div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-ink-primary">
+                    {exams?.end_results_summary?.registered_credits ?? resultsSummary.totalCredits}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-hairline bg-surface-2/60 p-3">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-ink-muted">Obtained Credits</div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-emerald">
+                    {exams?.end_results_summary?.obtained_credits ?? resultsSummary.totalCredits}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-brass/30 bg-brass/5 p-3">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-brass">Cumulative Points</div>
+                  <div className="mt-1 font-mono text-2xl font-bold text-brass">
+                    {exams?.end_results_summary?.cumulative_points ?? "—"}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Quick KPI stats strip */}
             {exams?.end_results && exams.end_results.length > 0 && (
-              <div className="flex flex-wrap items-center gap-3 pt-2 text-xs font-mono text-ink-muted">
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs font-mono text-ink-muted">
                 <div className="flex items-center gap-1.5">
                   <span className="font-bold text-ink-primary">{resultsSummary.totalCourses}</span>
-                  <span>Courses</span>
-                </div>
-                <span>•</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-emerald">{resultsSummary.totalCredits}</span>
-                  <span>Credits Earned</span>
+                  <span>Courses Evaluated</span>
                 </div>
                 <span>•</span>
                 <div className="flex items-center gap-1.5">
@@ -957,13 +987,15 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">#</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Course</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Credits</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Grade</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Grade Point</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Status</th>
-                      <th className="px-4 py-3 font-medium whitespace-nowrap">Academic Term</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Course Code</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap min-w-[200px]">Course Name</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Internal</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-right">External</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Total</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-center">Credits</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-center">Grade</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-center">GP</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-center">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">
@@ -974,7 +1006,10 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                       const point = item.grade_point || item["Grade Point"] || item["Grade Points"] || "";
                       const credits = item.credits || item["Credits"] || "";
                       const promotion = (item.promotion || item["Promotion"] || item["Status"] || "").toUpperCase();
-                      const term = `${item.academic_year || item["Reg Academic Year"] || currentYearLabel} ${item.semester || item["Reg Sem"] || currentSemLabel}`.trim();
+
+                      const internalMarks = item.internal_marks !== null && item.internal_marks !== undefined ? item.internal_marks : item["Internal"];
+                      const externalMarks = item.external_marks !== null && item.external_marks !== undefined ? item.external_marks : item["External"];
+                      const totalMarks = item.total_marks !== null && item.total_marks !== undefined ? item.total_marks : item["Total"];
 
                       const isOutstanding = grade === "O";
                       const isA = grade.startsWith("A");
@@ -982,17 +1017,57 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                       const isFail = grade === "F" || grade === "FAIL";
                       const isPass = promotion === "P" || promotion === "PASS" || (!isFail && grade);
 
+                      const hasSplit =
+                        (item.external_theory_marks !== null && item.external_theory_marks !== undefined) ||
+                        (item.external_labs_marks !== null && item.external_labs_marks !== undefined);
+
                       return (
                         <tr key={idx} className="hover:bg-surface-2/60 transition-colors">
-                          <td className="px-4 py-3.5 font-mono text-ink-muted">{item["#"] || idx + 1}</td>
                           <td className="px-4 py-3.5">
-                            <div className="flex flex-col">
-                              <span className="font-mono font-bold text-ink-primary">{code}</span>
-                              <span className="text-ink-secondary text-[11px] leading-snug mt-0.5">{name}</span>
+                            <span className="font-mono font-bold text-ink-primary px-2 py-1 rounded bg-surface-2 border border-hairline">
+                              {code}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="font-medium text-ink-primary text-xs leading-snug">
+                              {name}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums">
+                            {internalMarks !== undefined && internalMarks !== null && internalMarks !== "" ? internalMarks : "—"}
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <div className="flex flex-col items-end">
+                              <span className="font-mono font-bold text-ink-primary tabular-nums">
+                                {externalMarks !== undefined && externalMarks !== null && externalMarks !== "" ? externalMarks : "—"}
+                              </span>
+                              {hasSplit && (
+                                <div
+                                  className="text-[10px] font-mono text-ink-muted flex items-center gap-1 mt-0.5"
+                                  title={`Theory: ${item.external_theory_marks ?? "—"} (${item.external_theory_status || "—"}), Lab: ${item.external_labs_marks ?? "—"} (${item.external_labs_status || "—"})`}
+                                >
+                                  {item.external_theory_marks !== null && item.external_theory_marks !== undefined && (
+                                    <span>{item.external_theory_marks}T</span>
+                                  )}
+                                  {item.external_theory_marks !== null && item.external_labs_marks !== null && <span>+</span>}
+                                  {item.external_labs_marks !== null && item.external_labs_marks !== undefined && (
+                                    <span>{item.external_labs_marks}L</span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </td>
-                          <td className="px-4 py-3.5 font-mono text-ink-secondary">{credits || "—"}</td>
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums">
+                            {totalMarks !== undefined && totalMarks !== null && totalMarks !== "" ? (
+                              <span className="text-emerald font-bold">{totalMarks}</span>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          <td className="px-4 py-3.5 text-center font-mono text-ink-secondary tabular-nums">
+                            {credits || "—"}
+                          </td>
+                          <td className="px-4 py-3.5 text-center">
                             <span
                               className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${
                                 isOutstanding
@@ -1009,10 +1084,10 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                               {grade || "—"}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5 font-mono font-bold text-ink-primary tabular-nums">
+                          <td className="px-4 py-3.5 text-center font-mono font-bold text-ink-primary tabular-nums">
                             {point || "—"}
                           </td>
-                          <td className="px-4 py-3.5">
+                          <td className="px-4 py-3.5 text-center">
                             <span
                               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
                                 isPass
@@ -1025,9 +1100,6 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                               {isPass && <CheckCircle2 className="h-3 w-3" />}
                               <span>{isPass ? "Passed" : isFail ? "Failed" : promotion || "—"}</span>
                             </span>
-                          </td>
-                          <td className="px-4 py-3.5 font-mono text-ink-muted text-[11px]">
-                            {term || "—"}
                           </td>
                         </tr>
                       );

@@ -170,7 +170,24 @@ export interface AnswerScriptItem {
   [key: string]: any;
 }
 
-export interface EndResultItem {
+export interface ConsolidateMarks {
+  internal_marks?: number | null;
+  external_marks?: number | null;
+  total_marks?: number | null;
+  external_theory_marks?: number | null;
+  external_theory_status?: string | null;
+  external_labs_marks?: number | null;
+  external_labs_status?: string | null;
+}
+
+export interface EndResultsSummary {
+  registered_credits?: number | null;
+  obtained_credits?: number | null;
+  cumulative_points?: number | null;
+  sgpa?: number | null;
+}
+
+export interface EndResultItem extends ConsolidateMarks {
   course_code?: string;
   course_name?: string;
   grade?: string;
@@ -187,7 +204,8 @@ export interface EndResultItem {
 
 export interface ExamsResponse {
   synced_at: string;
-  end_results: (Record<string, string> & EndResultItem)[];
+  end_results: EndResultItem[];
+  end_results_summary?: EndResultsSummary;
   end_results_options?: {
     academic_years: QpOptionItem[];
     semesters: QpOptionItem[];
@@ -342,13 +360,14 @@ export interface CgpaTrendPoint {
   cgpa: number;
 }
 
-export interface CgpaCourseRow {
+export interface CgpaCourseRow extends ConsolidateMarks {
   course_code: string;
   course_name: string;
   term: string;
   credits: number;
   grade: string;
   grade_points: number;
+  detail_url?: string | null;
 }
 
 export interface CgpaResponse {
@@ -357,6 +376,11 @@ export interface CgpaResponse {
   total_credits: number;
   trend: CgpaTrendPoint[];
   courses: CgpaCourseRow[];
+}
+
+export interface CgpaMarksResponse {
+  synced_at: string;
+  marks: Record<string, ConsolidateMarks>;
 }
 
 export interface CounsellingResponse {

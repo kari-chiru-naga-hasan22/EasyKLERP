@@ -202,6 +202,100 @@ def parse_end_results_table(html: str) -> list[dict[str, Any]]:
     return rows
 
 
+def safe_mark(v: str) -> float | int | None:
+    """Parse numeric marks safely, returning None for blank/NA/pass-only courses."""
+    if not v:
+        return None
+    cleaned = clean_text(str(v)).strip()
+    if cleaned.upper() in ("NA", "N/A", "-", "AB", "ABSENT", "NOT APPLICABLE", ""):
+        return None
+    m = re.search(r"[-+]?\d*\.?\d+", cleaned)
+    if not m:
+        return None
+    try:
+        val = float(m.group(0))
+        return int(val) if val.is_integer() else val
+    except ValueError:
+        return None
+
+
+def parse_consolidate_info(html: str) -> dict[str, Any]:
+    """
+    Parse KLERP's 'Consolidate Info' modal view table:
+    Extracts Internal Marks, External Marks, Total Marks,
+    External Theory Marks/Status, and External Labs Marks/Status.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    res: dict[str, Any] = {
+        "internal_marks": None,
+        "external_marks": None,
+        "total_marks": None,
+        "external_theory_marks": None,
+        "external_theory_status": "",
+        "external_labs_marks": None,
+        "external_labs_status": "",
+    }
+
+    table = soup.find("table", class_=lambda c: c and "detail-view" in c) or soup.find("table")
+    if not table:
+        return res
+
+    for tr in table.find_all("tr"):
+        th = tr.find("th")
+        td = tr.find("td")
+        if not th or not td:
+            continue
+        key = clean_text(th.get_text()).lower()
+        val = clean_text(td.get_text())
+
+        if "internal marks" in key:
+            res["internal_marks"] = safe_mark(val)
+        elif "external marks" in key:
+            res["external_marks"] = safe_mark(val)
+        elif "total marks" in key:
+            res["total_marks"] = safe_mark(val)
+        elif "external theory marks" in key:
+            res["external_theory_marks"] = safe_mark(val)
+        elif "external theory status" in key:
+            res["external_theory_status"] = val
+        elif "external labs marks" in key:
+            res["external_labs_marks"] = safe_mark(val)
+        elif "external labs status" in key:
+            res["external_labs_status"] = val
+
+    return res
+
+
+def parse_semendresult_summary(html: str) -> dict[str, Any]:
+    """Extract term summary badges: Registered Credits, Obtained Credits, Cumulative, SGPA."""
+    res = {
+        "registered_credits": None,
+        "obtained_credits": None,
+        "cumulative_points": None,
+        "sgpa": None,
+    }
+    soup = BeautifulSoup(html, "html.parser")
+    text = soup.get_text()
+
+    reg_m = re.search(r"Registered\s*Credits\s*[:\-]?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if reg_m:
+        res["registered_credits"] = safe_float(reg_m.group(1))
+
+    obt_m = re.search(r"Obtained\s*Credits\s*[:\-]?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if obt_m:
+        res["obtained_credits"] = safe_float(obt_m.group(1))
+
+    cum_m = re.search(r"Cumulative\s*[:\-]?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if cum_m:
+        res["cumulative_points"] = safe_float(cum_m.group(1))
+
+    sgpa_m = re.search(r"SGPA\s*[:\-]?\s*(\d+(?:\.\d+)?)", text, re.IGNORECASE)
+    if sgpa_m:
+        res["sgpa"] = safe_float(sgpa_m.group(1))
+
+    return res
+
+
 def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
     all_rows: list[dict[str, str]] = []
     for html in html_pages:
@@ -543,6 +637,39 @@ async def fetch_exams_bundle(
                 pass
 
         end_results = parse_end_results_table(html)
+        end_results_summary = parse_semendresult_summary(html)
+
+        # Hydrate internal & external marks concurrently for each subject row with detail_url
+        if end_results:
+            sem = asyncio.Semaphore(8)
+
+            async def _hydrate_row(row: dict[str, Any]) -> None:
+                d_url = row.get("detail_url")
+                if not d_url or not is_safe_booklet_url(d_url):
+                    return
+                async with sem:
+                    try:
+                        r_view = await client.get(d_url)
+                        if r_view.status_code == 200:
+                            marks = parse_consolidate_info(r_view.text)
+                            row.update(marks)
+                            if marks.get("internal_marks") is not None:
+                                row["Internal"] = str(marks["internal_marks"])
+                            if marks.get("external_marks") is not None:
+                                row["External"] = str(marks["external_marks"])
+                            if marks.get("total_marks") is not None:
+                                row["Total"] = str(marks["total_marks"])
+                    except Exception:
+                        pass
+
+            await asyncio.gather(*[_hydrate_row(r) for r in end_results], return_exceptions=True)
+    else:
+        end_results_summary = {
+            "registered_credits": None,
+            "obtained_credits": None,
+            "cumulative_points": None,
+            "sgpa": None,
+        }
 
     seating: list[dict[str, str]] = []
     if not isinstance(seat_page, Exception):
@@ -560,6 +687,7 @@ async def fetch_exams_bundle(
 
     return {
         "end_results": end_results,
+        "end_results_summary": end_results_summary,
         "end_results_options": end_results_options,
         "seating": seating,
         "answer_scripts": answer_scripts,

@@ -20,7 +20,9 @@ import type {
   AttendanceResponse,
   BookletResponse,
   BootstrapResponse,
+  CgpaMarksResponse,
   CgpaResponse,
+  ConsolidateMarks,
   CounsellingResponse,
   CoursesResponse,
   ExamsResponse,
@@ -217,6 +219,32 @@ export const api = {
   cgpa: async (demo: boolean, refresh = false): Promise<CgpaResponse> => {
     if (demo) return { ...DEMO_CGPA, synced_at: new Date().toISOString() };
     return fetchJson<CgpaResponse>(refresh ? "/api/cgpa?refresh=true" : "/api/cgpa");
+  },
+
+  cgpaMarks: async (
+    items: { course_code: string; detail_url?: string | null; term?: string }[],
+    demo = false
+  ): Promise<CgpaMarksResponse> => {
+    if (demo) {
+      const demoMarks: Record<string, ConsolidateMarks> = {};
+      items.forEach((it) => {
+        demoMarks[it.course_code] = {
+          internal_marks: 38,
+          external_marks: 44,
+          total_marks: 82,
+          external_theory_marks: 24,
+          external_theory_status: "P",
+          external_labs_marks: 20,
+          external_labs_status: "P",
+        };
+      });
+      return { synced_at: new Date().toISOString(), marks: demoMarks };
+    }
+    return fetchJson<CgpaMarksResponse>("/api/cgpa/marks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
   },
 
   counselling: async (demo: boolean, refresh = false): Promise<CounsellingResponse> => {

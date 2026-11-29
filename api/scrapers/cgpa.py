@@ -58,6 +58,10 @@ def parse_cgpa_pages(pages: list[str]) -> dict[str, Any]:
                     f"{row.get('Academic Year', '')} {row.get('Semester', '')}".strip()
                     or row.get("Term", "Semester")
                 )
+                detail_url = (
+                    row.get("col_11_href")
+                    or next((v for k, v in row.items() if k.endswith("_href") and "studentendexamresult%2Fview" in v), None)
+                )
                 courses.append(
                     {
                         "course_code": code,
@@ -73,6 +77,7 @@ def parse_cgpa_pages(pages: list[str]) -> dict[str, Any]:
                         "credits": credits,
                         "grade": grade,
                         "grade_points": grade_pts,
+                        "detail_url": detail_url,
                     }
                 )
                 total_credits += credits
