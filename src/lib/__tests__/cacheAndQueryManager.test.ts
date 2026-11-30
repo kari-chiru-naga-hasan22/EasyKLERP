@@ -53,9 +53,9 @@ describe("Cache & Smart TTL Policies", () => {
     expect(getModuleTTL("exams", true)).toBe(TTL.PERMANENT);
     expect(getModuleTTL("courses", true)).toBe(TTL.PERMANENT);
 
-    // Profile & Catalog have 24-hour TTL
+    // Profile (7-day TTL) & Catalog (24-hour TTL)
     expect(getModuleTTL("profile", false)).toBe(TTL.PROFILE_OR_CATALOG);
-    expect(getModuleTTL("feeCatalog", false)).toBe(TTL.PROFILE_OR_CATALOG);
+    expect(getModuleTTL("feeCatalog", false)).toBe(TTL.CATALOG);
 
     // Current attendance & timetable have 10-minute fast TTL
     expect(getModuleTTL("attendance", false)).toBe(TTL.CURRENT_TERM_FAST);

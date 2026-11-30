@@ -12,6 +12,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
   const [activeTab, setActiveTab] = useState<string>("");
   const [pageByTable, setPageByTable] = useState<Record<string, number>>({});
   const [viewAllByTable, setViewAllByTable] = useState<Record<string, boolean>>({});
+  const [imgError, setImgError] = useState(false);
   const ROWS_PER_PAGE = 20;
 
   useEffect(() => {
@@ -59,8 +60,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
         <aside className="xl:col-span-4 xl:sticky xl:top-[76px] rounded-xl border border-hairline bg-surface-1 p-6">
           <div className="flex flex-col items-center text-center border-b border-hairline pb-5">
             <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald/60 bg-canvas overflow-hidden">
-              {s.photo_url ? (
-                <img src={s.photo_url} alt={s.name} className="h-full w-full object-cover" />
+              {s.photo_url && !imgError ? (
+                <img
+                  src={s.photo_url}
+                  alt={s.name}
+                  onError={() => setImgError(true)}
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 <User className="h-9 w-9 text-emerald" />
               )}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import re
 from typing import Any
 from urllib.parse import urljoin
@@ -11,8 +12,24 @@ from . import KLERP_BASE_URL, clean_text, parse_generic_table
 
 PROFILE_URL = "index.php?r=studentinfo%2Fstudentprofileinfo%2Fviewprofileindi"
 
+_USER_PHOTO_CACHE: dict[str, tuple[str, bytes]] = {}
 
-def parse_profile_summary(html: str) -> dict[str, Any]:
+
+def get_user_photo(username: str = "") -> tuple[str, bytes] | None:
+    if username and username in _USER_PHOTO_CACHE:
+        return _USER_PHOTO_CACHE[username]
+    if "latest" in _USER_PHOTO_CACHE:
+        return _USER_PHOTO_CACHE["latest"]
+    return None
+
+
+def set_user_photo(username: str, mime: str, data: bytes) -> None:
+    if username:
+        _USER_PHOTO_CACHE[username] = (mime, data)
+    _USER_PHOTO_CACHE["latest"] = (mime, data)
+
+
+def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any]:
     soup = BeautifulSoup(html, "html.parser")
     summary: dict[str, Any] = {
         "name": "",
@@ -30,15 +47,28 @@ def parse_profile_summary(html: str) -> dict[str, Any]:
     }
 
     # 1. Profile photo
-    # Look for base64 photo or user photo tag
+    # Look for base64 photo or user photo tag. Store bytes in memory cache, avoid 1MB JSON string.
     for img in soup.find_all("img"):
         src = img.get("src", "")
         if "data:image" in src.lower() or "data: image" in src.lower():
-            summary["photo_url"] = src
+            try:
+                parts = src.split(",", 1)
+                if len(parts) == 2:
+                    header = parts[0]
+                    mime = "image/jpeg"
+                    if "png" in header.lower():
+                        mime = "image/png"
+                    data_clean = parts[1].strip()
+                    img_bytes = base64.b64decode(data_clean)
+                    set_user_photo(client_username, mime, img_bytes)
+            except Exception:
+                pass
+            summary["photo_url"] = "/api/profile/photo"
             break
         elif "profile" in src.lower() or "avatar" in src.lower() or "student" in src.lower():
             if not summary["photo_url"] and not src.endswith("smalllogo.png") and not src.endswith("klerp1.png"):
-                summary["photo_url"] = urljoin(f"{KLERP_BASE_URL}/", src)
+                summary["photo_url"] = "/api/profile/photo"
+                break
 
     # 2. Extract Name & ID from profile header box
     header_div = soup.find("div", class_=lambda c: c and "fs-5" in c and "fw-medium" in c)
@@ -164,13 +194,15 @@ async def fetch_profile_summary_fast(client) -> dict[str, Any]:
     Runs in ~300ms without fetching the 13 sub-tabs.
     """
     res = await client.get(PROFILE_URL)
-    return parse_profile_summary(res.text)
+    username = getattr(client, "username", "")
+    return parse_profile_summary(res.text, client_username=username)
 
 
 async def fetch_full_profile(client) -> dict[str, Any]:
     res = await client.get(PROFILE_URL)
     html = res.text
-    summary = parse_profile_summary(html)
+    username = getattr(client, "username", "")
+    summary = parse_profile_summary(html, client_username=username)
 
     soup = BeautifulSoup(html, "html.parser")
     tab_links: list[tuple[str, str]] = []

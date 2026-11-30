@@ -206,13 +206,29 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Footer Student Identity Dossier */}
       <div className="border-t border-hairline p-3 space-y-2">
         {!collapsed && profile && (
-          <div className="rounded-lg bg-canvas border border-hairline px-3 py-2.5">
-            <div className="text-xs font-semibold text-ink-primary truncate">{profile.name}</div>
-            <div className="mt-1 flex items-center justify-between text-[11px] font-mono text-ink-secondary tabular-nums">
-              <span>{profile.university_id}</span>
-              <span className="rounded bg-brass/15 px-1.5 py-0.5 text-[10px] font-semibold text-brass">
-                YR {studyYear}
-              </span>
+          <div className="rounded-lg bg-canvas border border-hairline px-3 py-2.5 flex items-center gap-2.5">
+            <div className="h-8 w-8 rounded-full border border-emerald/50 bg-surface-2 flex items-center justify-center shrink-0 overflow-hidden font-mono text-xs font-bold text-emerald">
+              {profile.photo_url ? (
+                <img
+                  src={profile.photo_url}
+                  alt={profile.name}
+                  className="h-full w-full object-cover"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLElement).style.display = "none";
+                  }}
+                />
+              ) : (
+                profile.name?.charAt(0) || "K"
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-ink-primary truncate">{profile.name}</div>
+              <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary tabular-nums">
+                <span>{profile.university_id}</span>
+                <span className="rounded bg-brass/15 px-1.5 py-0.5 text-[10px] font-semibold text-brass">
+                  YR {studyYear}
+                </span>
+              </div>
             </div>
           </div>
         )}

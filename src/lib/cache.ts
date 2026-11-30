@@ -1,5 +1,5 @@
-const CACHE_PREFIX = "easyklerp_cache_v2:";
-const LEGACY_CACHE_PREFIX = "easyklerp_cache_v1:";
+const CACHE_PREFIX = "easyklerp_cache_v3:";
+const LEGACY_CACHE_PREFIXES = ["easyklerp_cache_v1:", "easyklerp_cache_v2:"];
 
 export interface CachedRecord<T> {
   data: T;
@@ -8,9 +8,10 @@ export interface CachedRecord<T> {
 
 export const TTL = {
   PERMANENT: Infinity,
-  PROFILE_OR_CATALOG: 24 * 60 * 60 * 1000, // 24 hours
-  STANDARD_MODULE: 30 * 60 * 1000,         // 30 minutes
-  CURRENT_TERM_FAST: 10 * 60 * 1000,       // 10 minutes (attendance, timetable)
+  PROFILE_OR_CATALOG: 7 * 24 * 60 * 60 * 1000, // 7 days (student profile rarely changes)
+  CATALOG: 24 * 60 * 60 * 1000,                // 24 hours
+  STANDARD_MODULE: 30 * 60 * 1000,              // 30 minutes
+  CURRENT_TERM_FAST: 10 * 60 * 1000,            // 10 minutes (attendance, timetable)
 } as const;
 
 export function getModuleTTL(moduleName: string, isPastTerm = false): number {
@@ -19,8 +20,9 @@ export function getModuleTTL(moduleName: string, isPastTerm = false): number {
   }
   switch (moduleName) {
     case "profile":
-    case "feeCatalog":
       return TTL.PROFILE_OR_CATALOG;
+    case "feeCatalog":
+      return TTL.CATALOG;
     case "attendance":
     case "timetable":
       return TTL.CURRENT_TERM_FAST;
@@ -76,7 +78,9 @@ export function cleanLegacyCache(): void {
     const legacyKeys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(LEGACY_CACHE_PREFIX)) legacyKeys.push(k);
+      if (k && LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p))) {
+        legacyKeys.push(k);
+      }
     }
     legacyKeys.forEach((k) => localStorage.removeItem(k));
   } catch {
@@ -89,7 +93,10 @@ export function clearAllCache(): void {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith(CACHE_PREFIX) || k.startsWith(LEGACY_CACHE_PREFIX))) {
+      if (
+        k &&
+        (k.startsWith(CACHE_PREFIX) || LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p)))
+      ) {
         keys.push(k);
       }
     }

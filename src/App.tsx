@@ -113,22 +113,79 @@ export const App: React.FC = () => {
     setDemoMode(false);
   }, []);
 
-  // Check existing stateless HttpOnly session on mount
+  // Instant startup: check localStorage cache for <20ms first paint, then verify session
   useEffect(() => {
+    const cachedLive = readCache<BootstrapResponse>("live:bootstrap");
+    if (cachedLive?.data) {
+      // Instant render from local cache (<20ms)
+      setAuthenticated(true);
+      setDemoMode(false);
+      setCheckingAuth(false);
+      setBootstrap(cachedLive.data);
+      setSubjects(cachedLive.data.attendance.subjects);
+      setTimetable({ ...cachedLive.data.timetable, synced_at: cachedLive.savedAt });
+      setYearId(cachedLive.data.defaults.academic_year_id);
+      setSemId(cachedLive.data.defaults.semester_id);
+      setActiveTerm({
+        yearId: cachedLive.data.defaults.academic_year_id,
+        semId: cachedLive.data.defaults.semester_id,
+      });
+      setStudyYear(cachedLive.data.defaults.study_year);
+      setTermOptions(cachedLive.data.options);
+      setLastSynced(cachedLive.savedAt);
+
+      // Background fast revalidation without blocking initial render
+      void (async () => {
+        try {
+          const fresh = await api.bootstrap(
+            false,
+            cachedLive.data.defaults.academic_year_id,
+            cachedLive.data.defaults.semester_id,
+            false
+          );
+          const saved = writeCache("live:bootstrap", fresh);
+          setBootstrap(fresh);
+          setSubjects(fresh.attendance.subjects);
+          setTimetable({ ...fresh.timetable, synced_at: fresh.synced_at });
+          setLastSynced(saved.savedAt);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            handleUnauthorized();
+          }
+        }
+      })();
+      return;
+    }
+
+    // Cold start with no local cache: check status and load initial bootstrap
     (async () => {
       try {
         const st = await api.status();
         if (st.authenticated) {
           setAuthenticated(true);
           setDemoMode(false);
+          const fresh = await api.bootstrap(false);
+          const saved = writeCache("live:bootstrap", fresh);
+          setBootstrap(fresh);
+          setSubjects(fresh.attendance.subjects);
+          setTimetable({ ...fresh.timetable, synced_at: fresh.synced_at });
+          setYearId(fresh.defaults.academic_year_id);
+          setSemId(fresh.defaults.semester_id);
+          setActiveTerm({
+            yearId: fresh.defaults.academic_year_id,
+            semId: fresh.defaults.semester_id,
+          });
+          setStudyYear(fresh.defaults.study_year);
+          setTermOptions(fresh.options);
+          setLastSynced(saved.savedAt);
         }
       } catch {
-        // Offline or local demo
+        // Offline or unauthenticated
       } finally {
         setCheckingAuth(false);
       }
     })();
-  }, []);
+  }, [handleUnauthorized]);
 
   const applyRouteData = useCallback((targetRoute: NavRoute, data: any) => {
     if (!data) return;

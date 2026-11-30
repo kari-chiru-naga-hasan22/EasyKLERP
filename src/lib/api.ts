@@ -85,9 +85,22 @@ export const api = {
       "/api/auth/status"
     ),
 
-  bootstrap: async (demo: boolean, refresh = false): Promise<BootstrapResponse> => {
+  bootstrap: async (
+    demo: boolean,
+    yearId = "",
+    semId = "",
+    skipProfile = false,
+    refresh = false
+  ): Promise<BootstrapResponse> => {
     if (demo) return { ...DEMO_BOOTSTRAP, synced_at: new Date().toISOString() };
-    return fetchJson<BootstrapResponse>(refresh ? "/api/bootstrap?refresh=true" : "/api/bootstrap");
+    const params: Record<string, string> = {};
+    if (yearId) params.year_id = yearId;
+    if (semId) params.sem_id = semId;
+    if (skipProfile) params.skip_profile = "1";
+    if (refresh) params.refresh = "true";
+    const qs = new URLSearchParams(params);
+    const queryStr = qs.toString();
+    return fetchJson<BootstrapResponse>(queryStr ? `/api/bootstrap?${queryStr}` : "/api/bootstrap");
   },
 
   attendance: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<AttendanceResponse> => {
