@@ -362,13 +362,24 @@ def _set_cached_booklet_pdf(url: str, data: bytes) -> None:
 async def api_exams_booklet(
     request: Request,
     response: Response,
-    url: str = Query(..., description="Encoded booklet page URL from KLERP"),
+    url: str = Query(default="", description="Encoded booklet page URL from KLERP"),
+    b64: str = Query(default="", description="Base64-encoded booklet URL from KLERP"),
 ):
     """
     Fetch evaluated answer script booklet details and scorecard.
     Validates URL host against trusted KLERP domains to prevent SSRF.
+    Supports Base64-encoded URLs to prevent query-string unquoting corruption.
     """
-    raw_url = sanitize_klerp_url(url)
+    raw_url = ""
+    if b64:
+        try:
+            padded_b64 = b64 + "=" * (-len(b64) % 4)
+            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+    if not raw_url:
+        raw_url = sanitize_klerp_url(url)
+
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid booklet URL host.")
 
@@ -409,11 +420,16 @@ async def api_exams_booklet(
                     total_pages = max(1, len(re.findall(rb"/Type\s*/Page[^s]", pdf_bytes)))
 
         data["total_pages"] = total_pages
-        data["pdf_proxy_url"] = f"/api/exams/booklet/pdf?url={quote(pdf_url)}" if pdf_url else ""
+        if pdf_url:
+            pdf_b64 = base64.urlsafe_b64encode(pdf_url.encode("utf-8")).decode("ascii").rstrip("=")
+            data["pdf_proxy_url"] = f"/api/exams/booklet/pdf?b64={quote(pdf_b64)}&url={quote(pdf_url)}"
+        else:
+            data["pdf_proxy_url"] = ""
+
         data["pages"] = [
             {
                 "page_number": p,
-                "image_proxy_url": f"/api/exams/booklet/page?url={quote(pdf_url)}&page={p}",
+                "image_proxy_url": f"/api/exams/booklet/page?b64={quote(pdf_b64)}&url={quote(pdf_url)}&page={p}" if pdf_url else "",
             }
             for p in range(1, total_pages + 1)
         ]
@@ -430,14 +446,24 @@ async def api_exams_booklet(
 async def api_exams_booklet_page(
     request: Request,
     response: Response,
-    url: str = Query(..., description="Target image or PDF URL"),
+    url: str = Query(default="", description="Target image or PDF URL"),
+    b64: str = Query(default="", description="Base64-encoded target URL"),
     page: int = Query(default=1, ge=1, description="1-indexed page number"),
 ):
     """
     Proxy an individual booklet page as a JPEG image or binary image.
     Prevents SSRF and caches PDF binary in memory.
     """
-    raw_url = sanitize_klerp_url(url)
+    raw_url = ""
+    if b64:
+        try:
+            padded_b64 = b64 + "=" * (-len(b64) % 4)
+            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+    if not raw_url:
+        raw_url = sanitize_klerp_url(url)
+
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid target URL host.")
 
@@ -497,10 +523,20 @@ async def api_exams_booklet_page(
 async def api_exams_booklet_pdf(
     request: Request,
     response: Response,
-    url: str = Query(..., description="Target PDF URL"),
+    url: str = Query(default="", description="Target PDF URL"),
+    b64: str = Query(default="", description="Base64-encoded target PDF URL"),
 ):
     """Direct inline PDF viewer proxy with caching."""
-    raw_url = sanitize_klerp_url(url)
+    raw_url = ""
+    if b64:
+        try:
+            padded_b64 = b64 + "=" * (-len(b64) % 4)
+            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
+        except Exception:
+            pass
+    if not raw_url:
+        raw_url = sanitize_klerp_url(url)
+
     if not is_safe_booklet_url(raw_url):
         raise HTTPException(status_code=400, detail="Invalid target URL host.")
 

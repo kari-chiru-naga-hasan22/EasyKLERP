@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -8,6 +9,30 @@ from bs4 import BeautifulSoup
 from . import COURSE_NAMES, clean_text, extract_csrf
 
 TIMETABLE_URL = "index.php?r=timetables%2Funiversitymasteracademictimetableview%2Findividualstudenttimetableget"
+
+
+def extract_slot_ltps(slot_text: str) -> str:
+    """Extract L, T, P, S component tag from timetable slot text."""
+    txt = slot_text.upper()
+    parts = [p.strip() for p in txt.split("-")]
+    for p in parts[1:]:
+        if p in ("L", "LEC", "LECTURE", "THEORY"):
+            return "L"
+        if p in ("P", "LAB", "PRACTICAL"):
+            return "P"
+        if p in ("T", "TUT", "TUTORIAL"):
+            return "T"
+        if p in ("S", "SKILL", "SKILLING"):
+            return "S"
+        if len(p) >= 2 and p[0] in ("L", "P", "T", "S") and p[1:].isdigit():
+            return p[0]
+    if re.search(r"\b(LAB|PRACTICAL)\b", txt) or "-P-" in txt or "-P" in txt:
+        return "P"
+    if re.search(r"\b(TUTORIAL|TUT)\b", txt) or "-T-" in txt:
+        return "T"
+    if re.search(r"\b(SKILL|SKILLING)\b", txt) or "-S-" in txt:
+        return "S"
+    return "L"
 
 KL_PERIOD_TIMES: dict[int, tuple[str, str]] = {
     1: ("07:10", "08:00"),
@@ -53,16 +78,19 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 course_code = parts[0].strip() if parts else slot_text
                 room = parts[-1].strip() if len(parts) >= 3 else ""
                 course_title = COURSE_NAMES.get(course_code, f"Course {course_code}")
+                ltps = extract_slot_ltps(slot_text)
                 raw_slots.append(
                     {
                         "period_start": p_idx,
                         "period_end": p_idx,
+                        "periods": 1,
                         "start_time": start_t,
                         "end_time": end_t,
                         "course_code": course_code,
                         "course_name": course_title,
                         "label": slot_text,
                         "room": room,
+                        "ltps": ltps,
                     }
                 )
 
@@ -76,7 +104,9 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 ):
                     merged[-1]["period_end"] = slot["period_end"]
                     merged[-1]["end_time"] = slot["end_time"]
+                    merged[-1]["periods"] = merged[-1]["period_end"] - merged[-1]["period_start"] + 1
                 else:
+                    slot["periods"] = slot["period_end"] - slot["period_start"] + 1
                     merged.append(slot)
             weekly[day_label] = merged
         break

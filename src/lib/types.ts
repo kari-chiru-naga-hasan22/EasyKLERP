@@ -338,12 +338,14 @@ export interface ProfileResponse {
 export interface TimetableSlot {
   period_start: number;
   period_end: number;
+  periods?: number;
   start_time: string;
   end_time: string;
   course_code: string;
   course_name?: string;
   label: string;
   room: string;
+  ltps?: "L" | "T" | "P" | "S" | string;
 }
 
 export interface TimetableResponse {

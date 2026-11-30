@@ -115,6 +115,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
       .then((data) => {
         if (!isMounted) return;
         setBookletData(data);
+        if (!isDemo && data.pdf_proxy_url) {
+          setViewMode("pdf");
+        }
         setLoading(false);
       })
       .catch((err) => {

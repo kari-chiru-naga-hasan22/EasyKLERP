@@ -25,6 +25,13 @@ def test_sanitize_klerp_url():
     assert "%B0" in sanitized
     assert is_safe_booklet_url(sanitized) is True
 
+    # Critical: unquoted '#' in query string must be preserved as '%23' so httpx does not truncate as fragment
+    token_with_hash = "/index.php?r=studentinfo/view_my_booklet&id=abc#123!xyz"
+    hash_sanitized = sanitize_klerp_url(token_with_hash)
+    assert "#" not in hash_sanitized
+    assert "%23123!xyz" in hash_sanitized
+    assert is_safe_booklet_url(hash_sanitized) is True
+
 
 def test_is_safe_booklet_url():
     # Valid KLERP URLs

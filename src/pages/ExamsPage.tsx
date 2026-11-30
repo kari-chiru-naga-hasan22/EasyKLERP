@@ -818,13 +818,14 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-emerald/60 focus:outline-none"
                 >
                   {(
-                    termOptions?.academic_years ||
-                    exams?.end_results_options?.academic_years || [
-                      { id: "29", label: "2026-2027" },
-                      { id: "19", label: "2025-2026" },
-                      { id: "16", label: "2024-2025" },
-                      { id: "15", label: "2023-2024" },
-                    ]
+                    exams?.end_results_options?.academic_years?.length
+                      ? exams.end_results_options.academic_years
+                      : termOptions?.academic_years || [
+                          { id: "29", label: "2026-2027" },
+                          { id: "19", label: "2025-2026" },
+                          { id: "16", label: "2024-2025" },
+                          { id: "15", label: "2023-2024" },
+                        ]
                   ).map((y) => (
                     <option key={y.id} value={y.id}>
                       {y.label}
@@ -844,12 +845,13 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-emerald/60 focus:outline-none"
                 >
                   {(
-                    termOptions?.semesters ||
-                    exams?.end_results_options?.semesters || [
-                      { id: "1", label: "Odd Sem" },
-                      { id: "2", label: "Even Sem" },
-                      { id: "3", label: "Summer Term" },
-                    ]
+                    exams?.end_results_options?.semesters?.length
+                      ? exams.end_results_options.semesters
+                      : termOptions?.semesters || [
+                          { id: "1", label: "Odd Sem" },
+                          { id: "2", label: "Even Sem" },
+                          { id: "3", label: "Summer Term" },
+                        ]
                   ).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}

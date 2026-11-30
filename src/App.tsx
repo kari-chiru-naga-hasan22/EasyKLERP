@@ -639,6 +639,7 @@ export const App: React.FC = () => {
             {route === "attendance" && (
               <AttendancePage
                 subjects={subjects}
+                timetable={timetable}
                 tcbrMode={tcbrMode}
                 onModeChange={setTcbrMode}
               />

@@ -1,0 +1,553 @@
+import React, { useState, useMemo } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Info,
+  Minus,
+  Plus,
+  RotateCcw,
+  Sparkles,
+} from "lucide-react";
+import { StatusBadge } from "@/components/StatusBadge";
+import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
+import {
+  buildSubjectProjection,
+  clearSubjectOverrides,
+  getSubjectOverrides,
+  saveSubjectOverrides,
+  SubjectProjectionOverrides,
+  SubjectProjectionResult,
+} from "@/lib/semesterProjection";
+import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
+
+interface SubjectSemPlannerProps {
+  subject: AttendanceSubject;
+  timetable: TimetableResponse | null;
+  calendarConfig: AcademicCalendarConfig;
+  tcbrMode: TcbrMode;
+}
+
+const LTPS_NAMES: Record<string, string> = {
+  L: "Lecture",
+  T: "Tutorial",
+  P: "Practical / Lab",
+  S: "Skilling",
+};
+
+export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
+  subject,
+  timetable,
+  calendarConfig,
+  tcbrMode,
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const termKey = calendarConfig.termKey;
+  const courseCode = subject.course_code;
+
+  // Local overrides stored per course and term
+  const [overrides, setOverrides] = useState<SubjectProjectionOverrides>(() =>
+    getSubjectOverrides(termKey, courseCode)
+  );
+
+  // Compute live projection on every change
+  const projection: SubjectProjectionResult = useMemo(() => {
+    return buildSubjectProjection(
+      subject,
+      timetable,
+      calendarConfig,
+      overrides,
+      tcbrMode
+    );
+  }, [subject, timetable, calendarConfig, overrides, tcbrMode]);
+
+  const updateComponentField = (
+    cType: string,
+    field: "conducted" | "attended" | "remaining" | "plannedBunks",
+    value: number
+  ) => {
+    const val = Math.max(0, isNaN(value) ? 0 : value);
+    const updated: SubjectProjectionOverrides = {
+      ...overrides,
+      components: {
+        ...(overrides.components || {}),
+        [cType]: {
+          ...(overrides.components?.[cType] || {}),
+          [field]: val,
+        },
+      },
+    };
+    setOverrides(updated);
+    saveSubjectOverrides(termKey, courseCode, updated);
+  };
+
+  const handleTotalChange = (cType: string, newTotal: number, conducted: number) => {
+    const tot = Math.max(0, isNaN(newTotal) ? 0 : newTotal);
+    const newRemaining = Math.max(0, tot - conducted);
+    updateComponentField(cType, "remaining", newRemaining);
+  };
+
+  const handleReset = () => {
+    clearSubjectOverrides(termKey, courseCode);
+    setOverrides({});
+  };
+
+  // Preview pill text for collapsed bar
+  const previewPill = useMemo(() => {
+    if (projection.totalRemainingClasses === 0) {
+      return `Final: ${projection.projectedCeilPct}%`;
+    }
+    const target85Left = projection.bunkBudget85Points;
+    if (target85Left > 0) {
+      const maxL = Math.floor(target85Left / 100);
+      const maxP = Math.floor(target85Left / 50);
+      return `Est. ~${projection.totalRemainingClasses}h left · Budget: ${maxL} L / ${maxP} P for 85%`;
+    }
+    if (projection.is85Reachable) {
+      return `Est. ~${projection.totalRemainingClasses}h left · Attend remaining to hit 85%`;
+    }
+    return `Est. ~${projection.totalRemainingClasses}h left · Aiming for 75% Condonation`;
+  }, [projection]);
+
+  return (
+    <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden transition-all">
+      {/* Toggle Bar */}
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-surface-2/60 transition-colors"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald/15 text-emerald shrink-0">
+            <Compass className="h-3.5 w-3.5" />
+          </div>
+          <div className="flex items-center gap-2 truncate">
+            <span className="font-display text-xs font-semibold text-ink-primary">
+              Full-Sem Projection &amp; Self-Check
+            </span>
+            <span className="hidden sm:inline-block rounded-md border border-hairline bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-secondary truncate">
+              {previewPill}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`font-mono text-xs font-bold tabular-nums ${
+              projection.projectedCeilPct >= 85
+                ? "text-status-safe"
+                : projection.projectedCeilPct >= 75
+                  ? "text-status-warn"
+                  : "text-status-danger"
+            }`}
+          >
+            {projection.projectedCeilPct}%
+          </span>
+          {isOpen ? (
+            <ChevronUp className="h-4 w-4 text-ink-secondary" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-ink-secondary" />
+          )}
+        </div>
+      </button>
+
+      {/* Expanded Panel */}
+      {isOpen && (
+        <div className="border-t border-hairline bg-canvas p-4 sm:p-5 space-y-4">
+          {/* Subheader & Controls */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <p className="text-ink-secondary text-[11px] leading-relaxed">
+              Auto-estimated from your registered Time Table &amp; Even Sem instructional days ({calendarConfig.classworkStart} → {calendarConfig.lastInstructionDay}). <strong>All fields are editable</strong>.
+            </p>
+
+            {projection.hasAnyOverrides && (
+              <button
+                onClick={handleReset}
+                className="inline-flex items-center gap-1 self-start sm:self-auto rounded-lg border border-brass/40 bg-brass/10 px-2.5 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors shrink-0"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>Reset to Auto</span>
+              </button>
+            )}
+          </div>
+
+          {/* Per-Component Table (Desktop) */}
+          <div className="hidden sm:block overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
+                  <th className="py-2 pr-2 font-medium">Comp</th>
+                  <th className="py-2 px-2 font-medium">Wt</th>
+                  <th className="py-2 px-2 font-medium text-right">Attended</th>
+                  <th className="py-2 px-2 font-medium text-right">Conducted</th>
+                  <th className="py-2 px-2 font-medium text-right">Est. Rem</th>
+                  <th className="py-2 px-2 font-medium text-right">Sem Total</th>
+                  <th className="py-2 px-2 font-medium text-center">Planned Bunks</th>
+                  <th className="py-2 px-2 font-medium text-right">Min Attend</th>
+                  <th className="py-2 pl-2 font-medium text-right">Can Bunk</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                {projection.components.map((c) => {
+                  const semTotal = c.conducted + c.remaining;
+                  const isModified =
+                    c.isAttendedOverridden ||
+                    c.isConductedOverridden ||
+                    c.isRemainingOverridden;
+
+                  return (
+                    <tr key={c.component_type} className="hover:bg-surface-2/40 transition-colors">
+                      {/* Component Label */}
+                      <td className="py-2.5 pr-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-bold text-brass">{c.component_type}</span>
+                          <span className="text-[10px] text-ink-muted font-sans hidden lg:inline">
+                            {LTPS_NAMES[c.component_type] || c.component_type}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Weight */}
+                      <td className="py-2.5 px-2 text-ink-muted text-[11px]">{c.weight}</td>
+
+                      {/* Attended (Editable) */}
+                      <td className="py-2.5 px-2 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          value={c.attended}
+                          onChange={(e) =>
+                            updateComponentField(
+                              c.component_type,
+                              "attended",
+                              parseInt(e.target.value, 10)
+                            )
+                          }
+                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                            c.isAttendedOverridden
+                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              : "border-hairline bg-surface-1 text-status-safe"
+                          }`}
+                        />
+                      </td>
+
+                      {/* Conducted (Editable) */}
+                      <td className="py-2.5 px-2 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          value={c.conducted}
+                          onChange={(e) =>
+                            updateComponentField(
+                              c.component_type,
+                              "conducted",
+                              parseInt(e.target.value, 10)
+                            )
+                          }
+                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                            c.isConductedOverridden
+                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              : "border-hairline bg-surface-1 text-ink-primary"
+                          }`}
+                        />
+                      </td>
+
+                      {/* Est. Remaining (Editable) */}
+                      <td className="py-2.5 px-2 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          value={c.remaining}
+                          onChange={(e) =>
+                            updateComponentField(
+                              c.component_type,
+                              "remaining",
+                              parseInt(e.target.value, 10)
+                            )
+                          }
+                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                            c.isRemainingOverridden
+                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              : "border-hairline bg-surface-1 text-ink-primary"
+                          }`}
+                          title={`Auto-estimated from timetable: ${c.autoRemaining} classes`}
+                        />
+                      </td>
+
+                      {/* Sem Total (Editable -> updates remaining) */}
+                      <td className="py-2.5 px-2 text-right">
+                        <input
+                          type="number"
+                          min={c.conducted}
+                          value={semTotal}
+                          onChange={(e) =>
+                            handleTotalChange(
+                              c.component_type,
+                              parseInt(e.target.value, 10),
+                              c.conducted
+                            )
+                          }
+                          className="w-16 rounded border border-hairline bg-surface-1 px-2 py-1 text-right text-xs font-mono font-medium text-ink-secondary focus:border-emerald focus:outline-none"
+                          title="Total expected classes in the semester"
+                        />
+                      </td>
+
+                      {/* Planned Bunks (- / + Stepper) */}
+                      <td className="py-2.5 px-2 text-center">
+                        <div className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-1.5 py-0.5">
+                          <button
+                            type="button"
+                            disabled={c.plannedBunks <= 0}
+                            onClick={() =>
+                              updateComponentField(
+                                c.component_type,
+                                "plannedBunks",
+                                c.plannedBunks - 1
+                              )
+                            }
+                            className="p-1 rounded text-ink-muted hover:text-ink-primary disabled:opacity-30"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <span
+                            className={`w-6 text-center text-xs font-bold tabular-nums ${
+                              c.plannedBunks > 0 ? "text-status-danger" : "text-ink-secondary"
+                            }`}
+                          >
+                            {c.plannedBunks}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={c.plannedBunks >= c.remaining}
+                            onClick={() =>
+                              updateComponentField(
+                                c.component_type,
+                                "plannedBunks",
+                                c.plannedBunks + 1
+                              )
+                            }
+                            className="p-1 rounded text-ink-muted hover:text-ink-primary disabled:opacity-30"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </td>
+
+                      {/* Min Attend for 85% */}
+                      <td className="py-2.5 px-2 text-right">
+                        <span className="text-[11px] text-ink-secondary">
+                          {c.minMustAttend85} / {c.remaining}
+                        </span>
+                      </td>
+
+                      {/* Can Bunk for 85% */}
+                      <td className="py-2.5 pl-2 text-right">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                            c.canBunkMore85 > 0
+                              ? "bg-status-safe/15 text-status-safe"
+                              : "bg-surface-2 text-ink-muted"
+                          }`}
+                        >
+                          {c.canBunkMore85 > 0 ? `+${c.canBunkMore85}` : "0"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Per-Component Cards (Mobile View) */}
+          <div className="block sm:hidden space-y-3">
+            {projection.components.map((c) => {
+              const semTotal = c.conducted + c.remaining;
+              return (
+                <div
+                  key={c.component_type}
+                  className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-2 text-xs font-mono"
+                >
+                  <div className="flex items-center justify-between border-b border-hairline pb-2">
+                    <span className="font-bold text-brass">
+                      {c.component_type} · {LTPS_NAMES[c.component_type] || c.component_type}
+                    </span>
+                    <span className="text-[11px] text-ink-muted">Weight: {c.weight}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-ink-muted block">Attended:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={c.attended}
+                        onChange={(e) =>
+                          updateComponentField(
+                            c.component_type,
+                            "attended",
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-status-safe font-bold"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Conducted:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={c.conducted}
+                        onChange={(e) =>
+                          updateComponentField(
+                            c.component_type,
+                            "conducted",
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Est. Remaining:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={c.remaining}
+                        onChange={(e) =>
+                          updateComponentField(
+                            c.component_type,
+                            "remaining",
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Sem Total:</span>
+                      <input
+                        type="number"
+                        min={c.conducted}
+                        value={semTotal}
+                        onChange={(e) =>
+                          handleTotalChange(
+                            c.component_type,
+                            parseInt(e.target.value, 10),
+                            c.conducted
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 border-t border-hairline">
+                    <span className="text-ink-muted">Planned Bunks:</span>
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={c.plannedBunks <= 0}
+                        onClick={() =>
+                          updateComponentField(
+                            c.component_type,
+                            "plannedBunks",
+                            c.plannedBunks - 1
+                          )
+                        }
+                        className="p-1 rounded bg-canvas border border-hairline"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="font-bold text-status-danger">{c.plannedBunks}</span>
+                      <button
+                        type="button"
+                        disabled={c.plannedBunks >= c.remaining}
+                        onClick={() =>
+                          updateComponentField(
+                            c.component_type,
+                            "plannedBunks",
+                            c.plannedBunks + 1
+                          )
+                        }
+                        className="p-1 rounded bg-canvas border border-hairline"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Live End-of-Semester Readout Bar */}
+          <div className="rounded-xl border border-hairline bg-surface-1 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Left: Projected Score & Status */}
+            <div className="flex items-center gap-3">
+              <div
+                className={`font-mono text-3xl font-extrabold tabular-nums tracking-tight ${
+                  projection.projectedCeilPct >= 85
+                    ? "text-status-safe"
+                    : projection.projectedCeilPct >= 75
+                      ? "text-status-warn"
+                      : "text-status-danger"
+                }`}
+              >
+                {projection.projectedCeilPct}%
+              </div>
+
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="font-display font-semibold text-ink-primary text-xs">
+                    Projected Final Attendance
+                  </span>
+                  <StatusBadge
+                    status={projection.status}
+                    label={
+                      projection.status === "safe"
+                        ? "Safe (≥85%)"
+                        : projection.status === "warn"
+                          ? "Condonation (75–84%)"
+                          : "Detention Risk (<75%)"
+                    }
+                  />
+                </div>
+                <div className="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                  Raw: {projection.projectedRawPct.toFixed(2)}% · Weighted:{" "}
+                  {projection.projectedWeightedNum} / {projection.projectedWeightedDenom}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Weighted Bunk Trade-Off Line */}
+            <div className="max-w-md text-xs font-mono text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
+              {projection.projectedCeilPct >= 85 ? (
+                <div className="flex items-start gap-1.5 text-status-safe">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{projection.tradeoffSummary85}</span>
+                </div>
+              ) : projection.is85Reachable ? (
+                <div className="flex items-start gap-1.5 text-status-warn">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    Below 85%! Reduce planned bunks or attend remaining classes to recover safe status. (75% Condonation: {projection.tradeoffSummary75})
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-start gap-1.5 text-status-danger">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>
+                    85% mathematically unreachable. Switching to 75% Condonation threshold:{" "}
+                    {projection.tradeoffSummary75}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

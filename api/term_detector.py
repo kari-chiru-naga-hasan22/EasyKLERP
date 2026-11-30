@@ -22,23 +22,28 @@ def detect_current_academic_term(
 ) -> dict[str, Any]:
     """
     Determine KL University Academic Year, Semester label, and Study Year.
-    - Jul..Dec -> YYYY-(YYYY+1), Odd Sem (sem_offset = 1)
-    - Jan..May -> (YYYY-1)-YYYY, Even Sem (sem_offset = 2)
-    - Jun      -> (YYYY-1)-YYYY, Summer Term (sem_offset = 2)
+    - Jul..Nov (7..11) -> YYYY-(YYYY+1), Odd Sem, sem_offset = 1, acad_start = YYYY
+    - Dec (12)         -> YYYY-(YYYY+1), Even Sem, sem_offset = 2, acad_start = YYYY (e.g. Dec 2026 -> 2026-2027)
+    - Jan..May (1..5)  -> (YYYY-1)-YYYY, Even Sem, sem_offset = 2, acad_start = YYYY-1 (e.g. Jan-May 2027 -> 2026-2027)
+    - Jun (6)          -> (YYYY-1)-YYYY, Summer Term, sem_offset = 2, acad_start = YYYY-1
     """
     today = today or date.today()
     month = today.month
     year = today.year
 
-    if month >= 7:
+    if 7 <= month <= 11:
         acad_start = year
         semester = "Odd Sem"
         sem_offset = 1
-    elif month <= 5:
+    elif month == 12:
+        acad_start = year
+        semester = "Even Sem"
+        sem_offset = 2
+    elif 1 <= month <= 5:
         acad_start = year - 1
         semester = "Even Sem"
         sem_offset = 2
-    else:
+    else:  # month == 6
         acad_start = year - 1
         semester = "Summer Term"
         sem_offset = 2
@@ -84,6 +89,12 @@ def match_dropdown_options(
         if label == target_sem or target_sem.split()[0] in label:
             matched_sem = opt
             break
+    if not matched_sem and target_sem == "summer term":
+        # Fallback to Even Sem if Summer Term option is not present in dropdown
+        for opt in sem_options:
+            if "even" in opt["label"].strip().lower():
+                matched_sem = opt
+                break
     if not matched_sem and sem_options:
         matched_sem = sem_options[0]
 

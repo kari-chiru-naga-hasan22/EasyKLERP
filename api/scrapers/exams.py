@@ -32,10 +32,16 @@ def sanitize_klerp_url(url: str) -> str:
     Ensure the URL is a safe, valid ASCII URL string suitable for httpx.
     Preserves existing percent-encoding (critical for encrypted binary ID tokens),
     unescapes HTML entities like &amp;, and encodes any raw control/non-ASCII characters.
+    Prevents '#' fragment truncation inside query parameters when unquoted by upstream routers.
     """
     if not url or not isinstance(url, str):
         return ""
     cleaned = url.strip(" \t\r\n").replace("&amp;", "&")
+    # If unquoted '#' appears in the query string, re-encode it to %23 to avoid httpx fragment truncation
+    if "?" in cleaned and "#" in cleaned:
+        path_part, query_part = cleaned.split("?", 1)
+        query_part = query_part.replace("#", "%23")
+        cleaned = f"{path_part}?{query_part}"
     out = []
     for char in cleaned:
         code = ord(char)

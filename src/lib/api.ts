@@ -146,7 +146,13 @@ export const api = {
     if (demo || url.startsWith("#demo")) {
       return { ...DEMO_BOOKLET };
     }
-    const params = new URLSearchParams({ url });
+    let b64 = "";
+    try {
+      b64 = btoa(unescape(encodeURIComponent(url)));
+    } catch {
+      b64 = btoa(url);
+    }
+    const params = new URLSearchParams({ b64, url });
     return fetchJson<BookletResponse>(`/api/exams/booklet?${params.toString()}`);
   },
 

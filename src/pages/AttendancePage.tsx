@@ -1,13 +1,21 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Calculator, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw } from "lucide-react";
+import { Calculator, Calendar, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw } from "lucide-react";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
-import type { AttendanceSubject, TcbrMode } from "@/lib/types";
+import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
+import { SubjectSemPlanner } from "@/components/SubjectSemPlanner";
+import {
+  getAcademicCalendarConfig,
+  saveAcademicCalendarConfig,
+  type AcademicCalendarConfig,
+} from "@/lib/academicCalendar";
+import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
 
 interface AttendancePageProps {
   subjects: AttendanceSubject[];
+  timetable?: TimetableResponse | null;
   tcbrMode: TcbrMode;
   onModeChange: (mode: TcbrMode) => void;
 }
@@ -27,6 +35,7 @@ const LTPS_COLORS: Record<string, string> = {
 
 export const AttendancePage: React.FC<AttendancePageProps> = ({
   subjects,
+  timetable,
   tcbrMode,
   onModeChange,
 }) => {
@@ -34,6 +43,58 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   const [simDeltas, setSimDeltas] = useState<
     Record<string, Record<string, { attend: number; skip: number }>>
   >({});
+  const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
+  const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() =>
+    getAcademicCalendarConfig("2026-2027|Even Sem")
+  );
+
+  const handleSaveCalendarConfig = (newCfg: AcademicCalendarConfig) => {
+    saveAcademicCalendarConfig(newCfg);
+    setCalendarConfig(newCfg);
+  };
+
+  // Support Early Registration: if registered courses are in Timetable but not in Attendance,
+  // synthesize empty subject entries with 100% initial projection so students can plan early
+  const displaySubjects = useMemo(() => {
+    const list = [...subjects];
+    const registeredCodes = new Set(subjects.map((s) => s.course_code.toUpperCase()));
+    if (timetable?.weekly) {
+      Object.values(timetable.weekly).forEach((slots) => {
+        slots.forEach((slot) => {
+          const code = (slot.course_code || "").trim().toUpperCase();
+          if (code && !registeredCodes.has(code)) {
+            registeredCodes.add(code);
+            const emptyMetrics = {
+              weighted_attended: 0,
+              weighted_conducted: 0,
+              effective_conducted: 0,
+              attended: 0,
+              absent: 0,
+              tcbr: 0,
+              percentage: 100,
+              raw_percentage: 100,
+              status: "safe" as const,
+              bunk_85: {},
+              bunk_75: {},
+            };
+            list.push({
+              course_code: code,
+              course_name: slot.course_name || code,
+              academic_year: "",
+              semester: "",
+              components: [],
+              modes: {
+                official: emptyMetrics,
+                all_tcbr: emptyMetrics,
+                raw: emptyMetrics,
+              },
+            });
+          }
+        });
+      });
+    }
+    return list;
+  }, [subjects, timetable]);
 
   const toggleExpand = (code: string) =>
     setExpanded((prev) => ({ ...prev, [code]: !prev[code] }));
@@ -60,13 +121,13 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       return copy;
     });
 
-  const safeCount = subjects.filter((s) => s.modes[tcbrMode].percentage >= 85).length;
-  const warnCount = subjects.filter(
+  const safeCount = displaySubjects.filter((s) => s.modes[tcbrMode].percentage >= 85).length;
+  const warnCount = displaySubjects.filter(
     (s) => s.modes[tcbrMode].percentage >= 75 && s.modes[tcbrMode].percentage < 85
   ).length;
-  const dangerCount = subjects.filter((s) => s.modes[tcbrMode].percentage < 75).length;
+  const dangerCount = displaySubjects.filter((s) => s.modes[tcbrMode].percentage < 75).length;
 
-  const tcbrImprovedCount = subjects.filter(
+  const tcbrImprovedCount = displaySubjects.filter(
     (s) => s.modes.all_tcbr.percentage > s.modes.official.percentage
   ).length;
 
@@ -83,29 +144,41 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           </h1>
         </div>
 
-        <div className="inline-flex rounded-xl border border-hairline bg-surface-1 p-1">
-          {MODE_TABS.map((t) => {
-            const active = tcbrMode === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => onModeChange(t.id)}
-                title={t.desc}
-                className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
-                  active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="tcbr-mode-pill"
-                    transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-emerald"
-                  />
-                )}
-                <span className="relative z-10">{t.label}</span>
-              </button>
-            );
-          })}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => setShowCalendarModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-surface-1 px-3 py-2 text-xs font-mono text-ink-secondary hover:text-ink-primary hover:border-emerald/40 transition-colors shadow-sm"
+            title="Configure Academic Calendar, Semester Window & Declared Holidays"
+          >
+            <Calendar className="h-3.5 w-3.5 text-emerald" />
+            <span className="hidden sm:inline">Calendar &amp; Holidays (22 Dec – 14 Apr)</span>
+            <span className="sm:hidden">Calendar</span>
+          </button>
+
+          <div className="inline-flex rounded-xl border border-hairline bg-surface-1 p-1">
+            {MODE_TABS.map((t) => {
+              const active = tcbrMode === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => onModeChange(t.id)}
+                  title={t.desc}
+                  className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+                    active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="tcbr-mode-pill"
+                      transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      className="absolute inset-0 rounded-lg bg-emerald"
+                    />
+                  )}
+                  <span className="relative z-10">{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -128,7 +201,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             Total Subjects
           </div>
           <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-ink-primary">
-            {subjects.length}
+            {displaySubjects.length}
           </div>
         </div>
         <div className="rounded-xl border border-status-safe/30 bg-surface-1 p-4">
@@ -159,7 +232,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
 
       {/* Subject Master-Detail Inspector List */}
       <div className="space-y-3">
-        {subjects.map((subj) => {
+        {displaySubjects.map((subj) => {
           const m = subj.modes[tcbrMode];
           const officialPct = subj.modes.official.percentage;
           const allTcbrPct = subj.modes.all_tcbr.percentage;
@@ -460,6 +533,16 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                           </div>
                         </div>
                       </div>
+
+                      {/* Full-Semester Projection & Self-Check Planner */}
+                      <div className="mt-5 pt-5 border-t border-hairline">
+                        <SubjectSemPlanner
+                          subject={subj}
+                          timetable={timetable || null}
+                          calendarConfig={calendarConfig}
+                          tcbrMode={tcbrMode}
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -468,6 +551,16 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           );
         })}
       </div>
+
+      {/* Academic Calendar & Working Days Modal */}
+      {showCalendarModal && (
+        <AcademicCalendarModal
+          isOpen={showCalendarModal}
+          onClose={() => setShowCalendarModal(false)}
+          config={calendarConfig}
+          onSave={handleSaveCalendarConfig}
+        />
+      )}
     </div>
   );
 };
