@@ -1,7 +1,11 @@
 /**
- * Academic Calendar & Instructional Weekday Engine for EasyKLERP.
- * Manages instructional days, semester windows, holiday overrides,
- * and exam/event exclusions with component awareness (e.g. Lab In-Sem).
+ * Universal Multi-Year & Multi-Track Academic Calendar Engine for EasyKLERP.
+ * Covers:
+ * - ug_sem_y3_y4: III & IV Year Regular (Y23/Y24)
+ * - ug_sem_y2:    II Year Regular (Y25 Regular)
+ * - ug_trim_y2:   II Year Trimester (Y25 Trimester: T4, T5, T6 + Summer)
+ * - ug_trim_y1:   I Year Trimester (Y26 Trimester: T1, T2, T3 + Summer)
+ * Plus Summer Term for all tracks.
  */
 
 export interface HolidayItem {
@@ -19,12 +23,21 @@ export interface ExamEventExclusion {
   endDate: string;   // YYYY-MM-DD
   enabled: boolean;
   appliesTo: "all" | "p_only"; // "all" for all components, "p_only" for Labs/Practicals
+  alongWithClasswork?: boolean; // If true, exams occur concurrently with classwork
 }
 
 export interface AcademicCalendarConfig {
   termKey: string;
+  trackId: string;
+  trackLabel: string;
+  shortLabel: string;
+  academicYear?: string;
+  semesterLabel?: string;
   classworkStart: string; // YYYY-MM-DD
-  lastInstructionDay: string; // YYYY-MM-DD (Detention is next day, Sem End later)
+  lastInstructionDay: string; // YYYY-MM-DD
+  detentionDate?: string;
+  endExamsStart?: string;
+  endExamsEnd?: string;
   exclusions: ExamEventExclusion[];
   holidays: HolidayItem[];
 }
@@ -39,10 +52,629 @@ export interface WeekdayCounts {
   totalDays: number;
 }
 
+export const TRACK_OPTIONS = [
+  {
+    id: "ug_sem_y3_y4",
+    label: "III & IV Year Regular (Y23/Y24)",
+    shortLabel: "Y23/Y24 Regular",
+  },
+  {
+    id: "ug_sem_y2",
+    label: "II Year Regular (Y25 Regular)",
+    shortLabel: "Y25 Regular",
+  },
+  {
+    id: "ug_trim_y2",
+    label: "II Year Trimester (Y25 Trimester)",
+    shortLabel: "Y25 Trimester",
+  },
+  {
+    id: "ug_trim_y1",
+    label: "I Year Trimester (Y26 Trimester)",
+    shortLabel: "Y26 Trimester",
+  },
+] as const;
+
+export const PUBLIC_HOLIDAYS_2026_27: HolidayItem[] = [
+  { id: "h_indep", name: "Independence Day", date: "2026-08-15", enabled: true },
+  { id: "h_ganesh", name: "Vinayaka Chavithi (Ganesh Chaturthi)", date: "2026-09-14", enabled: true },
+  { id: "h_gandhi", name: "Mahatma Gandhi Jayanti", date: "2026-10-02", enabled: true },
+  { id: "h_dussehra", name: "Vijaya Dasami (Dussehra)", date: "2026-10-20", enabled: true },
+  { id: "h_diwali", name: "Deepavali (Diwali)", date: "2026-11-08", enabled: true },
+  { id: "h_xmas", name: "Christmas", date: "2026-12-25", enabled: true },
+  { id: "h_ny", name: "New Year Day", date: "2027-01-01", enabled: true },
+  { id: "h_bhogi", name: "Bhogi", date: "2027-01-14", enabled: true },
+  { id: "h_sankranti", name: "Makara Sankranti", date: "2027-01-15", enabled: true },
+  { id: "h_kanuma", name: "Kanuma", date: "2027-01-16", enabled: true },
+  { id: "h_rep", name: "Republic Day", date: "2027-01-26", enabled: true },
+  { id: "h_shivaratri", name: "Maha Shivaratri", date: "2027-03-06", enabled: true },
+  { id: "h_holi", name: "Holi", date: "2027-03-22", enabled: true },
+  { id: "h_goodfriday", name: "Good Friday", date: "2027-03-26", enabled: true },
+  { id: "h_ugadi", name: "Ugadi", date: "2027-04-08", enabled: true },
+  { id: "h_ambedkar", name: "Dr. B.R. Ambedkar Jayanti", date: "2027-04-14", enabled: true },
+];
+
+export const TRACK_REGISTRY: Record<
+  string,
+  {
+    trackId: string;
+    trackLabel: string;
+    shortLabel: string;
+    studyYears: number[];
+    regulation: string;
+    terms: Record<
+      string,
+      {
+        termKey: string;
+        semesterLabel: string;
+        termStart: string;
+        termEnd: string;
+        classworkStart: string;
+        lastInstructionDay: string;
+        detentionDate?: string;
+        endExamsStart?: string;
+        endExamsEnd?: string;
+        exclusions: ExamEventExclusion[];
+      }
+    >;
+  }
+> = {
+  ug_sem_y3_y4: {
+    trackId: "ug_sem_y3_y4",
+    trackLabel: "III & IV Year Regular (Y23/Y24)",
+    shortLabel: "Y23/Y24 Regular",
+    studyYears: [3, 4],
+    regulation: "R23/R24",
+    terms: {
+      "Odd Sem": {
+        termKey: "2026-2027|ug_sem_y3_y4|Odd Sem",
+        semesterLabel: "Odd Sem",
+        termStart: "2026-06-29",
+        termEnd: "2026-11-29",
+        classworkStart: "2026-07-17",
+        lastInstructionDay: "2026-11-12",
+        detentionDate: "2026-11-13",
+        endExamsStart: "2026-11-16",
+        endExamsEnd: "2026-11-29",
+        exclusions: [
+          {
+            id: "semin1",
+            name: "SEM IN-1 Exams",
+            startDate: "2026-09-07",
+            endDate: "2026-09-12",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_insem",
+            name: "Lab In-Sem Exams",
+            startDate: "2026-10-12",
+            endDate: "2026-10-17",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+          {
+            id: "techno_immersion",
+            name: "Techno-Management Immersion Week",
+            startDate: "2026-10-30",
+            endDate: "2026-10-31",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "semin2",
+            name: "SEM IN-2 Exams",
+            startDate: "2026-11-09",
+            endDate: "2026-11-14",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+      "Even Sem": {
+        termKey: "2026-2027|ug_sem_y3_y4|Even Sem",
+        semesterLabel: "Even Sem",
+        termStart: "2026-11-30",
+        termEnd: "2027-05-27",
+        classworkStart: "2026-12-22",
+        lastInstructionDay: "2027-04-14",
+        detentionDate: "2027-04-15",
+        endExamsStart: "2027-04-19",
+        endExamsEnd: "2027-05-02",
+        exclusions: [
+          {
+            id: "semin1",
+            name: "SEM IN-1 Exams",
+            startDate: "2027-02-08",
+            endDate: "2027-02-13",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "cultural_week",
+            name: "Cultural Immersion Week",
+            startDate: "2027-03-12",
+            endDate: "2027-03-13",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_insem",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-03-15",
+            endDate: "2027-03-20",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+          {
+            id: "semin2",
+            name: "SEM IN-2 Exams",
+            startDate: "2027-04-12",
+            endDate: "2027-04-17",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+      "Summer Term": {
+        termKey: "2026-2027|ug_sem_y3_y4|Summer Term",
+        semesterLabel: "Summer Term",
+        termStart: "2027-05-28",
+        termEnd: "2027-07-12",
+        classworkStart: "2027-05-31",
+        lastInstructionDay: "2027-07-07",
+        detentionDate: "2027-07-08",
+        endExamsStart: "2027-07-08",
+        endExamsEnd: "2027-07-11",
+        exclusions: [
+          {
+            id: "midterm_sum",
+            name: "Mid Term Exams",
+            startDate: "2027-06-18",
+            endDate: "2027-06-19",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_sum",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-06-29",
+            endDate: "2027-06-30",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+    },
+  },
+  ug_sem_y2: {
+    trackId: "ug_sem_y2",
+    trackLabel: "II Year Regular (Y25 Regular)",
+    shortLabel: "Y25 Regular",
+    studyYears: [2],
+    regulation: "R25",
+    terms: {
+      "Odd Sem": {
+        termKey: "2026-2027|ug_sem_y2|Odd Sem",
+        semesterLabel: "Odd Sem",
+        termStart: "2026-06-29",
+        termEnd: "2026-11-29",
+        classworkStart: "2026-07-17",
+        lastInstructionDay: "2026-11-12",
+        detentionDate: "2026-11-13",
+        endExamsStart: "2026-11-16",
+        endExamsEnd: "2026-11-29",
+        exclusions: [
+          {
+            id: "semin1",
+            name: "SEM IN-1 Exams",
+            startDate: "2026-09-07",
+            endDate: "2026-09-12",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_insem",
+            name: "Lab In-Sem Exams",
+            startDate: "2026-10-12",
+            endDate: "2026-10-17",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+          {
+            id: "techno_immersion",
+            name: "Techno-Management Immersion Week",
+            startDate: "2026-10-30",
+            endDate: "2026-10-31",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "semin2",
+            name: "SEM IN-2 Exams",
+            startDate: "2026-11-09",
+            endDate: "2026-11-14",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+      "Even Sem": {
+        termKey: "2026-2027|ug_sem_y2|Even Sem",
+        semesterLabel: "Even Sem",
+        termStart: "2026-11-30",
+        termEnd: "2027-05-27",
+        classworkStart: "2026-12-22",
+        lastInstructionDay: "2027-04-08",
+        detentionDate: "2027-04-09",
+        endExamsStart: "2027-04-12",
+        endExamsEnd: "2027-04-25",
+        exclusions: [
+          {
+            id: "semin1",
+            name: "SEM IN-1 Exams",
+            startDate: "2027-02-08",
+            endDate: "2027-02-13",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "cultural_week",
+            name: "Cultural Immersion Week",
+            startDate: "2027-03-12",
+            endDate: "2027-03-13",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_insem",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-03-15",
+            endDate: "2027-03-20",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+          {
+            id: "semin2",
+            name: "SEM IN-2 Exams",
+            startDate: "2027-04-05",
+            endDate: "2027-04-09",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+      "Summer Term": {
+        termKey: "2026-2027|ug_sem_y2|Summer Term",
+        semesterLabel: "Summer Term",
+        termStart: "2027-05-28",
+        termEnd: "2027-07-12",
+        classworkStart: "2027-05-31",
+        lastInstructionDay: "2027-07-07",
+        detentionDate: "2027-07-08",
+        endExamsStart: "2027-07-08",
+        endExamsEnd: "2027-07-11",
+        exclusions: [
+          {
+            id: "midterm_sum",
+            name: "Mid Term Exams",
+            startDate: "2027-06-18",
+            endDate: "2027-06-19",
+            enabled: true,
+            appliesTo: "all",
+            alongWithClasswork: false,
+          },
+          {
+            id: "lab_sum",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-06-29",
+            endDate: "2027-06-30",
+            enabled: true,
+            appliesTo: "p_only",
+            alongWithClasswork: false,
+          },
+        ],
+      },
+    },
+  },
+  ug_trim_y2: {
+    trackId: "ug_trim_y2",
+    trackLabel: "II Year Trimester (Y25 Trimester)",
+    shortLabel: "Y25 Trimester",
+    studyYears: [2],
+    regulation: "R25-TRI",
+    terms: {
+      "Trimester-4": {
+        termKey: "2026-2027|ug_trim_y2|Trimester-4",
+        semesterLabel: "Trimester-4",
+        termStart: "2026-06-29",
+        termEnd: "2026-11-01",
+        classworkStart: "2026-07-27",
+        lastInstructionDay: "2026-10-20",
+        detentionDate: "2026-10-21",
+        endExamsStart: "2026-10-22",
+        endExamsEnd: "2026-11-01",
+        exclusions: [
+          {
+            id: "mid_t4",
+            name: "MID TERM Exams",
+            startDate: "2026-09-07",
+            endDate: "2026-09-12",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t4",
+            name: "Term END Lab Exams",
+            startDate: "2026-10-12",
+            endDate: "2026-10-17",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Trimester-5": {
+        termKey: "2026-2027|ug_trim_y2|Trimester-5",
+        semesterLabel: "Trimester-5",
+        termStart: "2026-11-02",
+        termEnd: "2027-02-07",
+        classworkStart: "2026-11-04",
+        lastInstructionDay: "2027-01-23",
+        detentionDate: "2027-01-24",
+        endExamsStart: "2027-01-27",
+        endExamsEnd: "2027-02-07",
+        exclusions: [
+          {
+            id: "mid_t5",
+            name: "MID TERM Exams",
+            startDate: "2026-12-14",
+            endDate: "2026-12-19",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t5",
+            name: "Term END Lab Exams",
+            startDate: "2027-01-18",
+            endDate: "2027-01-23",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Trimester-6": {
+        termKey: "2026-2027|ug_trim_y2|Trimester-6",
+        semesterLabel: "Trimester-6",
+        termStart: "2027-02-08",
+        termEnd: "2027-05-27",
+        classworkStart: "2027-02-10",
+        lastInstructionDay: "2027-04-28",
+        detentionDate: "2027-04-29",
+        endExamsStart: "2027-05-03",
+        endExamsEnd: "2027-05-16",
+        exclusions: [
+          {
+            id: "mid_t6",
+            name: "MID TERM Exams",
+            startDate: "2027-03-22",
+            endDate: "2027-03-27",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t6",
+            name: "Term END Lab Exams",
+            startDate: "2027-04-19",
+            endDate: "2027-04-24",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Summer Term": {
+        termKey: "2026-2027|ug_trim_y2|Summer Term",
+        semesterLabel: "Summer Term",
+        termStart: "2027-05-28",
+        termEnd: "2027-07-12",
+        classworkStart: "2027-05-31",
+        lastInstructionDay: "2027-07-07",
+        detentionDate: "2027-07-08",
+        endExamsStart: "2027-07-08",
+        endExamsEnd: "2027-07-11",
+        exclusions: [
+          {
+            id: "midterm_sum",
+            name: "MID TERM Exams",
+            startDate: "2027-06-18",
+            endDate: "2027-06-19",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_sum",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-06-29",
+            endDate: "2027-06-30",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+    },
+  },
+  ug_trim_y1: {
+    trackId: "ug_trim_y1",
+    trackLabel: "I Year Trimester (Y26 Trimester)",
+    shortLabel: "Y26 Trimester",
+    studyYears: [1],
+    regulation: "R26-TRI",
+    terms: {
+      "Trimester-1": {
+        termKey: "2026-2027|ug_trim_y1|Trimester-1",
+        semesterLabel: "Trimester-1",
+        termStart: "2026-06-29",
+        termEnd: "2026-11-01",
+        classworkStart: "2026-08-03",
+        lastInstructionDay: "2026-10-20",
+        detentionDate: "2026-10-21",
+        endExamsStart: "2026-10-22",
+        endExamsEnd: "2026-11-01",
+        exclusions: [
+          {
+            id: "mid_t1",
+            name: "MID TERM Exams",
+            startDate: "2026-09-07",
+            endDate: "2026-09-12",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t1",
+            name: "Term END Lab Exams",
+            startDate: "2026-10-12",
+            endDate: "2026-10-17",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Trimester-2": {
+        termKey: "2026-2027|ug_trim_y1|Trimester-2",
+        semesterLabel: "Trimester-2",
+        termStart: "2026-11-02",
+        termEnd: "2027-02-07",
+        classworkStart: "2026-11-04",
+        lastInstructionDay: "2027-01-23",
+        detentionDate: "2027-01-24",
+        endExamsStart: "2027-01-27",
+        endExamsEnd: "2027-02-07",
+        exclusions: [
+          {
+            id: "mid_t2",
+            name: "MID TERM Exams",
+            startDate: "2026-12-14",
+            endDate: "2026-12-19",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t2",
+            name: "Term END Lab Exams",
+            startDate: "2027-01-18",
+            endDate: "2027-01-23",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Trimester-3": {
+        termKey: "2026-2027|ug_trim_y1|Trimester-3",
+        semesterLabel: "Trimester-3",
+        termStart: "2027-02-08",
+        termEnd: "2027-05-27",
+        classworkStart: "2027-02-10",
+        lastInstructionDay: "2027-04-28",
+        detentionDate: "2027-04-29",
+        endExamsStart: "2027-05-03",
+        endExamsEnd: "2027-05-16",
+        exclusions: [
+          {
+            id: "mid_t3",
+            name: "MID TERM Exams",
+            startDate: "2027-03-22",
+            endDate: "2027-03-27",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_t3",
+            name: "Term END Lab Exams",
+            startDate: "2027-04-19",
+            endDate: "2027-04-24",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+      "Summer Term": {
+        termKey: "2026-2027|ug_trim_y1|Summer Term",
+        semesterLabel: "Summer Term",
+        termStart: "2027-05-28",
+        termEnd: "2027-07-12",
+        classworkStart: "2027-05-31",
+        lastInstructionDay: "2027-07-07",
+        detentionDate: "2027-07-08",
+        endExamsStart: "2027-07-08",
+        endExamsEnd: "2027-07-11",
+        exclusions: [
+          {
+            id: "midterm_sum",
+            name: "MID TERM Exams",
+            startDate: "2027-06-18",
+            endDate: "2027-06-19",
+            enabled: false,
+            appliesTo: "all",
+            alongWithClasswork: true,
+          },
+          {
+            id: "lab_sum",
+            name: "Lab In-Sem Exams",
+            startDate: "2027-06-29",
+            endDate: "2027-06-30",
+            enabled: false,
+            appliesTo: "p_only",
+            alongWithClasswork: true,
+          },
+        ],
+      },
+    },
+  },
+};
+
 export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
-  termKey: "2026-2027|Even Sem",
+  termKey: "2026-2027|ug_sem_y3_y4|Even Sem",
+  trackId: "ug_sem_y3_y4",
+  trackLabel: "III & IV Year Regular (Y23/Y24)",
+  shortLabel: "Y23/Y24 Regular",
+  academicYear: "2026-2027",
+  semesterLabel: "Even Sem",
   classworkStart: "2026-12-22",
   lastInstructionDay: "2027-04-14",
+  detentionDate: "2027-04-15",
+  endExamsStart: "2027-04-19",
+  endExamsEnd: "2027-05-02",
   exclusions: [
     {
       id: "semin1",
@@ -51,14 +683,16 @@ export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
       endDate: "2027-02-13",
       enabled: true,
       appliesTo: "all",
+      alongWithClasswork: false,
     },
     {
-      id: "cultural",
+      id: "cultural_week",
       name: "Cultural Immersion Week",
       startDate: "2027-03-12",
       endDate: "2027-03-13",
       enabled: true,
       appliesTo: "all",
+      alongWithClasswork: false,
     },
     {
       id: "lab_insem",
@@ -67,6 +701,7 @@ export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
       endDate: "2027-03-20",
       enabled: true,
       appliesTo: "p_only",
+      alongWithClasswork: false,
     },
     {
       id: "semin2",
@@ -75,28 +710,22 @@ export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
       endDate: "2027-04-17",
       enabled: true,
       appliesTo: "all",
+      alongWithClasswork: false,
     },
   ],
-  holidays: [
-    { id: "h1", date: "2026-12-25", name: "Christmas", enabled: true },
-    { id: "h2", date: "2027-01-01", name: "New Year's Day", enabled: true },
-    { id: "h3", date: "2027-01-14", name: "Bhogi / Sankranti", enabled: true },
-    { id: "h4", date: "2027-01-15", name: "Makara Sankranti", enabled: true },
-    { id: "h5", date: "2027-01-16", name: "Kanuma", enabled: true },
-    { id: "h6", date: "2027-01-26", name: "Republic Day", enabled: true },
-    { id: "h7", date: "2027-03-06", name: "Maha Shivaratri", enabled: true },
-    { id: "h8", date: "2027-03-22", name: "Holi", enabled: true },
-    { id: "h9", date: "2027-03-26", name: "Good Friday", enabled: true },
-    { id: "h10", date: "2027-04-08", name: "Ugadi", enabled: true },
-    { id: "h11", date: "2027-04-14", name: "Ambedkar Jayanti", enabled: true },
-  ],
+  holidays: PUBLIC_HOLIDAYS_2026_27,
 };
 
 const STORAGE_PREFIX = "easyklerp_academic_calendar_v2:";
 
-export function getAcademicCalendarConfig(termKey = "2026-2027|Even Sem"): AcademicCalendarConfig {
+export function getAcademicCalendarConfig(
+  termKey = "2026-2027|Even Sem",
+  trackId = "ug_sem_y3_y4"
+): AcademicCalendarConfig {
+  const compositeKey = `${trackId}:${termKey}`;
   try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${termKey}`);
+    const raw = localStorage.getItem(`${STORAGE_PREFIX}${compositeKey}`) ||
+      localStorage.getItem(`${STORAGE_PREFIX}${termKey}`);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.classworkStart && parsed.lastInstructionDay) {
@@ -104,41 +733,77 @@ export function getAcademicCalendarConfig(termKey = "2026-2027|Even Sem"): Acade
       }
     }
   } catch {
-    // Fall back to default preset
+    // Fall back to built-in track definition
   }
 
-  if (termKey === "2026-2027|Even Sem" || termKey.includes("Even")) {
-    return JSON.parse(JSON.stringify(DEFAULT_EVEN_SEM_2026_27));
+  const track = TRACK_REGISTRY[trackId] || TRACK_REGISTRY.ug_sem_y3_y4;
+  const terms = track.terms;
+
+  // Find matching term in registry
+  let matchedTerm = null;
+  const targetClean = termKey.toLowerCase();
+  for (const [tName, tVal] of Object.entries(terms)) {
+    if (
+      targetClean.includes(tName.toLowerCase()) ||
+      tVal.termKey.toLowerCase() === targetClean ||
+      (targetClean.includes("even") && tName === "Even Sem") ||
+      (targetClean.includes("odd") && tName === "Odd Sem") ||
+      (targetClean.includes("summer") && tName === "Summer Term") ||
+      (targetClean.includes("t5") && tName === "Trimester-5") ||
+      (targetClean.includes("t2") && tName === "Trimester-2")
+    ) {
+      matchedTerm = tVal;
+      break;
+    }
   }
 
-  // Generic fallback for any other term
+  if (!matchedTerm) {
+    matchedTerm = terms["Even Sem"] || terms["Trimester-5"] || terms["Trimester-2"] || Object.values(terms)[0];
+  }
+
   return {
-    termKey,
-    classworkStart: "2026-07-15",
-    lastInstructionDay: "2026-11-20",
-    exclusions: [],
-    holidays: [],
+    termKey: matchedTerm.termKey,
+    trackId: track.trackId,
+    trackLabel: track.trackLabel,
+    shortLabel: track.shortLabel,
+    academicYear: "2026-2027",
+    semesterLabel: matchedTerm.semesterLabel,
+    classworkStart: matchedTerm.classworkStart,
+    lastInstructionDay: matchedTerm.lastInstructionDay,
+    detentionDate: matchedTerm.detentionDate,
+    endExamsStart: matchedTerm.endExamsStart,
+    endExamsEnd: matchedTerm.endExamsEnd,
+    exclusions: JSON.parse(JSON.stringify(matchedTerm.exclusions)),
+    holidays: JSON.parse(JSON.stringify(PUBLIC_HOLIDAYS_2026_27)),
   };
 }
 
 export function saveAcademicCalendarConfig(config: AcademicCalendarConfig): void {
   try {
+    const compositeKey = `${config.trackId || "ug_sem_y3_y4"}:${config.termKey}`;
+    localStorage.setItem(`${STORAGE_PREFIX}${compositeKey}`, JSON.stringify(config));
     localStorage.setItem(`${STORAGE_PREFIX}${config.termKey}`, JSON.stringify(config));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export function resetAcademicCalendarConfig(termKey = "2026-2027|Even Sem"): AcademicCalendarConfig {
+export function resetAcademicCalendarConfig(
+  termKey = "2026-2027|Even Sem",
+  trackId = "ug_sem_y3_y4"
+): AcademicCalendarConfig {
   try {
+    const compositeKey = `${trackId}:${termKey}`;
+    localStorage.removeItem(`${STORAGE_PREFIX}${compositeKey}`);
     localStorage.removeItem(`${STORAGE_PREFIX}${termKey}`);
   } catch {
     // Ignore
   }
-  return getAcademicCalendarConfig(termKey);
+  return getAcademicCalendarConfig(termKey, trackId);
 }
 
-export const getDefaultCalendarConfig = resetAcademicCalendarConfig;
+export const getDefaultCalendarConfig = (termKey?: string, trackId?: string) =>
+  resetAcademicCalendarConfig(termKey, trackId);
 
 const DAY_MAP: Record<number, keyof Omit<WeekdayCounts, "totalDays">> = {
   1: "MON",
@@ -191,6 +856,7 @@ export function calculateInstructionalWeekdays(
   }
 
   // Active exclusions applicable to this component
+  // Note: If alongWithClasswork is true and enabled is false, it does NOT exclude instruction!
   const activeExclusions = config.exclusions.filter((ex) => {
     if (!ex.enabled) return false;
     if (ex.appliesTo === "all") return true;

@@ -12,7 +12,11 @@ export interface TermDefaults {
   semester_id: string;
   semester_label: string;
   study_year: number;
-  semester_number: number;
+  semester_number?: number;
+  track_id?: string;
+  track_label?: string;
+  short_label?: string;
+  active_calendar?: any;
 }
 
 export interface TermOptionsBundle {

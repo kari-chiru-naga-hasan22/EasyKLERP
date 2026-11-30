@@ -293,6 +293,9 @@ export const DEMO_BOOTSTRAP: BootstrapResponse = {
     semester_label: "Odd Sem",
     study_year: 3,
     semester_number: 5,
+    track_id: "ug_sem_y3_y4",
+    track_label: "III & IV Year Regular (Y23/Y24)",
+    short_label: "Y23/Y24 Regular",
   },
   options: DEMO_OPTIONS,
   attendance: {

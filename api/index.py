@@ -38,8 +38,10 @@ from api.scrapers.profile import (
     set_user_photo,
 )
 from api.scrapers.timetable import fetch_timetable
+from api.academic_calendar import TRACK_REGISTRY, get_academic_calendar_payload
 from api.term_detector import (
     detect_current_academic_term,
+    detect_student_track,
     match_dropdown_options,
     parse_admission_date,
 )
@@ -145,10 +147,16 @@ async def bootstrap(
                 "photo_url": "/api/profile/photo",
             }
 
+        track_id = "ug_sem_y3_y4"
+        track_def = TRACK_REGISTRY.get(track_id) or TRACK_REGISTRY["ug_sem_y3_y4"]
         defaults = {
             "academic_year_id": year_id,
             "semester_id": sem_id,
             "study_year": "3",
+            "track_id": track_id,
+            "track_label": track_def["track_label"],
+            "short_label": track_def["short_label"],
+            "active_calendar": get_academic_calendar_payload(track_id, "Even Sem", "2026-2027"),
         }
     else:
         t_w1 = time.perf_counter()
@@ -159,7 +167,14 @@ async def bootstrap(
         timings["prof_att"] = round((time.perf_counter() - t_w1) * 1000, 1)
 
         adm_date = parse_admission_date(profile_summary.get("admission_date"))
-        detected = detect_current_academic_term(adm_date)
+        uni_id = profile_summary.get("university_id") or client.username
+        rough_term = detect_current_academic_term(adm_date, uni_id=uni_id)
+        track_id = detect_student_track(
+            rough_term["study_year"],
+            profile_summary=profile_summary,
+            sem_options=initial_att.get("options", {}).get("semesters", []),
+        )
+        detected = detect_current_academic_term(adm_date, track_id=track_id, uni_id=uni_id)
         defaults = match_dropdown_options(
             initial_att["options"]["academic_years"],
             initial_att["options"]["semesters"],
@@ -170,6 +185,16 @@ async def bootstrap(
         resolved_sem = defaults["semester_id"] or "1"
         defaults["academic_year_id"] = resolved_year
         defaults["semester_id"] = resolved_sem
+
+        track_def = TRACK_REGISTRY.get(track_id) or TRACK_REGISTRY["ug_sem_y3_y4"]
+        defaults["track_id"] = track_id
+        defaults["track_label"] = track_def["track_label"]
+        defaults["short_label"] = track_def["short_label"]
+        defaults["active_calendar"] = get_academic_calendar_payload(
+            track_id,
+            defaults.get("semester_label") or detected["semester"],
+            defaults.get("academic_year_label") or detected["academic_year"],
+        )
 
         if initial_att.get("subjects"):
             attendance = initial_att

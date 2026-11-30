@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Calculator, Calendar, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw } from "lucide-react";
 import { RadialGauge } from "@/components/RadialGauge";
@@ -11,13 +11,24 @@ import {
   saveAcademicCalendarConfig,
   type AcademicCalendarConfig,
 } from "@/lib/academicCalendar";
-import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
+import type { AttendanceSubject, TcbrMode, TimetableResponse, TermDefaults } from "@/lib/types";
 
 interface AttendancePageProps {
   subjects: AttendanceSubject[];
   timetable?: TimetableResponse | null;
   tcbrMode: TcbrMode;
   onModeChange: (mode: TcbrMode) => void;
+  termDefaults?: TermDefaults;
+}
+
+function formatShortDate(isoDate: string): string {
+  if (!isoDate) return "";
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const mIdx = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  return `${day} ${months[mIdx] || parts[1]}`;
 }
 
 const MODE_TABS: { id: TcbrMode; label: string; desc: string }[] = [
@@ -38,15 +49,31 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   timetable,
   tcbrMode,
   onModeChange,
+  termDefaults,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [simDeltas, setSimDeltas] = useState<
     Record<string, Record<string, { attend: number; skip: number }>>
   >({});
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
-  const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() =>
-    getAcademicCalendarConfig("2026-2027|Even Sem")
-  );
+  const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() => {
+    if (termDefaults?.active_calendar) {
+      return termDefaults.active_calendar;
+    }
+    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
+    const termKey = `${termDefaults?.academic_year_label || "2026-2027"}|${termDefaults?.semester_label || "Even Sem"}`;
+    return getAcademicCalendarConfig(termKey, trackId);
+  });
+
+  useEffect(() => {
+    if (termDefaults?.active_calendar) {
+      setCalendarConfig(termDefaults.active_calendar);
+    } else if (termDefaults?.track_id) {
+      const trackId = termDefaults.track_id;
+      const termKey = `${termDefaults.academic_year_label || "2026-2027"}|${termDefaults.semester_label || "Even Sem"}`;
+      setCalendarConfig(getAcademicCalendarConfig(termKey, trackId));
+    }
+  }, [termDefaults?.track_id, termDefaults?.semester_label, termDefaults?.academic_year_label, termDefaults?.active_calendar]);
 
   const handleSaveCalendarConfig = (newCfg: AcademicCalendarConfig) => {
     saveAcademicCalendarConfig(newCfg);
@@ -151,8 +178,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             title="Configure Academic Calendar, Semester Window & Declared Holidays"
           >
             <Calendar className="h-3.5 w-3.5 text-emerald" />
-            <span className="hidden sm:inline">Calendar &amp; Holidays (22 Dec – 14 Apr)</span>
-            <span className="sm:hidden">Calendar</span>
+            <span className="hidden sm:inline">
+              {calendarConfig.shortLabel || "Y23/Y24 Regular"} · {calendarConfig.semesterLabel || "Even Sem"} ({formatShortDate(calendarConfig.classworkStart)} – {formatShortDate(calendarConfig.lastInstructionDay)})
+            </span>
+            <span className="sm:hidden">
+              {calendarConfig.shortLabel || "Calendar"}
+            </span>
           </button>
 
           <div className="inline-flex rounded-xl border border-hairline bg-surface-1 p-1">

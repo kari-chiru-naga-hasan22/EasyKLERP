@@ -51,7 +51,7 @@ def test_extract_grid_page_urls_returns_empty_when_nonstandard():
     assert urls == []
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_fetch_paginated_grid_parallel():
     # Mock client with parallel calls
     class DummyClient:
@@ -75,7 +75,7 @@ async def test_fetch_paginated_grid_parallel():
     assert len(client.calls) == 2
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_klerp_client_relogin_deduplication():
     # Verify that concurrent relogin calls for the same user only trigger perform_klerp_login once
     scope = {"type": "http", "path": "/", "headers": [], "cookies": {}, "scheme": "http", "server": ("testserver", 80)}

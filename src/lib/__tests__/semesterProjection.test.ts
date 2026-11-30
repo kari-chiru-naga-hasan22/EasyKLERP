@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateInstructionalWeekdays,
+  getAcademicCalendarConfig,
   DEFAULT_EVEN_SEM_2026_27,
+  TRACK_REGISTRY,
 } from "../academicCalendar";
 import {
   computeProjection,
@@ -68,6 +70,52 @@ describe("Academic Calendar & Instructional Weekdays", () => {
       "L"
     );
     expect(countsRepublic.totalDays).toBe(0);
+  });
+
+  it("differentiates last instruction day between Year 2 Regular (Apr 8) and Year 3/4 Regular (Apr 14)", () => {
+    const y2Config = getAcademicCalendarConfig("2026-2027|Even Sem", "ug_sem_y2");
+    const y3Config = getAcademicCalendarConfig("2026-2027|Even Sem", "ug_sem_y3_y4");
+
+    expect(y2Config.lastInstructionDay).toBe("2027-04-08");
+    expect(y2Config.detentionDate).toBe("2027-04-09");
+    expect(y3Config.lastInstructionDay).toBe("2027-04-14");
+    expect(y3Config.detentionDate).toBe("2027-04-15");
+  });
+
+  it("handles Trimester 'Along with classwork' exams without deducting instructional weekdays by default", () => {
+    const y2TriConfig = getAcademicCalendarConfig("2026-2027|Trimester-5", "ug_trim_y2");
+    expect(y2TriConfig.trackId).toBe("ug_trim_y2");
+    expect(y2TriConfig.semesterLabel).toBe("Trimester-5");
+
+    // MID TERM exams: 2026-12-14 to 2026-12-19 has alongWithClasswork: true and enabled: false
+    const midExclusion = y2TriConfig.exclusions.find((ex) => ex.id === "mid_t5");
+    expect(midExclusion).toBeDefined();
+    expect(midExclusion?.alongWithClasswork).toBe(true);
+    expect(midExclusion?.enabled).toBe(false);
+
+    // Because enabled is false, instructional weekdays are NOT zeroed out
+    const counts = calculateInstructionalWeekdays(
+      y2TriConfig,
+      "2026-12-14",
+      "2026-12-19",
+      "L"
+    );
+    expect(counts.totalDays).toBe(6);
+
+    // If student enables the exclusion, it DOES deduct instructional weekdays
+    const toggledConfig = {
+      ...y2TriConfig,
+      exclusions: y2TriConfig.exclusions.map((ex) =>
+        ex.id === "mid_t5" ? { ...ex, enabled: true } : ex
+      ),
+    };
+    const toggledCounts = calculateInstructionalWeekdays(
+      toggledConfig,
+      "2026-12-14",
+      "2026-12-19",
+      "L"
+    );
+    expect(toggledCounts.totalDays).toBe(0);
   });
 });
 

@@ -642,6 +642,7 @@ export const App: React.FC = () => {
                 timetable={timetable}
                 tcbrMode={tcbrMode}
                 onModeChange={setTcbrMode}
+                termDefaults={bootstrap?.defaults}
               />
             )}
             {route === "courses" && (

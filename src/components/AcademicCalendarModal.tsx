@@ -8,9 +8,12 @@ import {
   X,
   AlertTriangle,
   Info,
+  Layers,
 } from "lucide-react";
 import {
   getDefaultCalendarConfig,
+  getAcademicCalendarConfig,
+  TRACK_OPTIONS,
   type AcademicCalendarConfig,
   type ExamEventExclusion,
   type HolidayItem,
@@ -36,6 +39,12 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
   const [newHolidayDate, setNewHolidayDate] = useState("");
 
   if (!isOpen) return null;
+
+  const handleTrackChange = (newTrackId: string) => {
+    const updated = getAcademicCalendarConfig(localConfig.termKey, newTrackId);
+    setLocalConfig(updated);
+    onSave(updated);
+  };
 
   const handleStartDateChange = (val: string) => {
     const updated = { ...localConfig, classworkStart: val };
@@ -109,16 +118,15 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
     if (onReset) {
       onReset();
     } else {
-      const def = getDefaultCalendarConfig(config.termKey);
+      const def = getDefaultCalendarConfig(config.termKey, config.trackId);
       setLocalConfig(def);
       onSave(def);
     }
-    onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-hairline bg-surface-1 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+      <div className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-hairline bg-surface-1 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4 bg-surface-2/60">
           <div className="flex items-center gap-2.5">
@@ -130,7 +138,7 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                 Academic Calendar &amp; Instructional Days
               </h3>
               <p className="text-xs text-ink-secondary font-mono">
-                {localConfig.termKey} · Classwork Window &amp; Exclusions
+                {localConfig.shortLabel || "Y23/Y24 Regular"} · {localConfig.semesterLabel || "Even Sem"}
               </p>
             </div>
           </div>
@@ -144,15 +152,51 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+          {/* Track Selector Bar */}
+          <div className="space-y-2 rounded-xl border border-hairline bg-canvas p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-ink-primary uppercase tracking-wider text-[11px] font-mono flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-emerald" />
+                Academic Program Track
+              </span>
+              <span className="font-mono text-[10px] text-ink-muted">
+                Auto-detected from Admission Date
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+              {TRACK_OPTIONS.map((track) => {
+                const isSelected = localConfig.trackId === track.id;
+                return (
+                  <button
+                    key={track.id}
+                    type="button"
+                    onClick={() => handleTrackChange(track.id)}
+                    className={`rounded-lg p-2 text-left font-mono transition-all border ${
+                      isSelected
+                        ? "border-emerald bg-emerald/10 text-ink-primary font-bold shadow-sm"
+                        : "border-hairline bg-surface-1 text-ink-muted hover:text-ink-primary hover:border-hairline-strong"
+                    }`}
+                  >
+                    <div className="text-[11px] leading-tight">{track.shortLabel}</div>
+                    <div className="text-[9px] text-ink-muted truncate mt-0.5">{track.label}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Key Dates Banner */}
           <div className="rounded-xl border border-hairline bg-canvas p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-ink-primary uppercase tracking-wider text-[11px] font-mono">
                 Instructional Term Window
               </span>
-              <span className="rounded bg-brass/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-brass">
-                Detention: 15 Apr 2027
-              </span>
+              {localConfig.detentionDate && (
+                <span className="rounded bg-brass/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-brass">
+                  Detention: {localConfig.detentionDate}
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -184,7 +228,13 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
             <div className="flex items-start gap-2 text-[11px] text-ink-muted leading-relaxed">
               <Info className="h-4 w-4 text-brass shrink-0 mt-0.5" />
               <span>
-                Classes stop counting strictly on <strong>{localConfig.lastInstructionDay}</strong>. The detention list is published on <strong>15 Apr 2027</strong> and semester end examinations begin on <strong>02 May 2027</strong>.
+                Classes stop counting strictly on <strong>{localConfig.lastInstructionDay}</strong>.
+                {localConfig.detentionDate && (
+                  <> Detention published on <strong>{localConfig.detentionDate}</strong>.</>
+                )}
+                {localConfig.endExamsStart && (
+                  <> Semester/Term End exams begin on <strong>{localConfig.endExamsStart}</strong>.</>
+                )}
               </span>
             </div>
           </div>
@@ -193,9 +243,9 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="font-display text-xs font-bold uppercase tracking-wider text-ink-primary">
-                Exams &amp; Special Event Weeks (Auto-Excluded)
+                Exams &amp; Special Event Weeks
               </h4>
-              <span className="text-[11px] text-ink-muted">No classes held on active exclusion days</span>
+              <span className="text-[11px] text-ink-muted">Checked items deduct from remaining classes</span>
             </div>
 
             <div className="space-y-2">
@@ -212,9 +262,21 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
                       className="h-4 w-4 rounded border-hairline bg-surface-2 text-emerald focus:ring-emerald accent-emerald cursor-pointer"
                     />
                     <div>
-                      <div className="font-medium text-ink-primary">{ex.name}</div>
+                      <div className="font-medium text-ink-primary flex items-center gap-2">
+                        <span>{ex.name}</span>
+                        {ex.alongWithClasswork && (
+                          <span className="rounded bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.5 text-[9px] font-mono text-sky-400">
+                            Along with classwork
+                          </span>
+                        )}
+                      </div>
                       <div className="text-[11px] font-mono text-ink-muted">
                         {ex.startDate} → {ex.endDate}
+                        {ex.alongWithClasswork && (
+                          <span className="text-[10px] text-ink-muted ml-2">
+                            (Classes run concurrently unless toggled)
+                          </span>
+                        )}
                       </div>
                     </div>
                   </label>
@@ -335,7 +397,7 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
             className="inline-flex items-center gap-1.5 text-xs font-mono text-ink-muted hover:text-brass transition-colors"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Reset to College Defaults</span>
+            <span>Reset to Track Defaults</span>
           </button>
           <button
             onClick={onClose}
