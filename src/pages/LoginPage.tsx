@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ArrowRight, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
+import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 
 interface LoginPageProps {
   onSuccess: (demo: boolean) => void;
@@ -127,7 +128,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const previewCeil = previewCon > 0 ? Math.ceil(previewRaw) : 0;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink-primary flex items-center justify-center p-4 lg:p-10">
+    <div className="min-h-screen bg-canvas text-ink-primary flex flex-col items-center justify-center p-4 lg:p-10">
+      {/* Top Middle Space: Centered "Made by Sunny" Signature Credit */}
+      <div className="w-full max-w-6xl flex justify-center pb-4 lg:pb-6 no-print">
+        <MadeBySunnyBadge />
+      </div>
+
       <div className="grid w-full max-w-6xl grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left Architectural & Interactive Formula Panel */}
         <div className="lg:col-span-7 hairline-grid flex flex-col justify-between rounded-2xl border border-hairline bg-surface-1 p-7 lg:p-10">

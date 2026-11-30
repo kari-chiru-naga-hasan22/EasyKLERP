@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { formatRelativeTime } from "@/lib/cache";
+import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 export type ThemeMode = "dark" | "light";
@@ -276,7 +277,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Sticky 60px Top Command Bar */}
         <header className="no-print sticky top-0 z-30 flex h-[60px] items-center justify-between gap-3 border-b border-hairline bg-canvas/90 px-4 lg:px-6 backdrop-blur-md">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0 shrink-0">
             <button
               onClick={() => setMobileOpen(true)}
               className="lg:hidden rounded-lg border border-hairline bg-surface-1 p-2 text-ink-primary"
@@ -285,8 +286,8 @@ export const AppShell: React.FC<AppShellProps> = ({
               <Menu className="h-4 w-4" />
             </button>
 
-            {/* Breadcrumb */}
-            <div className="hidden xl:flex items-center gap-2 text-xs min-w-0">
+            {/* Breadcrumb (Widescreen 2xl+) */}
+            <div className="hidden 2xl:flex items-center gap-2 text-xs min-w-0">
               <span className="font-mono uppercase tracking-wider text-ink-muted">
                 {activeMeta.section}
               </span>
@@ -327,7 +328,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Top Middle Space: Centered "Made by Sunny" Signature Credit */}
+          <div className="hidden sm:flex flex-1 items-center justify-center min-w-0 px-2">
+            <MadeBySunnyBadge />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
             {/* Ctrl+K Command Palette Trigger */}
             <button
               onClick={onOpenCommandPalette}
@@ -393,6 +399,11 @@ export const AppShell: React.FC<AppShellProps> = ({
             </button>
           </div>
         </header>
+
+        {/* Mobile Compact Top Strip (< sm / 640px) */}
+        <div className="sm:hidden no-print flex items-center justify-center py-1.5 border-b border-hairline/60 bg-surface-1/40">
+          <MadeBySunnyBadge />
+        </div>
 
         {/* 2px Animated Indeterminate Progress Bar */}
         {refreshing && (
