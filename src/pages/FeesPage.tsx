@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowUpDown, Check, Copy, Search } from "lucide-react";
+import { usePrivacy } from "@/context/PrivacyContext";
 import type { FeeCatalogResponse, FeesResponse } from "@/lib/types";
 
 interface FeesPageProps {
@@ -18,6 +19,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
   loading,
   loadingCatalog,
 }) => {
+  const { privacyBlur } = usePrivacy();
   const [tab, setTab] = useState<FeeTab>("catalog");
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
@@ -257,7 +259,9 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                             <td
                               key={col}
                               className={`px-4 py-3 ${
-                                isAmt ? "text-right font-semibold text-brass" : "text-ink-primary"
+                                isAmt
+                                  ? `text-right font-semibold text-brass ${privacyBlur ? "privacy-blur" : ""}`
+                                  : "text-ink-primary"
                               }`}
                             >
                               {isAmt ? `₹${row[col]}` : row[col]}

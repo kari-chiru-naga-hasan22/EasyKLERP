@@ -11,12 +11,15 @@ import {
   Clock,
   CreditCard,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   LayoutDashboard,
   LogOut,
   Menu,
   MessageSquare,
   Moon,
+  Palette,
   RefreshCw,
   Search,
   Sun,
@@ -27,6 +30,8 @@ import {
 import { formatRelativeTime } from "@/lib/cache";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { OfflineBanner, useOnlineStatus } from "@/components/OfflineBanner";
+import { usePrivacy } from "@/context/PrivacyContext";
+import { STUDIO_ACCENTS, type StudioAccentId } from "@/lib/themes";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 export type ThemeMode = "dark" | "light";
@@ -48,6 +53,8 @@ interface AppShellProps {
   onLogout: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
+  accentId: StudioAccentId;
+  onChangeAccent: (id: StudioAccentId) => void;
   onOpenCommandPalette: () => void;
   children: React.ReactNode;
 }
@@ -114,15 +121,30 @@ export const AppShell: React.FC<AppShellProps> = ({
   onLogout,
   theme,
   onToggleTheme,
+  accentId,
+  onChangeAccent,
   onOpenCommandPalette,
   children,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [accentMenuOpen, setAccentMenuOpen] = useState(false);
+  const accentMenuRef = useRef<HTMLDivElement>(null);
   const isOnline = useOnlineStatus();
+  const { privacyBlur, togglePrivacyBlur } = usePrivacy();
   const activeMeta = getActiveMeta(route);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (accentMenuRef.current && !accentMenuRef.current.contains(e.target as Node)) {
+        setAccentMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, []);
 
   useEffect(() => {
     const handleBeforeInstall = (e: Event) => {
@@ -243,7 +265,11 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="border-t border-hairline p-3 space-y-2">
         {!collapsed && profile && (
           <div className="rounded-lg bg-canvas border border-hairline px-3 py-2.5 flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-full border border-emerald/50 bg-surface-2 flex items-center justify-center shrink-0 overflow-hidden font-mono text-xs font-bold text-emerald">
+            <div
+              className={`h-8 w-8 rounded-full border border-emerald/50 bg-surface-2 flex items-center justify-center shrink-0 overflow-hidden font-mono text-xs font-bold text-emerald ${
+                privacyBlur ? "privacy-blur" : ""
+              }`}
+            >
               {profile.photo_url ? (
                 <img
                   src={profile.photo_url}
@@ -260,7 +286,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-ink-primary truncate">{profile.name}</div>
               <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary tabular-nums">
-                <span>{profile.university_id}</span>
+                <span className={privacyBlur ? "privacy-blur" : ""}>{profile.university_id}</span>
                 <span className="rounded bg-brass/15 px-1.5 py-0.5 text-[10px] font-semibold text-brass">
                   YR {studyYear}
                 </span>
@@ -434,12 +460,88 @@ export const AppShell: React.FC<AppShellProps> = ({
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
+            {/* Studio Accent Picker */}
+            <div className="relative" ref={accentMenuRef}>
+              <button
+                type="button"
+                onClick={() => setAccentMenuOpen((o) => !o)}
+                title="Studio Accent Palette"
+                aria-label="Studio Accent Palette"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary active:scale-95 transition-all"
+              >
+                <Palette className="h-3.5 w-3.5 text-emerald" />
+              </button>
+              {accentMenuOpen && (
+                <div className="absolute right-0 mt-2 w-56 rounded-xl border border-hairline-strong bg-surface-1 p-2 shadow-2xl z-50 space-y-1">
+                  <div className="px-2 py-1 font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    Studio Accent
+                  </div>
+                  {STUDIO_ACCENTS.map((pal) => {
+                    const swatch = theme === "dark" ? pal.dark.hex : pal.light.hex;
+                    const active = accentId === pal.id;
+                    return (
+                      <button
+                        key={pal.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeAccent(pal.id);
+                          setAccentMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                          active
+                            ? "bg-surface-2 text-ink-primary font-semibold"
+                            : "text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary"
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="h-3.5 w-3.5 rounded-full border border-white/20 shrink-0"
+                            style={{ backgroundColor: swatch }}
+                          />
+                          <div>
+                            <div className="leading-tight">{pal.name}</div>
+                            <div className="text-[10px] text-ink-muted">{pal.subtitle}</div>
+                          </div>
+                        </div>
+                        {active && (
+                          <span className="font-mono text-[10px] text-emerald">ACTIVE</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Privacy Blur Toggle (Shift + P) */}
+            <button
+              type="button"
+              onClick={togglePrivacyBlur}
+              title={
+                privacyBlur
+                  ? "Privacy Blur Active (Shift+P to reveal)"
+                  : "Privacy / Shoulder-Surfing Blur (Shift+P)"
+              }
+              aria-label="Toggle Privacy Blur"
+              className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all active:scale-95 ${
+                privacyBlur
+                  ? "border-brass/50 bg-brass/15 text-brass"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary"
+              }`}
+            >
+              {privacyBlur ? (
+                <EyeOff className="h-3.5 w-3.5" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+            </button>
+
             {/* Dark / Light Theme Switcher */}
             <button
               onClick={onToggleTheme}
               title={theme === "dark" ? "Switch to Swiss Archival Light" : "Switch to Carbon Moss Dark"}
               aria-label="Toggle theme"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary active:scale-95 transition-all"
             >
               {theme === "dark" ? (
                 <Sun className="h-3.5 w-3.5 text-brass" />

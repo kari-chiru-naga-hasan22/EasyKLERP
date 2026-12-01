@@ -2,8 +2,19 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 import { AppShell, type ThemeMode } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
+import { FreeSlotMatcherModal } from "@/components/FreeSlotMatcherModal";
+import { KlWrappedModal } from "@/components/KlWrappedModal";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { usePrivacy } from "@/context/PrivacyContext";
 import { api, ApiError } from "@/lib/api";
+import {
+  computeAndPersistAttendanceDiff,
+  dismissAttendanceDiff,
+  getDemoSampleDiff,
+  getDiffScopeKey,
+  readActiveAttendanceDiff,
+  type AttendanceDiffRecord,
+} from "@/lib/attendanceDiff";
 import {
   cleanLegacyCache,
   clearAllCache,
@@ -13,7 +24,15 @@ import {
   writeCache,
 } from "@/lib/cache";
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
+import { downloadTimetableIcs } from "@/lib/icsExport";
 import { fetchModule, prefetchModule } from "@/lib/queryManager";
+import {
+  applyStudioAccent,
+  getSavedStudioAccent,
+  STUDIO_ACCENTS,
+  type StudioAccentId,
+} from "@/lib/themes";
+import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type {
   AttendanceSubject,
   BootstrapResponse,
@@ -85,17 +104,44 @@ export const App: React.FC = () => {
       return "dark";
     }
   });
+  const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
+  const [examModeOverride, setExamModeOverride] = useState<boolean | null>(null);
+  const [attendanceDiff, setAttendanceDiff] = useState<AttendanceDiffRecord | null>(null);
+  const { togglePrivacyBlur } = usePrivacy();
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
+    applyStudioAccent(accentId, theme);
     try {
       localStorage.setItem("easyklerp_theme", theme);
     } catch {
       // Ignore storage errors
     }
-  }, [theme]);
+  }, [theme, accentId]);
+
+  const diffScopeKey = getDiffScopeKey(demoMode ? "demo" : "live", yearId, semId, tcbrMode);
+
+  useEffect(() => {
+    if (!authenticated || subjects.length === 0) {
+      setAttendanceDiff(null);
+      return;
+    }
+    if (demoMode) {
+      const existing = readActiveAttendanceDiff(diffScopeKey);
+      if (existing?.dismissed) {
+        setAttendanceDiff(null);
+      } else {
+        setAttendanceDiff(getDemoSampleDiff());
+      }
+      return;
+    }
+    const diff = computeAndPersistAttendanceDiff(diffScopeKey, subjects, tcbrMode);
+    setAttendanceDiff(diff);
+  }, [authenticated, demoMode, subjects, tcbrMode, diffScopeKey]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -624,8 +670,69 @@ export const App: React.FC = () => {
         subjects={subjects}
         tcbrMode={tcbrMode}
         feeCatalog={feeCatalog}
+        exams={exams}
         onEnsureCatalog={ensureFeeCatalog}
+        onOpenWrapped={() => setWrappedOpen(true)}
+        onOpenFreeSlots={() => setFreeSlotsOpen(true)}
+        onTogglePrivacy={togglePrivacyBlur}
+        onToggleExamMode={() => {
+          setRoute("dashboard");
+          setExamModeOverride((prev) => (prev === null ? true : !prev));
+        }}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onCycleAccent={() =>
+          setAccentId((prev) => {
+            const idx = STUDIO_ACCENTS.findIndex((a) => a.id === prev);
+            return STUDIO_ACCENTS[(idx + 1) % STUDIO_ACCENTS.length].id;
+          })
+        }
+        onExportIcs={() => {
+          if (timetable) {
+            downloadTimetableIcs(
+              timetable,
+              bootstrap?.defaults?.active_calendar,
+              termOptions.academic_years.find((y) => y.id === yearId)?.label,
+              termOptions.semesters.find((s) => s.id === semId)?.label
+            );
+          }
+        }}
+        onCopyTodayTimetable={() => {
+          const text = formatTodayTimetableWhatsApp(
+            timetable?.today_day || "TODAY",
+            timetable?.today || []
+          );
+          void copyToClipboard(text);
+        }}
       />
+
+      <KlWrappedModal
+        isOpen={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        academicYear={
+          termOptions.academic_years.find((y) => y.id === yearId)?.label ||
+          bootstrap?.defaults?.academic_year_label ||
+          "2026-2027"
+        }
+        semester={
+          termOptions.semesters.find((s) => s.id === semId)?.label ||
+          bootstrap?.defaults?.semester_label ||
+          "Odd Sem"
+        }
+        profile={profile?.summary || bootstrap?.profile_summary || null}
+        subjects={subjects}
+        tcbrMode={tcbrMode}
+        cgpaData={cgpa}
+        exams={exams}
+        accentId={accentId}
+      />
+
+      <FreeSlotMatcherModal
+        isOpen={freeSlotsOpen}
+        onClose={() => setFreeSlotsOpen(false)}
+        weekly={timetable?.weekly}
+        isDemo={demoMode}
+      />
+
       <AppShell
         route={route}
         onNavigate={handleNavigate}
@@ -643,6 +750,8 @@ export const App: React.FC = () => {
         onLogout={() => void handleLogout()}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        accentId={accentId}
+        onChangeAccent={setAccentId}
         onOpenCommandPalette={() => setCmdOpen(true)}
       >
         {/* Subtle Non-Blocking Banner if Fetch Failed but Stale Data Exists */}
@@ -712,7 +821,18 @@ export const App: React.FC = () => {
                   "Odd Sem"
                 }
                 classworkStart={bootstrap?.defaults?.active_calendar?.classworkStart}
+                calendarConfig={bootstrap?.defaults?.active_calendar}
                 onSwitchToPrevTerm={handleSwitchToPrevTerm}
+                attendanceDiff={attendanceDiff}
+                onDismissDiff={() => {
+                  dismissAttendanceDiff(diffScopeKey);
+                  setAttendanceDiff(null);
+                }}
+                onOpenWrapped={() => setWrappedOpen(true)}
+                examModeOverride={examModeOverride}
+                onToggleExamMode={() =>
+                  setExamModeOverride((prev) => (prev === null ? true : !prev))
+                }
               />
             )}
             {route === "attendance" && (
@@ -731,6 +851,11 @@ export const App: React.FC = () => {
                   bootstrap?.defaults?.semester_label
                 }
                 onSwitchToPrevTerm={handleSwitchToPrevTerm}
+                attendanceDiff={attendanceDiff}
+                onDismissDiff={() => {
+                  dismissAttendanceDiff(diffScopeKey);
+                  setAttendanceDiff(null);
+                }}
               />
             )}
             {route === "courses" && (
@@ -770,6 +895,7 @@ export const App: React.FC = () => {
                   termOptions.semesters.find((s) => s.id === semId)?.label ||
                   bootstrap?.defaults?.semester_label
                 }
+                onOpenFreeSlots={() => setFreeSlotsOpen(true)}
               />
             )}
             {route === "cgpa" && (
@@ -780,6 +906,7 @@ export const App: React.FC = () => {
                 activeSubjects={subjects}
                 activeCourses={courses?.courses || []}
                 studyYear={studyYear}
+                onOpenWrapped={() => setWrappedOpen(true)}
               />
             )}
             {route === "library" && <LibraryPage library={library} loading={moduleLoading} />}

@@ -5,19 +5,35 @@ import {
   Award,
   BookOpen,
   CalendarClock,
+  Check,
   Clock,
+  Copy,
   CreditCard,
+  FileText,
+  Flame,
   Info,
   MapPin,
   MessageSquare,
   Radio,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+  TrendingUp,
   X,
 } from "lucide-react";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
+import { MorningTriageCard } from "@/components/MorningTriageCard";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
+import { usePrivacy } from "@/context/PrivacyContext";
+import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
+import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { getAttendanceStatus } from "@/lib/attendanceMath";
+import { detectExamWeek } from "@/lib/examWeekDetector";
 import { resolveLiveOrNextClass } from "@/lib/periodTimings";
+import { computeStudentMetrics } from "@/lib/studentMetrics";
+import { copyToClipboard, formatSeatingWhatsApp, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type {
   AttendanceSubject,
   CgpaResponse,
@@ -45,7 +61,13 @@ interface DashboardPageProps {
   yearLabel?: string;
   semLabel?: string;
   classworkStart?: string;
+  calendarConfig?: AcademicCalendarConfig | null;
   onSwitchToPrevTerm?: () => void;
+  attendanceDiff?: AttendanceDiffRecord | null;
+  onDismissDiff?: () => void;
+  onOpenWrapped?: () => void;
+  examModeOverride?: boolean | null;
+  onToggleExamMode?: () => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -64,9 +86,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   yearLabel = "2026-2027",
   semLabel = "Even Sem",
   classworkStart,
+  calendarConfig,
   onSwitchToPrevTerm,
+  attendanceDiff,
+  onDismissDiff,
+  onOpenWrapped,
+  examModeOverride,
+  onToggleExamMode,
 }) => {
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const { privacyBlur } = usePrivacy();
 
   useEffect(() => {
     const timer = setInterval(() => setNowTick(new Date()), 30000);
@@ -91,6 +121,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   );
   const nextExam = exams?.seating?.[0];
   const latestNote = counselling?.entries?.[0];
+
+  const examWeek = detectExamWeek(calendarConfig, nowTick);
+  const isExamModeActive =
+    examModeOverride !== null && examModeOverride !== undefined
+      ? examModeOverride
+      : examWeek.isExamWeek;
+  const studentMetrics = computeStudentMetrics(subjects, tcbrMode, { updateStreak: true });
+
+  const handleCopy = async (key: string, text: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 2000);
+    }
+  };
 
   const totalPaid =
     fees?.payments?.reduce((sum, p) => sum + (Number(p["Amount"]) || 0), 0) || 0;
@@ -127,7 +172,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             Command Overview
           </h1>
         </div>
-        <div className="flex items-center gap-2 text-xs font-mono text-ink-secondary">
+        <div className="flex items-center gap-2 flex-wrap text-xs font-mono text-ink-secondary">
+          {onToggleExamMode && (
+            <button
+              type="button"
+              onClick={onToggleExamMode}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all active:scale-95 ${
+                isExamModeActive
+                  ? "border-brass/50 bg-brass/15 text-brass font-semibold"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
+              }`}
+              title="Preview or toggle Exam Week Dashboard Mode"
+            >
+              <Ticket className="h-3.5 w-3.5" />
+              <span>Exam Mode: {isExamModeActive ? "ON" : "OFF"}</span>
+            </button>
+          )}
+          {onOpenWrapped && (
+            <button
+              type="button"
+              onClick={onOpenWrapped}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 py-1 text-emerald font-semibold hover:bg-emerald/20 active:scale-95 transition-all"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>KL Wrapped</span>
+            </button>
+          )}
           <span className="rounded border border-hairline bg-surface-1 px-2.5 py-1">
             Mode:{" "}
             <strong className="text-ink-primary">
@@ -139,6 +209,116 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Recent Attendance Updates (Live Diff) */}
+      {attendanceDiff && attendanceDiff.items.length > 0 && (
+        <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+              Recent Updates
+            </span>
+            {attendanceDiff.items.map((item) => (
+              <span
+                key={item.key}
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] tabular-nums ${
+                  item.sentiment === "positive"
+                    ? "border-status-safe/40 bg-status-safe/15 text-status-safe"
+                    : item.sentiment === "negative"
+                    ? "border-status-danger/40 bg-status-danger/15 text-status-danger"
+                    : "border-hairline bg-surface-2 text-ink-primary"
+                }`}
+              >
+                {item.summaryText}
+              </span>
+            ))}
+          </div>
+          {onDismissDiff && (
+            <button
+              type="button"
+              onClick={onDismissDiff}
+              className="inline-flex items-center gap-1 self-end sm:self-auto rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-muted hover:text-ink-primary"
+            >
+              <X className="h-3 w-3" />
+              <span>Dismiss</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Exam Focus Deck (Promoted to top during Exam Week or Exam Mode preview) */}
+      {isExamModeActive && (
+        <div className="rounded-xl border border-brass/40 bg-brass/10 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="rounded-md bg-brass px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-canvas">
+                Exam Focus Deck
+              </span>
+              <span className="font-display text-sm font-bold text-ink-primary">
+                {examWeek.eventName
+                  ? examWeek.status === "imminent"
+                    ? `${examWeek.eventName} starts in ${examWeek.daysUntilStart}d`
+                    : `${examWeek.eventName} · Active`
+                  : "Exam Preparation Mode"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => onNavigate("hallticket")}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-brass px-3 py-1.5 font-mono text-xs font-bold text-canvas hover:opacity-90 active:scale-95 transition-all"
+              >
+                <Ticket className="h-3.5 w-3.5" />
+                <span>Open Hallticket</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("exams")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary hover:bg-surface-2 active:scale-95 transition-all"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>Question Papers</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("courses")}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary hover:bg-surface-2 active:scale-95 transition-all"
+              >
+                <TrendingUp className="h-3.5 w-3.5" />
+                <span>Marks Predictor</span>
+              </button>
+            </div>
+          </div>
+
+          {nextExam && (
+            <div className="rounded-lg border border-hairline bg-surface-1 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="font-mono text-xs text-ink-primary tabular-nums">
+                <strong className="text-brass">
+                  {nextExam.course_code || nextExam["Course Code"]}
+                </strong>{" "}
+                {nextExam.course_name || nextExam["Course Name"] ? `— ${nextExam.course_name || nextExam["Course Name"]}` : ""}
+                <span className="text-ink-muted ml-2">
+                  {nextExam.exam_date || nextExam["Exam Date"]} · Room{" "}
+                  <strong className="text-ink-primary">
+                    {nextExam.room_no || nextExam["Room No"] || "—"}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleCopy("exam-deck-seat", formatSeatingWhatsApp(nextExam))}
+                className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-2 px-2.5 py-1 font-mono text-[11px] text-ink-primary hover:border-emerald/50 active:scale-95 transition-all self-start sm:self-auto"
+              >
+                {copiedKey === "exam-deck-seat" ? (
+                  <Check className="h-3 w-3 text-emerald" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>{copiedKey === "exam-deck-seat" ? "Copied!" : "Copy for WhatsApp"}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Live Now / Next Class Hero Strip (IST) */}
       <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -271,15 +451,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span>Cumulative CGPA</span>
             <Award className="h-4 w-4 text-brass" />
           </div>
-          <div className="mt-3 flex items-baseline gap-2.5">
+          <div className={`mt-3 flex items-baseline gap-2.5 ${privacyBlur ? "privacy-blur" : ""}`}>
             <span className="font-mono text-3xl font-bold tabular-nums text-ink-primary">
-              {cgpa ? cgpa.overall_cgpa.toFixed(2) : "—"}
+              {cgpa ? <AnimatedNumber value={cgpa.overall_cgpa} decimals={2} /> : "—"}
             </span>
             <span className="font-mono text-xs text-emerald tabular-nums">
               {cgpa ? `${cgpa.total_credits} cr` : ""}
             </span>
           </div>
-          <div className="mt-2 text-xs text-ink-muted truncate">
+          <div className={`mt-2 text-xs text-ink-muted truncate ${privacyBlur ? "privacy-blur" : ""}`}>
             {cgpa?.trend?.length
               ? `Latest SGPA: ${cgpa.trend[cgpa.trend.length - 1].sgpa.toFixed(2)}`
               : "Tap to simulate semester SGPA"}
@@ -314,7 +494,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span>Fees Paid</span>
             <CreditCard className="h-4 w-4 text-brass" />
           </div>
-          <div className="mt-3 font-mono text-2xl font-bold tabular-nums text-brass">
+          <div className={`mt-3 font-mono text-2xl font-bold tabular-nums text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
             ₹{totalPaid > 0 ? totalPaid.toLocaleString("en-IN") : "—"}
           </div>
           <div className="mt-2 text-xs text-ink-muted truncate">
@@ -322,6 +502,77 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </button>
       </div>
+
+      {/* Condonation Saved & Safe-Zone Metrics Strip */}
+      {subjects.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Condonation Saved
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-status-safe tabular-nums">
+              <AnimatedNumber value={studentMetrics.condonationSavedInr} prefix="₹" />
+              <span className="ml-1.5 text-[11px] font-normal text-ink-muted">Saved</span>
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+              {studentMetrics.condonationAtRiskInr > 0
+                ? `₹${studentMetrics.condonationAtRiskInr.toLocaleString("en-IN")} at risk (75–84%)`
+                : `${studentMetrics.borderlineSafeCount} borderline (85–88%)`}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Safe-Zone Ratio
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-ink-primary tabular-nums flex items-center gap-1.5">
+              <ShieldCheck className="h-4 w-4 text-emerald shrink-0" />
+              <span>
+                {studentMetrics.safeCount} / {studentMetrics.totalSubjects} Safe
+              </span>
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              Subjects currently ≥85%
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              All-Safe Streak
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-brass tabular-nums flex items-center gap-1.5">
+              <Flame className="h-4 w-4 text-brass shrink-0" />
+              <span>
+                <AnimatedNumber value={studentMetrics.safeStreakDays} /> day
+                {studentMetrics.safeStreakDays === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              Consecutive zero-&lt;85% days
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              Bunk Buffer Avg
+            </div>
+            <div className="mt-1 font-mono text-lg font-bold text-emerald tabular-nums">
+              +<AnimatedNumber value={studentMetrics.avgBufferPct} decimals={1} suffix="%" />
+            </div>
+            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              Avg cushion above 85%
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Can I Skip Today? Morning Triage Card */}
+      <MorningTriageCard
+        weekly={effectiveWeekly}
+        subjects={subjects}
+        tcbrMode={tcbrMode}
+        collapsedByDefault={isExamModeActive}
+      />
 
       {/* Main Asymmetric 12-Col Bento Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
@@ -442,12 +693,32 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   Today ({todayDay})
                 </h2>
               </div>
-              <button
-                onClick={() => onNavigate("timetable")}
-                className="font-mono text-xs text-emerald hover:underline"
-              >
-                Weekly →
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy(
+                      "dash-tt",
+                      formatTodayTimetableWhatsApp(todayDay, todaySlots)
+                    )
+                  }
+                  title="Copy Today's Timetable for WhatsApp"
+                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary active:scale-95 transition-all"
+                >
+                  {copiedKey === "dash-tt" ? (
+                    <Check className="h-3 w-3 text-emerald" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  <span>{copiedKey === "dash-tt" ? "Copied!" : "WhatsApp"}</span>
+                </button>
+                <button
+                  onClick={() => onNavigate("timetable")}
+                  className="font-mono text-xs text-emerald hover:underline"
+                >
+                  Weekly →
+                </button>
+              </div>
             </div>
 
             {todaySlots.length === 0 ? (

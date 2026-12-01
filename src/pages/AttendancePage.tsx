@@ -1,8 +1,9 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Calculator, Calendar, ChevronDown, ChevronUp, HelpCircle, Info, Minus, Plus, RotateCcw } from "lucide-react";
+import { Calculator, Calendar, ChevronDown, ChevronUp, HelpCircle, Info, Minus, Plus, RotateCcw, X } from "lucide-react";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
+import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
 import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
@@ -24,6 +25,8 @@ interface AttendancePageProps {
   selectedYearLabel?: string;
   selectedSemLabel?: string;
   onSwitchToPrevTerm?: () => void;
+  attendanceDiff?: AttendanceDiffRecord | null;
+  onDismissDiff?: () => void;
 }
 
 function formatShortDate(isoDate: string): string {
@@ -58,6 +61,8 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   selectedYearLabel,
   selectedSemLabel,
   onSwitchToPrevTerm,
+  attendanceDiff,
+  onDismissDiff,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [simDeltas, setSimDeltas] = useState<
@@ -184,6 +189,41 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Recent Attendance Updates (Live Diff) */}
+      {attendanceDiff && attendanceDiff.items.length > 0 && (
+        <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted mr-1">
+              Recent Updates
+            </span>
+            {attendanceDiff.items.map((item) => (
+              <span
+                key={item.key}
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] tabular-nums ${
+                  item.sentiment === "positive"
+                    ? "border-status-safe/40 bg-status-safe/15 text-status-safe"
+                    : item.sentiment === "negative"
+                    ? "border-status-danger/40 bg-status-danger/15 text-status-danger"
+                    : "border-hairline bg-surface-2 text-ink-primary"
+                }`}
+              >
+                {item.summaryText}
+              </span>
+            ))}
+          </div>
+          {onDismissDiff && (
+            <button
+              type="button"
+              onClick={onDismissDiff}
+              className="inline-flex items-center gap-1 self-end sm:self-auto rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-muted hover:text-ink-primary"
+            >
+              <X className="h-3 w-3" />
+              <span>Dismiss</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Header & Animated 3-Way TCBR Control */}
       <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4 pb-4 border-b border-hairline">
         <div>
@@ -450,10 +490,36 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                               {c.conducted}
                             </td>
                             <td className="py-2.5 px-3 text-right text-status-safe">
-                              {c.attended}
+                              <span>{c.attended}</span>
+                              {(() => {
+                                const diffItem = attendanceDiff?.items.find(
+                                  (d) =>
+                                    d.course_code.toUpperCase() === subj.course_code.toUpperCase() &&
+                                    d.ltps.toUpperCase() === c.ltps.toUpperCase()
+                                );
+                                if (!diffItem || diffItem.deltaAttended === 0) return null;
+                                return (
+                                  <span className="ml-1.5 rounded bg-status-safe/15 px-1 py-0.5 text-[10px] font-bold text-status-safe">
+                                    {diffItem.deltaAttended > 0 ? `+${diffItem.deltaAttended}` : diffItem.deltaAttended}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="py-2.5 px-3 text-right text-status-danger">
-                              {c.absent}
+                              <span>{c.absent}</span>
+                              {(() => {
+                                const diffItem = attendanceDiff?.items.find(
+                                  (d) =>
+                                    d.course_code.toUpperCase() === subj.course_code.toUpperCase() &&
+                                    d.ltps.toUpperCase() === c.ltps.toUpperCase()
+                                );
+                                if (!diffItem || diffItem.deltaAbsent === 0) return null;
+                                return (
+                                  <span className="ml-1.5 rounded bg-status-danger/15 px-1 py-0.5 text-[10px] font-bold text-status-danger">
+                                    {diffItem.deltaAbsent > 0 ? `+${diffItem.deltaAbsent}` : diffItem.deltaAbsent}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="py-2.5 px-3 text-right text-brass">{c.tcbr}</td>
                             <td className="py-2.5 pl-3 text-right text-ink-primary">

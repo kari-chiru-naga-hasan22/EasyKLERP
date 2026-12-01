@@ -20,6 +20,7 @@ import {
 import { StatusBadge } from "@/components/StatusBadge";
 import type {
   AttendanceSubject,
+  ExamsResponse,
   FeeCatalogResponse,
   NavRoute,
   TcbrMode,
@@ -32,12 +33,21 @@ interface CommandPaletteProps {
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
   feeCatalog: FeeCatalogResponse | null;
+  exams?: ExamsResponse | null;
   onEnsureCatalog: () => void;
+  onOpenWrapped?: () => void;
+  onOpenFreeSlots?: () => void;
+  onTogglePrivacy?: () => void;
+  onToggleExamMode?: () => void;
+  onToggleTheme?: () => void;
+  onCycleAccent?: () => void;
+  onExportIcs?: () => void;
+  onCopyTodayTimetable?: () => void;
 }
 
 interface PaletteEntry {
   id: string;
-  group: "Pages" | "Enrolled Subjects" | "Fee Price Catalog";
+  group: "Instant Actions" | "Pages" | "Enrolled Subjects" | "Exam Seating" | "Fee Price Catalog";
   title: string;
   subtitle: string;
   action: () => void;
@@ -66,7 +76,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   subjects,
   tcbrMode,
   feeCatalog,
+  exams,
   onEnsureCatalog,
+  onOpenWrapped,
+  onOpenFreeSlots,
+  onTogglePrivacy,
+  onToggleExamMode,
+  onToggleTheme,
+  onCycleAccent,
+  onExportIcs,
+  onCopyTodayTimetable,
 }) => {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -85,6 +104,116 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const entries = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();
     const list: PaletteEntry[] = [];
+
+    // 0. Instant Actions
+    const instantActions: Array<{
+      id: string;
+      keywords: string;
+      title: string;
+      subtitle: string;
+      run?: () => void;
+      rightText?: string;
+    }> = [
+      {
+        id: "act:skip-today",
+        keywords: "skip today bunk morning triage attendance",
+        title: "Can I Skip Today? (Morning Triage)",
+        subtitle: "Jump to Dashboard Morning Triage",
+        rightText: "Dashboard",
+        run: () => {
+          onNavigate("dashboard");
+          setTimeout(() => {
+            document.getElementById("morning-triage-card")?.scrollIntoView({ behavior: "smooth" });
+          }, 120);
+        },
+      },
+      {
+        id: "act:blur",
+        keywords: "blur privacy hide shoulder surfing",
+        title: "Toggle Privacy Blur Mode",
+        subtitle: "Blur CGPA, marks, fees, and identity fields",
+        rightText: "Shift + P",
+        run: onTogglePrivacy,
+      },
+      {
+        id: "act:wrapped",
+        keywords: "wrapped poster share story instagram",
+        title: "Open KL Semester Wrapped",
+        subtitle: "Generate shareable 1080×1920 / 1080×1350 PNG poster",
+        rightText: "Poster",
+        run: onOpenWrapped,
+      },
+      {
+        id: "act:free-slots",
+        keywords: "free slots friends overlap timetable gap",
+        title: "Open Free-Slot Overlap Matcher",
+        subtitle: "Compare common breaks with friends via EK1- code",
+        rightText: "Matcher",
+        run: onOpenFreeSlots,
+      },
+      {
+        id: "act:exam-mode",
+        keywords: "exam mode week dashboard seating hallticket",
+        title: "Toggle Exam Week Dashboard Mode",
+        subtitle: "Switch between regular classwork and exam focus deck",
+        rightText: "Dashboard",
+        run: onToggleExamMode,
+      },
+      {
+        id: "act:accent",
+        keywords: "theme accent palette color moss brass lavender crimson",
+        title: "Switch Studio Accent Palette",
+        subtitle: "Cycle Carbon Moss, Burnished Brass, Lavender Dusk, Crimson Slate",
+        rightText: "Palette",
+        run: onCycleAccent,
+      },
+      {
+        id: "act:dark-light",
+        keywords: "theme dark light mode appearance",
+        title: "Toggle Dark / Light Mode",
+        subtitle: "Switch between Carbon Moss Dark and Swiss Archival Light",
+        rightText: "Theme",
+        run: onToggleTheme,
+      },
+      {
+        id: "act:export-ics",
+        keywords: "export ics calendar download timetable",
+        title: "Export Timetable (.ics)",
+        subtitle: "Download recurring calendar file for Google / Apple Calendar",
+        rightText: ".ics",
+        run: onExportIcs,
+      },
+      {
+        id: "act:copy-wa",
+        keywords: "copy timetable whatsapp schedule today",
+        title: "Copy Today's Timetable for WhatsApp",
+        subtitle: "Copy formatted schedule snippet to clipboard",
+        rightText: "WhatsApp",
+        run: onCopyTodayTimetable,
+      },
+    ];
+
+    instantActions.forEach((act) => {
+      if (!act.run) return;
+      if (
+        !q ||
+        act.title.toLowerCase().includes(q) ||
+        act.keywords.includes(q) ||
+        act.subtitle.toLowerCase().includes(q)
+      ) {
+        list.push({
+          id: act.id,
+          group: "Instant Actions",
+          title: act.title,
+          subtitle: act.subtitle,
+          rightText: act.rightText,
+          action: () => {
+            act.run?.();
+            onClose();
+          },
+        });
+      }
+    });
 
     // 1. Pages
     ROUTE_LIST.forEach((r) => {
@@ -124,6 +253,34 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     });
 
+    // 2.5 Exam Seating quick jump
+    if (exams?.seating?.length && q) {
+      exams.seating.forEach((seat, idx) => {
+        const code = String(seat.course_code || seat["Course Code"] || "");
+        const name = String(seat.course_name || seat["Course Name"] || "");
+        const room = String(seat.room_no || seat["Room No"] || seat["Room"] || "");
+        const date = String(seat.exam_date || seat["Exam Date"] || "");
+        if (
+          "seating".includes(q) ||
+          code.toLowerCase().includes(q) ||
+          name.toLowerCase().includes(q) ||
+          room.toLowerCase().includes(q)
+        ) {
+          list.push({
+            id: `seat:${code}:${idx}`,
+            group: "Exam Seating",
+            title: `${code}${name ? ` · ${name}` : ""}`,
+            subtitle: `${date || "Upcoming"} · Room ${room || "—"}`,
+            rightText: room ? `Room ${room}` : "Seating",
+            action: () => {
+              onNavigate("exams");
+              onClose();
+            },
+          });
+        }
+      });
+    }
+
     // 3. Fee Price Catalog
     const catalogItems = feeCatalog?.catalog || [];
     const matchingFees = q
@@ -152,7 +309,23 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
 
     return list;
-  }, [query, subjects, tcbrMode, feeCatalog, onNavigate, onClose]);
+  }, [
+    query,
+    subjects,
+    tcbrMode,
+    feeCatalog,
+    exams,
+    onNavigate,
+    onClose,
+    onOpenWrapped,
+    onOpenFreeSlots,
+    onTogglePrivacy,
+    onToggleExamMode,
+    onToggleTheme,
+    onCycleAccent,
+    onExportIcs,
+    onCopyTodayTimetable,
+  ]);
 
   useEffect(() => {
     setSelectedIdx(0);

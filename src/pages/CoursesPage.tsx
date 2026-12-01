@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, ChevronDown, ChevronUp, ExternalLink, FileText, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { CourseMarksPredictor } from "@/components/CourseMarksPredictor";
+import { usePrivacy } from "@/context/PrivacyContext";
 import type { CourseItem, HandoutDetail } from "@/lib/types";
 
 interface CoursesPageProps {
@@ -19,6 +20,7 @@ const SEGMENT_TONES = [
 ];
 
 export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) => {
+  const { privacyBlur } = usePrivacy();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [activeHandout, setActiveHandout] = useState<CourseItem | null>(null);
   const [handoutDetail, setHandoutDetail] = useState<HandoutDetail | null>(null);
@@ -138,7 +140,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                       <span className="font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
                         Summed Internals
                       </span>
-                      <span className="font-mono font-semibold text-ink-primary tabular-nums">
+                      <span className={`font-mono font-semibold text-ink-primary tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
                         {course.total_weighted.toFixed(1)} / {course.max_weighted.toFixed(0)}{" "}
                         <span className="text-emerald">({pct}%)</span>
                       </span>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { User } from "lucide-react";
+import { usePrivacy } from "@/context/PrivacyContext";
 import type { ProfileResponse } from "@/lib/types";
 
 interface ProfilePageProps {
@@ -9,6 +10,7 @@ interface ProfilePageProps {
 }
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) => {
+  const { privacyBlur } = usePrivacy();
   const [activeTab, setActiveTab] = useState<string>("");
   const [pageByTable, setPageByTable] = useState<Record<string, number>>({});
   const [viewAllByTable, setViewAllByTable] = useState<Record<string, boolean>>({});
@@ -59,7 +61,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
         {/* Sticky Left Biodata Dossier Card */}
         <aside className="xl:col-span-4 xl:sticky xl:top-[76px] rounded-xl border border-hairline bg-surface-1 p-6">
           <div className="flex flex-col items-center text-center border-b border-hairline pb-5">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald/60 bg-canvas overflow-hidden">
+            <div className={`flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald/60 bg-canvas overflow-hidden ${privacyBlur ? "privacy-blur" : ""}`}>
               {s.photo_url && !imgError ? (
                 <img
                   src={s.photo_url}
@@ -72,7 +74,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
               )}
             </div>
             <h2 className="mt-3 font-display text-lg font-bold text-ink-primary">{s.name}</h2>
-            <div className="mt-0.5 font-mono text-xs text-brass tabular-nums">
+            <div className={`mt-0.5 font-mono text-xs text-brass tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
               University ID: {s.university_id}
             </div>
           </div>
@@ -90,7 +92,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
             ].map(([label, value]) => (
               <div key={label} className="flex items-center justify-between gap-3">
                 <dt className="text-ink-secondary">{label}</dt>
-                <dd className="font-mono text-ink-primary text-right truncate tabular-nums">
+                <dd
+                  className={`font-mono text-ink-primary text-right truncate tabular-nums ${
+                    privacyBlur && ["E-mail", "Date Of Birth"].includes(label) ? "privacy-blur" : ""
+                  }`}
+                >
                   {value || "—"}
                 </dd>
               </div>
@@ -147,7 +153,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                     <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
                       {k}
                     </div>
-                    <div className="mt-0.5 text-xs font-medium text-ink-primary">{v || "—"}</div>
+                    <div
+                      className={`mt-0.5 text-xs font-medium text-ink-primary ${
+                        privacyBlur &&
+                        /phone|mobile|email|address|aadhar|aadhaar|pan|pin|father|mother|parent|dob|birth/i.test(
+                          k
+                        )
+                          ? "privacy-blur"
+                          : ""
+                      }`}
+                    >
+                      {v || "—"}
+                    </div>
                   </div>
                 ))}
               </div>

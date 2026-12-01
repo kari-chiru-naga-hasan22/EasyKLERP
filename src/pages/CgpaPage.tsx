@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   Area,
   CartesianGrid,
@@ -10,7 +10,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check } from "lucide-react";
+import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { usePrivacy } from "@/context/PrivacyContext";
+import { launchSubtleConfetti } from "@/lib/confetti";
+import { copyToClipboard, formatResultsCgpaWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, CgpaResponse, ConsolidateMarks, CourseItem } from "@/lib/types";
 import { api } from "@/lib/api";
 import {
@@ -31,6 +35,7 @@ interface CgpaPageProps {
   activeSubjects?: AttendanceSubject[];
   activeCourses?: CourseItem[];
   studyYear?: number;
+  onOpenWrapped?: () => void;
 }
 
 const CGPA_MARKS_STORAGE_KEY = "easyklerp:cgpa_marks:v2";
@@ -42,7 +47,12 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   activeSubjects = [],
   activeCourses = [],
   studyYear = 3,
+  onOpenWrapped,
 }) => {
+  const { privacyBlur } = usePrivacy();
+  const [copiedWa, setCopiedWa] = useState(false);
+  const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
+  const prevProjRef = useRef<number | null>(null);
   // Target CGPA Solver states
   const defaultRemCredits = Math.max(20, (4 - Math.min(4, Math.max(1, studyYear))) * 40 + 20);
   const [targetCgpa, setTargetCgpa] = useState<number>(8.5);
@@ -222,6 +232,19 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
     cgpa.total_credits
   );
 
+  // Subtle confetti celebration once when What-If CGPA crosses 7.50 or 9.00
+  const projVal = whatIfProj.newCgpa;
+  if (prevProjRef.current !== null && projVal !== prevProjRef.current) {
+    if (prevProjRef.current < 7.5 && projVal >= 7.5 && !celebratedRef.current.p75) {
+      celebratedRef.current.p75 = true;
+      launchSubtleConfetti();
+    } else if (prevProjRef.current < 9.0 && projVal >= 9.0 && !celebratedRef.current.p90) {
+      celebratedRef.current.p90 = true;
+      launchSubtleConfetti();
+    }
+  }
+  prevProjRef.current = projVal;
+
   const targetSolver = solveTargetCgpa(
     effectiveBaseCgpa,
     effectiveBaseCredits,
@@ -277,11 +300,44 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
-          <span className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-brass">
-            CGPA: <strong>{effectiveBaseCgpa.toFixed(2)}</strong> ({effectiveBaseCredits} cr)
+          {onOpenWrapped && (
+            <button
+              type="button"
+              onClick={onOpenWrapped}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-emerald font-semibold hover:bg-emerald/20 active:scale-95 transition-all"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>KL Wrapped</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              const latestSgpa = cgpa.trend?.length ? cgpa.trend[cgpa.trend.length - 1].sgpa : null;
+              const ok = await copyToClipboard(
+                formatResultsCgpaWhatsApp({
+                  title: "KL CGPA & Academic Summary",
+                  cgpa: effectiveBaseCgpa,
+                  sgpa: latestSgpa,
+                  cgpaData: cgpa,
+                })
+              );
+              if (ok) {
+                setCopiedWa(true);
+                setTimeout(() => setCopiedWa(false), 2000);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary hover:bg-surface-2 active:scale-95 transition-all"
+            title="Copy CGPA summary for WhatsApp"
+          >
+            {copiedWa ? <Check className="h-3.5 w-3.5 text-emerald" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copiedWa ? "Copied!" : "WhatsApp"}</span>
+          </button>
+          <span className={`rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
+            CGPA: <strong><AnimatedNumber value={effectiveBaseCgpa} decimals={2} /></strong> ({effectiveBaseCredits} cr)
           </span>
-          <span className="rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary">
-            Eq: <strong>{eqPct.toFixed(2)}%</strong>
+          <span className={`rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary ${privacyBlur ? "privacy-blur" : ""}`}>
+            Eq: <strong><AnimatedNumber value={eqPct} decimals={2} suffix="%" /></strong>
           </span>
           <span className="rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-emerald font-semibold">
             {degreeClass}

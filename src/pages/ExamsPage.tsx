@@ -18,8 +18,16 @@ import {
   AlertCircle,
   Award,
   Calendar,
+  Check,
+  Copy,
   GraduationCap,
 } from "lucide-react";
+import { usePrivacy } from "@/context/PrivacyContext";
+import {
+  copyToClipboard,
+  formatResultsCgpaWhatsApp,
+  formatSeatingWhatsApp,
+} from "@/lib/whatsappCopy";
 import type {
   AnswerScriptItem,
   ExamsResponse,
@@ -63,6 +71,16 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
   // Search state for End Exam Results & Exam Seating Room
   const [resultsSearch, setResultsSearch] = useState<string>("");
   const [seatingSearch, setSeatingSearch] = useState<string>("");
+  const [copiedWaKey, setCopiedWaKey] = useState<string | null>(null);
+  const { privacyBlur } = usePrivacy();
+
+  const handleCopyWa = async (key: string, text: string) => {
+    const ok = await copyToClipboard(text);
+    if (ok) {
+      setCopiedWaKey(key);
+      setTimeout(() => setCopiedWaKey(null), 2000);
+    }
+  };
 
   // Booklet modal state
   const [activeBooklet, setActiveBooklet] = useState<{
@@ -421,17 +439,32 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   </div>
                 </div>
               </div>
-              <div
-                className={`rounded-lg border px-4 py-2.5 text-right font-mono ${
-                  isUpcoming ? "border-brass/40 bg-canvas" : "border-hairline bg-surface-2"
-                }`}
-              >
-                <div className="text-[10px] uppercase tracking-wider text-ink-muted">
-                  {type || "Allotted Room"}
-                </div>
-                <div className="text-lg font-bold text-ink-primary tabular-nums">
-                  {room ? `Room ${room}` : "—"}
-                  {seat ? ` · Seat ${seat}` : ""}
+              <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => handleCopyWa("seating-banner", formatSeatingWhatsApp(first))}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-2 font-mono text-[11px] text-ink-primary hover:border-emerald/50 active:scale-95 transition-all"
+                  title="Copy seating details for WhatsApp"
+                >
+                  {copiedWaKey === "seating-banner" ? (
+                    <Check className="h-3.5 w-3.5 text-emerald" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedWaKey === "seating-banner" ? "Copied!" : "WhatsApp"}</span>
+                </button>
+                <div
+                  className={`rounded-lg border px-4 py-2.5 text-right font-mono ${
+                    isUpcoming ? "border-brass/40 bg-canvas" : "border-hairline bg-surface-2"
+                  }`}
+                >
+                  <div className="text-[10px] uppercase tracking-wider text-ink-muted">
+                    {type || "Allotted Room"}
+                  </div>
+                  <div className="text-lg font-bold text-ink-primary tabular-nums">
+                    {room ? `Room ${room}` : "—"}
+                    {seat ? ` · Seat ${seat}` : ""}
+                  </div>
                 </div>
               </div>
             </div>
@@ -970,8 +1003,32 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
             {(exams?.end_results_summary?.sgpa || exams?.end_results_summary?.registered_credits || (exams?.end_results && exams.end_results.length > 0)) && (
               <div className="pt-3 border-t border-hairline grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-lg border border-emerald/30 bg-emerald/5 p-3">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-emerald">Semester SGPA</div>
-                  <div className="mt-1 font-mono text-2xl font-bold text-emerald">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-emerald">Semester SGPA</div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyWa(
+                          "results-wa",
+                          formatResultsCgpaWhatsApp({
+                            title: `KL End Exam Results (${currentYearLabel} · ${currentSemLabel})`,
+                            sgpa: exams?.end_results_summary?.sgpa,
+                            endResults: filteredResults,
+                          })
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-emerald/30 bg-surface-1 px-1.5 py-0.5 font-mono text-[10px] text-emerald hover:bg-emerald/10 active:scale-95 transition-all"
+                      title="Copy results summary for WhatsApp"
+                    >
+                      {copiedWaKey === "results-wa" ? (
+                        <Check className="h-2.5 w-2.5" />
+                      ) : (
+                        <Copy className="h-2.5 w-2.5" />
+                      )}
+                      <span>{copiedWaKey === "results-wa" ? "Copied!" : "WhatsApp"}</span>
+                    </button>
+                  </div>
+                  <div className={`mt-1 font-mono text-2xl font-bold text-emerald ${privacyBlur ? "privacy-blur" : ""}`}>
                     {exams?.end_results_summary?.sgpa !== null && exams?.end_results_summary?.sgpa !== undefined
                       ? exams.end_results_summary.sgpa.toFixed(2)
                       : "—"}
@@ -1123,10 +1180,10 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                               {name}
                             </span>
                           </td>
-                          <td className="px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums">
+                          <td className={`px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
                             {internalMarks !== undefined && internalMarks !== null && internalMarks !== "" ? internalMarks : "—"}
                           </td>
-                          <td className="px-4 py-3.5 text-right">
+                          <td className={`px-4 py-3.5 text-right ${privacyBlur ? "privacy-blur" : ""}`}>
                             <div className="flex flex-col items-end">
                               <span className="font-mono font-bold text-ink-primary tabular-nums">
                                 {externalMarks !== undefined && externalMarks !== null && externalMarks !== "" ? externalMarks : "—"}
@@ -1147,7 +1204,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums">
+                          <td className={`px-4 py-3.5 text-right font-mono font-bold text-ink-primary tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
                             {totalMarks !== undefined && totalMarks !== null && totalMarks !== "" ? (
                               <span className="text-emerald font-bold">{totalMarks}</span>
                             ) : (

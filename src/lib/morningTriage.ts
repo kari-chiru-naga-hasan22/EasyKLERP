@@ -1,0 +1,260 @@
+import { getComponentWeight, simulateAttendance } from "./attendanceMath";
+import { getIstDateParts, getSlotTimeRange } from "./periodTimings";
+import type {
+  AttendanceStatus,
+  AttendanceSubject,
+  TcbrMode,
+  TimetableSlot,
+} from "./types";
+
+export type TriageVerdict = "safe_to_skip" | "borderline" | "must_attend" | "unmatched";
+
+export interface TriageSlotItem {
+  id: string;
+  slot: TimetableSlot;
+  courseCode: string;
+  courseName: string;
+  ltps: string;
+  periods: number;
+  startTime: string;
+  endTime: string;
+  startMin: number;
+  endMin: number;
+  isEnded: boolean;
+  isLive: boolean;
+  matched: boolean;
+  currentPct: number;
+  ifSkippedPct: number;
+  deltaPct: number;
+  verdict: TriageVerdict;
+}
+
+export interface TriageDayPlan {
+  targetDayKey: string;
+  isTomorrowPreview: boolean;
+  isSunday: boolean;
+  allEndedToday: boolean;
+  slots: TriageSlotItem[];
+}
+
+export interface CombinedSubjectImpact {
+  courseCode: string;
+  courseName: string;
+  currentPct: number;
+  afterPct: number;
+  status: AttendanceStatus;
+  totalPeriodsSkipped: number;
+  componentsSkipped: string[];
+}
+
+const ORDERED_DAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
+
+export function inferSlotLtps(slot: TimetableSlot): string {
+  if (slot.ltps && ["L", "T", "P", "S"].includes(slot.ltps.toUpperCase())) {
+    return slot.ltps.toUpperCase();
+  }
+  const m = (slot.label || "").match(/\(([LTPS])\)/i);
+  if (m) return m[1].toUpperCase();
+  return "L";
+}
+
+export function getSlotPeriods(slot: TimetableSlot): number {
+  if (typeof slot.periods === "number" && slot.periods > 0) {
+    return slot.periods;
+  }
+  if (slot.period_end >= slot.period_start && slot.period_start > 0) {
+    return slot.period_end - slot.period_start + 1;
+  }
+  return 1;
+}
+
+export function classifyTriageVerdict(
+  currentPct: number,
+  ifSkippedPct: number
+): TriageVerdict {
+  if (ifSkippedPct >= 85) return "safe_to_skip";
+  if (ifSkippedPct < 75 || currentPct >= 85) return "must_attend";
+  return "borderline";
+}
+
+export function buildMorningTriagePlan(
+  weekly: Record<string, TimetableSlot[]> | undefined | null,
+  subjects: AttendanceSubject[],
+  tcbrMode: TcbrMode,
+  options: { now?: Date; forceTomorrow?: boolean } = {}
+): TriageDayPlan {
+  const now = options.now ?? new Date();
+  const { dayKey, dayIndex, minutesOfDay } = getIstDateParts(now);
+  const isSunday = dayKey === "SUN";
+
+  const subjectMap = new Map<string, AttendanceSubject>();
+  for (const s of subjects) {
+    subjectMap.set(s.course_code.trim().toUpperCase(), s);
+  }
+
+  const todayRaw =
+    !isSunday && weekly?.[dayKey]
+      ? [...weekly[dayKey]].sort(
+          (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
+        )
+      : [];
+
+  const allEndedToday =
+    isSunday ||
+    todayRaw.length === 0 ||
+    todayRaw.every((s) => {
+      const { endMin } = getSlotTimeRange(s);
+      return endMin >= 0 && minutesOfDay >= endMin;
+    });
+
+  const useTomorrow = Boolean(options.forceTomorrow) || isSunday || allEndedToday;
+
+  let targetDayKey: string = dayKey;
+  if (useTomorrow) {
+    // Next instructional day (Sun -> Mon, Sat -> Mon, Mon..Fri -> next day)
+    const nextIdx = dayIndex === 6 || dayIndex === 0 ? 1 : dayIndex + 1;
+    targetDayKey = ORDERED_DAYS[nextIdx];
+  }
+
+  const rawSlots =
+    weekly?.[targetDayKey]
+      ? [...weekly[targetDayKey]].sort(
+          (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
+        )
+      : [];
+
+  const slots: TriageSlotItem[] = rawSlots.map((slot, idx) => {
+    const code = (slot.course_code || "").trim().toUpperCase();
+    const ltps = inferSlotLtps(slot);
+    const periods = getSlotPeriods(slot);
+    const { startTime, endTime, startMin, endMin } = getSlotTimeRange(slot);
+    const isEnded = !useTomorrow && endMin >= 0 && minutesOfDay >= endMin;
+    const isLive =
+      !useTomorrow && startMin >= 0 && endMin >= 0 && minutesOfDay >= startMin && minutesOfDay < endMin;
+
+    const subject = subjectMap.get(code);
+    if (!subject) {
+      return {
+        id: `${targetDayKey}-${idx}-${code}-${slot.period_start}`,
+        slot,
+        courseCode: code,
+        courseName: slot.course_name || code,
+        ltps,
+        periods,
+        startTime,
+        endTime,
+        startMin,
+        endMin,
+        isEnded,
+        isLive,
+        matched: false,
+        currentPct: 0,
+        ifSkippedPct: 0,
+        deltaPct: 0,
+        verdict: "unmatched",
+      };
+    }
+
+    const baseMetrics = subject.modes[tcbrMode];
+    const currentPct = baseMetrics.percentage;
+    const sim = simulateAttendance(baseMetrics, {
+      [ltps]: { attend: 0, skip: periods },
+    });
+    const ifSkippedPct = sim.percentage;
+    const verdict = classifyTriageVerdict(currentPct, ifSkippedPct);
+
+    return {
+      id: `${targetDayKey}-${idx}-${code}-${slot.period_start}`,
+      slot,
+      courseCode: subject.course_code,
+      courseName: subject.course_name || slot.course_name || subject.course_code,
+      ltps,
+      periods,
+      startTime,
+      endTime,
+      startMin,
+      endMin,
+      isEnded,
+      isLive,
+      matched: true,
+      currentPct,
+      ifSkippedPct,
+      deltaPct: ifSkippedPct - currentPct,
+      verdict,
+    };
+  });
+
+  return {
+    targetDayKey,
+    isTomorrowPreview: useTomorrow,
+    isSunday,
+    allEndedToday,
+    slots,
+  };
+}
+
+export function simulateSelectedSlotsImpact(
+  slots: TriageSlotItem[],
+  selectedIds: Set<string>,
+  subjects: AttendanceSubject[],
+  tcbrMode: TcbrMode
+): CombinedSubjectImpact[] {
+  const subjectMap = new Map<string, AttendanceSubject>();
+  for (const s of subjects) {
+    subjectMap.set(s.course_code.trim().toUpperCase(), s);
+  }
+
+  const perSubjectDeltas = new Map<
+    string,
+    {
+      subject: AttendanceSubject;
+      deltas: Record<string, { attend: number; skip: number }>;
+      totalPeriods: number;
+      comps: Set<string>;
+    }
+  >();
+
+  for (const item of slots) {
+    if (!selectedIds.has(item.id) || !item.matched) continue;
+    const key = item.courseCode.trim().toUpperCase();
+    const subject = subjectMap.get(key);
+    if (!subject) continue;
+
+    let entry = perSubjectDeltas.get(key);
+    if (!entry) {
+      entry = {
+        subject,
+        deltas: {},
+        totalPeriods: 0,
+        comps: new Set(),
+      };
+      perSubjectDeltas.set(key, entry);
+    }
+
+    // Ensure valid LTPS weight lookup
+    const ltps = getComponentWeight(item.ltps) ? item.ltps : "L";
+    if (!entry.deltas[ltps]) {
+      entry.deltas[ltps] = { attend: 0, skip: 0 };
+    }
+    entry.deltas[ltps].skip += item.periods;
+    entry.totalPeriods += item.periods;
+    entry.comps.add(`${ltps}×${item.periods}`);
+  }
+
+  const results: CombinedSubjectImpact[] = [];
+  for (const entry of perSubjectDeltas.values()) {
+    const baseMetrics = entry.subject.modes[tcbrMode];
+    const sim = simulateAttendance(baseMetrics, entry.deltas);
+    results.push({
+      courseCode: entry.subject.course_code,
+      courseName: entry.subject.course_name,
+      currentPct: baseMetrics.percentage,
+      afterPct: sim.percentage,
+      status: sim.status,
+      totalPeriodsSkipped: entry.totalPeriods,
+      componentsSkipped: Array.from(entry.comps),
+    });
+  }
+
+  return results;
+}

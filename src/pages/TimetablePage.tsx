@@ -1,8 +1,9 @@
-import React from "react";
-import { CalendarPlus, Clock } from "lucide-react";
+import React, { useState } from "react";
+import { CalendarPlus, Check, Clock, Copy, Users } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
 import { downloadTimetableIcs } from "@/lib/icsExport";
+import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
 
 interface TimetablePageProps {
@@ -12,6 +13,7 @@ interface TimetablePageProps {
   calendarConfig?: AcademicCalendarConfig;
   yearLabel?: string;
   semLabel?: string;
+  onOpenFreeSlots?: () => void;
 }
 
 const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -35,7 +37,9 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
   calendarConfig,
   yearLabel = "2026-2027",
   semLabel = "Even Sem",
+  onOpenFreeSlots,
 }) => {
+  const [copiedWa, setCopiedWa] = useState(false);
   const attMap = new Map(subjects.map((s) => [s.course_code, s.modes[tcbrMode]]));
   const activeCal =
     calendarConfig || getAcademicCalendarConfig(`${yearLabel}|${semLabel}`, "ug_sem_y3_y4");
@@ -59,11 +63,38 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             Time Tables
           </h1>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          {onOpenFreeSlots && (
+            <button
+              type="button"
+              onClick={onOpenFreeSlots}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-brass/40 bg-brass/10 px-3 py-1.5 text-xs font-mono font-semibold text-brass hover:bg-brass/20 active:scale-95 transition-all shadow-sm"
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>Find Free Slots with Friends</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await copyToClipboard(
+                formatTodayTimetableWhatsApp(timetable.today_day, timetable.today)
+              );
+              if (ok) {
+                setCopiedWa(true);
+                setTimeout(() => setCopiedWa(false), 2000);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-surface-1 px-3 py-1.5 text-xs font-mono font-semibold text-ink-primary hover:bg-surface-2 active:scale-95 transition-all shadow-sm"
+            title="Copy today's timetable for WhatsApp"
+          >
+            {copiedWa ? <Check className="h-3.5 w-3.5 text-emerald" /> : <Copy className="h-3.5 w-3.5" />}
+            <span>{copiedWa ? "Copied!" : "Copy Today (WhatsApp)"}</span>
+          </button>
           <button
             type="button"
             onClick={() => downloadTimetableIcs(timetable, activeCal, yearLabel, semLabel)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-xs font-mono font-semibold text-emerald hover:bg-emerald/20 transition-colors shadow-sm"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-xs font-mono font-semibold text-emerald hover:bg-emerald/20 active:scale-95 transition-all shadow-sm"
             title="Download recurring .ics calendar with holiday & exam exclusions"
           >
             <CalendarPlus className="h-3.5 w-3.5" />
