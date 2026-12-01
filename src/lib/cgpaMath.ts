@@ -27,9 +27,18 @@ export interface GradeCourseInput {
 export interface WhatIfCourseItem {
   course_code: string;
   course_name: string;
-  credits: number;
+  credits: number | null;
+  officialCredits?: number | null;
   grade: KlGrade;
   isCustom?: boolean;
+  isOfficial?: boolean;
+  isPublished?: boolean;
+}
+
+export function formatCredits(credits: number | null | undefined): string {
+  if (credits === null || credits === undefined || Number.isNaN(credits)) return "—";
+  const rounded = Math.round(credits * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
 export function getGradePoints(grade: string, explicitPoints?: number): number {
@@ -159,25 +168,49 @@ export function computeWhatIfProjection(
   equivalentPct: number;
   classification: string;
 } {
-  const base = computeCreditWeightedGpa(completedCourses);
-  const baseCredits = base.totalCredits > 0 ? base.totalCredits : fallbackCredits;
-  const basePoints = base.totalCredits > 0 ? base.totalPoints : fallbackCgpa * fallbackCredits;
+  // Prevent double-counting: if any whatIfCourse already exists in completedCourses
+  // (e.g. end-sem results already published), replace those course entries in the simulation
+  // rather than adding them a second time.
+  const whatIfCodes = new Set(
+    whatIfCourses
+      .map((c) => (c.course_code || "").trim().toUpperCase())
+      .filter(Boolean)
+  );
+  const dedupedCompleted = deduplicateCourses(completedCourses);
+  const nonOverlappingCompleted = dedupedCompleted.filter(
+    (c) => !whatIfCodes.has((c.course_code || "").trim().toUpperCase())
+  );
+
+  const fullBase = computeCreditWeightedGpa(completedCourses);
+  const nonOverlapBase = computeCreditWeightedGpa(nonOverlappingCompleted);
+
+  const hasRawCompleted = fullBase.totalCredits > 0;
+  const baseCredits = hasRawCompleted ? fullBase.totalCredits : fallbackCredits;
+  const basePoints = hasRawCompleted ? fullBase.totalPoints : fallbackCgpa * fallbackCredits;
   const baseCgpa = baseCredits > 0 ? Math.round((basePoints / baseCredits) * 100) / 100 : 0;
+
+  const simBaseCredits = hasRawCompleted ? nonOverlapBase.totalCredits : fallbackCredits;
+  const simBasePoints = hasRawCompleted
+    ? nonOverlapBase.totalPoints
+    : fallbackCgpa * fallbackCredits;
 
   let semCredits = 0;
   let semPoints = 0;
   for (const c of whatIfCourses) {
+    if (c.credits === null || c.credits === undefined) continue;
     const cr = Math.max(0, Number(c.credits) || 0);
-    if (cr <= 0) continue;
+    if (cr <= 0) continue; // 0-credit courses contribute 0 to numerator and denominator
     const gp = KL_GRADE_POINTS[c.grade] ?? 0;
     semCredits += cr;
     semPoints += cr * gp;
   }
 
   const semSgpa = semCredits > 0 ? Math.round((semPoints / semCredits) * 100) / 100 : 0;
-  const totalCredits = baseCredits + semCredits;
+  const totalCredits = simBaseCredits + semCredits;
   const newCgpa =
-    totalCredits > 0 ? Math.round(((basePoints + semPoints) / totalCredits) * 100) / 100 : baseCgpa;
+    totalCredits > 0
+      ? Math.round(((simBasePoints + semPoints) / totalCredits) * 100) / 100
+      : baseCgpa;
   const delta = Math.round((newCgpa - baseCgpa) * 100) / 100;
 
   return {

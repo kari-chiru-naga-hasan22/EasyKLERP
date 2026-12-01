@@ -18,12 +18,12 @@ const VERDICT_BADGE: Record<
   TriageVerdict,
   { label: string; className: string }
 > = {
-  safe_to_skip: {
+  safe: {
     label: "Safe to Skip",
     className: "border-status-safe/40 bg-status-safe/15 text-status-safe",
   },
-  borderline: {
-    label: "Borderline (Condonation)",
+  condoned: {
+    label: "Condoned",
     className: "border-status-warn/40 bg-status-warn/15 text-status-warn",
   },
   must_attend: {
@@ -87,8 +87,16 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
     [plan.slots, selectedIds, subjects, tcbrMode]
   );
 
-  const safeSlotsCount = plan.slots.filter((s) => s.verdict === "safe_to_skip").length;
-  const mustAttendCount = plan.slots.filter((s) => s.verdict === "must_attend").length;
+  const summaryParts: string[] = [];
+  if (plan.safeCount > 0) summaryParts.push(`${plan.safeCount} safe to skip`);
+  if (plan.condonedCount > 0) summaryParts.push(`${plan.condonedCount} condoned`);
+  if (plan.mustAttendCount > 0) summaryParts.push(`${plan.mustAttendCount} must attend`);
+  const summaryText =
+    plan.slots.length === 0
+      ? `No classes scheduled for ${plan.targetDayKey}`
+      : summaryParts.length > 0
+      ? summaryParts.join(" · ")
+      : `${plan.slots.length} scheduled`;
 
   return (
     <div
@@ -117,9 +125,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-ink-muted font-mono tabular-nums mt-0.5">
-              {plan.slots.length === 0
-                ? `No classes scheduled for ${plan.targetDayKey}`
-                : `${safeSlotsCount} safe to skip · ${mustAttendCount} must attend`}
+              {summaryText}
             </p>
           </div>
         </div>

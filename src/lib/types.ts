@@ -112,6 +112,7 @@ export interface CourseItem {
   course_name: string;
   faculty: string;
   handout_url: string;
+  credits?: number | null;
   handout_summary?: string[];
   handout_detail?: HandoutDetail;
   components: InternalComponent[];

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { calculateSubjectModeMetrics } from "../attendanceMath";
-import { buildMorningTriagePlan, simulateSelectedSlotsImpact } from "../morningTriage";
+import {
+  buildMorningTriagePlan,
+  classifyTriageVerdict,
+  simulateSelectedSlotsImpact,
+} from "../morningTriage";
 import type { AttendanceSubject, TimetableSlot } from "../types";
 
 function makeSubject(
@@ -37,10 +41,26 @@ function makeSubject(
 }
 
 describe("morningTriage", () => {
-  it("computes exact 100/100/50/25 ceiling drop for single slot and multi-component L+P full-day skip", () => {
+  it("classifies 3-tier Safe / Condoned / Must Attend thresholds strictly by afterSkipPct", () => {
+    expect(classifyTriageVerdict(91, 89)).toBe("safe");
+    expect(classifyTriageVerdict(85, 83)).toBe("condoned");
+    expect(classifyTriageVerdict(87, 84)).toBe("condoned");
+    expect(classifyTriageVerdict(77, 75)).toBe("condoned");
+    expect(classifyTriageVerdict(76, 74)).toBe("must_attend");
+  });
+
+  it("computes exact 100/100/50/25 ceiling drop, summary counts, and multi-component L+P skip", () => {
     const subj = makeSubject("24SC2006", [
       { ltps: "L", conducted: 20, attended: 18 }, // 1800 / 2000
       { ltps: "P", conducted: 10, attended: 8 },  // 400 / 500 -> total 2200 / 2500 = 88%
+    ]);
+
+    const subjDropCondoned = makeSubject("24EC3112", [
+      { ltps: "L", conducted: 30, attended: 26 }, // 26/30 = 86.67% -> 87%; skip 1 -> 26/31 = 83.87% -> 84% (Condoned)
+    ]);
+
+    const subjMustAttend = makeSubject("24CC3026", [
+      { ltps: "L", conducted: 25, attended: 19 }, // 19/25 = 76%; skip 1 -> 19/26 = 73.07% -> 74% (Must Attend)
     ]);
 
     const weekly: Record<string, TimetableSlot[]> = {
@@ -57,6 +77,28 @@ describe("morningTriage", () => {
           ltps: "L",
         },
         {
+          period_start: 4,
+          period_end: 4,
+          periods: 1,
+          start_time: "10:10",
+          end_time: "11:00",
+          course_code: "24EC3112",
+          label: "24EC3112 (L)",
+          room: "C-201",
+          ltps: "L",
+        },
+        {
+          period_start: 5,
+          period_end: 5,
+          periods: 1,
+          start_time: "11:10",
+          end_time: "12:00",
+          course_code: "24CC3026",
+          label: "24CC3026 (L)",
+          room: "L-108",
+          ltps: "L",
+        },
+        {
           period_start: 7,
           period_end: 8,
           periods: 2,
@@ -70,26 +112,37 @@ describe("morningTriage", () => {
       ],
     };
 
-    // Tuesday 07:30 IST (02:00 UTC)
-    const tuesdayMorning = new Date("2026-12-01T02:00:00.000Z");
-    const plan = buildMorningTriagePlan(weekly, [subj], "official", { now: tuesdayMorning });
+    const tuesdayMorning = new Date("2026-12-01T02:00:00.000Z"); // 07:30 IST
+    const plan = buildMorningTriagePlan(
+      weekly,
+      [subj, subjDropCondoned, subjMustAttend],
+      "official",
+      { now: tuesdayMorning }
+    );
+
     expect(plan.targetDayKey).toBe("TUE");
-    expect(plan.slots).toHaveLength(2);
+    expect(plan.slots).toHaveLength(4);
+    expect(plan.safeCount).toBe(2);
+    expect(plan.condonedCount).toBe(1);
+    expect(plan.mustAttendCount).toBe(1);
 
-    // Skipping 1 L period: 2200 / (2500 + 100) = 84.615% -> ceil = 85% -> Safe to Skip
-    expect(plan.slots[0].currentPct).toBe(88);
     expect(plan.slots[0].ifSkippedPct).toBe(85);
-    expect(plan.slots[0].verdict).toBe("safe_to_skip");
+    expect(plan.slots[0].verdict).toBe("safe");
 
-    // Skipping 2 P periods: 2200 / (2500 + 2*50) = 84.615% -> ceil = 85% -> Safe to Skip
-    expect(plan.slots[1].ifSkippedPct).toBe(85);
-    expect(plan.slots[1].verdict).toBe("safe_to_skip");
+    expect(plan.slots[1].currentPct).toBe(87);
+    expect(plan.slots[1].ifSkippedPct).toBe(84);
+    expect(plan.slots[1].verdict).toBe("condoned");
 
-    // Full-day combined skip (1 L + 2 P = +200 weighted conducted): 2200 / 2700 = 81.48% -> ceil = 82%
+    expect(plan.slots[2].currentPct).toBe(76);
+    expect(plan.slots[2].ifSkippedPct).toBe(74);
+    expect(plan.slots[2].verdict).toBe("must_attend");
+
+    // Full-day combined skip for 24SC2006 (1 L + 2 P = +200 weighted conducted): 2200 / 2700 = 81.48% -> 82% (warn / condoned)
+    const scSlots = plan.slots.filter((s) => s.courseCode === "24SC2006");
     const combined = simulateSelectedSlotsImpact(
       plan.slots,
-      new Set(plan.slots.map((s) => s.id)),
-      [subj],
+      new Set(scSlots.map((s) => s.id)),
+      [subj, subjDropCondoned, subjMustAttend],
       "official"
     );
     expect(combined).toHaveLength(1);

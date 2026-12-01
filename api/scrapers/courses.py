@@ -7,11 +7,42 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
-from . import COURSE_NAMES, KLERP_BASE_URL, clean_text, extract_csrf, parse_generic_table, safe_float
+from . import (
+    COURSE_NAMES,
+    FALLBACK_ACADEMIC_YEARS,
+    FALLBACK_SEMESTERS,
+    KLERP_BASE_URL,
+    clean_text,
+    extract_csrf,
+    fetch_paginated_grid,
+    make_soup,
+    parse_generic_table,
+    safe_float,
+)
+from .profile import PROFILE_URL, parse_tab_content
 
 INTERNALS_URL = "index.php?r=studentinfo%2Fstudentendexamresult%2Fgetstudentinternalmarks"
 HANDOUTS_URL = "index.php?r=studentinfo%2Fstudentcoursemappingmasterinfoview%2Fgetstudentcourseshandouts"
 HANDOUTS_AJAX_URL = "index.php?r=studentinfo%2Fstudentcoursemappingmasterinfoview%2Fgetstudentcourseshandoutsbyid"
+
+
+def parse_exact_credits(value: Any) -> float | None:
+    """
+    Parse exact KLERP credits as a float, preserving decimals (e.g. 4.5, 1.5)
+    and 0.0 (never treating 0 as falsy or fabricating a default).
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        val = float(value)
+        return val if val >= 0 else None
+    text = clean_text(value)
+    if not text or text in ("-", "--", "N/A", "NA", "Nil", "NIL"):
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)", text)
+    if not m:
+        return None
+    return float(m.group(1))
 
 # Standard KLERP component weights & max marks fallback when unfinalized (-1 or 0)
 COMPONENT_DEFAULTS: dict[str, dict[str, float]] = {
@@ -184,6 +215,67 @@ async def fetch_handout_content(client, url: str) -> dict[str, Any]:
     return parse_handout_content(res.text)
 
 
+async def _fetch_profile_term_credits(
+    client,
+    year_label: str,
+    sem_label: str,
+) -> dict[str, float]:
+    """
+    Fallback credit lookup from Student Profile -> Courses tab, matching strictly
+    on (academic_year, semester, course_code).
+    """
+    credits_by_code: dict[str, float] = {}
+    try:
+        res = await client.get(PROFILE_URL)
+        soup = make_soup(res.text)
+        tab_container = soup.find(class_="cst-tabs") or soup.find("ul", class_="nav-tabs")
+        courses_tab_url = ""
+        if tab_container:
+            for el in tab_container.find_all(["button", "a"]):
+                label = clean_text(el.get_text())
+                href = (el.get("href") or el.get("data-href") or "").strip()
+                if "course" in label.lower() and href and not href.startswith("#"):
+                    courses_tab_url = urljoin(f"{KLERP_BASE_URL}/", href)
+                    break
+        if not courses_tab_url:
+            return credits_by_code
+
+        t_res = await client.get(courses_tab_url)
+        if getattr(t_res, "status_code", 200) != 200:
+            return credits_by_code
+        pages = await fetch_paginated_grid(client, t_res.text, max_pages=6)
+        norm_year = clean_text(year_label).lower()
+        norm_sem = clean_text(sem_label).lower()
+
+        for page_html in pages:
+            content = parse_tab_content(page_html)
+            for tbl in content.get("tables", []):
+                for row in tbl.get("rows", []):
+                    row_year = clean_text(
+                        row.get("Academic Year") or row.get("Acad Year") or row.get("Year") or ""
+                    ).lower()
+                    row_sem = clean_text(
+                        row.get("Semester") or row.get("Sem") or ""
+                    ).lower()
+                    if norm_year and row_year and norm_year != row_year:
+                        continue
+                    if norm_sem and row_sem and norm_sem != row_sem:
+                        continue
+                    code = clean_text(
+                        row.get("Course Code") or row.get("Coursecode") or row.get("Code") or ""
+                    ).upper()
+                    if not code:
+                        continue
+                    cr = parse_exact_credits(
+                        row.get("Credits") if "Credits" in row else row.get("Credit") if "Credit" in row else row.get("Cr")
+                    )
+                    if cr is not None:
+                        credits_by_code[code] = cr
+    except Exception:
+        return credits_by_code
+    return credits_by_code
+
+
 async def fetch_courses_and_internals(
     client,
     year_id: str = "",
@@ -200,6 +292,21 @@ async def fetch_courses_and_internals(
 
     int_html = int_page.text
     hand_html = hand_page.text
+
+    # Resolve year & semester labels for strict Profile -> Courses matching if needed
+    year_label = next((y["label"] for y in FALLBACK_ACADEMIC_YEARS if y["id"] == target_year), "")
+    sem_label = next((s["label"] for s in FALLBACK_SEMESTERS if s["id"] == target_sem), "")
+    hand_init_soup = make_soup(hand_html)
+    ay_sel = hand_init_soup.find("select", id=lambda i: i and "academicyear" in i.lower())
+    if ay_sel:
+        opt = ay_sel.find("option", value=target_year)
+        if opt:
+            year_label = clean_text(opt.get_text())
+    sem_sel = hand_init_soup.find("select", id=lambda i: i and "semester" in i.lower())
+    if sem_sel:
+        opt = sem_sel.find("option", value=target_sem)
+        if opt:
+            sem_label = clean_text(opt.get_text())
 
     int_csrf = extract_csrf(int_html)
     hand_csrf = extract_csrf(hand_html)
@@ -239,13 +346,21 @@ async def fetch_courses_and_internals(
 
     courses_map: dict[str, dict[str, Any]] = {}
 
-    # 1. Parse Handouts table
-    hand_soup = BeautifulSoup(hand_html, "html.parser")
+    # 1. Parse Handouts table (check header-based Credits column if present)
+    hand_soup = make_soup(hand_html)
     for table in hand_soup.find_all("table"):
-        for tr in table.find_all("tr")[1:]:
+        headers, rows = parse_generic_table(table)
+        header_norms = [clean_text(h).lower() for h in headers]
+        credit_col_key = None
+        for idx, hn in enumerate(header_norms):
+            if hn in ("credits", "credit", "cr", "course credits"):
+                credit_col_key = headers[idx]
+                break
+
+        for tr_idx, tr in enumerate(table.find_all("tr")[1:]):
             tds = tr.find_all("td")
             if len(tds) >= 6:
-                code = clean_text(tds[1].get_text())
+                code = clean_text(tds[1].get_text()).upper()
                 name = clean_text(tds[2].get_text())
                 if (not name or name == code) and code in COURSE_NAMES:
                     name = COURSE_NAMES[code]
@@ -256,24 +371,38 @@ async def fetch_courses_and_internals(
                 faculty = clean_text(tds[5].get_text())
                 a = tr.find("a", href=True)
                 handout_href = urljoin(f"{KLERP_BASE_URL}/", a["href"]) if a else ""
+
+                row_credits: float | None = None
+                if credit_col_key and tr_idx < len(rows):
+                    row_credits = parse_exact_credits(rows[tr_idx].get(credit_col_key))
+
                 courses_map[code] = {
                     "course_code": code,
                     "course_name": name,
                     "faculty": faculty,
                     "handout_url": handout_href,
+                    "credits": row_credits,
                     "components": [],
                     "total_weighted": 0.0,
                     "max_weighted": 0.0,
                 }
 
     # 2. Parse Internals table & concurrently fetch each component's details
-    int_soup = BeautifulSoup(int_html, "html.parser")
+    int_soup = make_soup(int_html)
     detail_tasks: list[tuple[str, str, str]] = []
     for table in int_soup.find_all("table"):
-        for tr in table.find_all("tr")[1:]:
+        headers, rows = parse_generic_table(table)
+        header_norms = [clean_text(h).lower() for h in headers]
+        credit_col_key = None
+        for idx, hn in enumerate(header_norms):
+            if hn in ("credits", "credit", "cr", "course credits"):
+                credit_col_key = headers[idx]
+                break
+
+        for tr_idx, tr in enumerate(table.find_all("tr")[1:]):
             tds = tr.find_all("td")
             if len(tds) >= 6:
-                code = clean_text(tds[3].get_text())
+                code = clean_text(tds[3].get_text()).upper()
                 name = clean_text(tds[4].get_text())
                 if (not name or name == code) and code in COURSE_NAMES:
                     name = COURSE_NAMES[code]
@@ -281,16 +410,25 @@ async def fetch_courses_and_internals(
                     name = code
                 if not code or len(code) < 4 or code.lower() in ("course code", "coursecode"):
                     continue
+
+                int_row_credits: float | None = None
+                if credit_col_key and tr_idx < len(rows):
+                    int_row_credits = parse_exact_credits(rows[tr_idx].get(credit_col_key))
+
                 if code not in courses_map:
                     courses_map[code] = {
                         "course_code": code,
                         "course_name": name,
                         "faculty": "",
                         "handout_url": "",
+                        "credits": int_row_credits,
                         "components": [],
                         "total_weighted": 0.0,
                         "max_weighted": 0.0,
                     }
+                elif courses_map[code].get("credits") is None and int_row_credits is not None:
+                    courses_map[code]["credits"] = int_row_credits
+
                 # tds[5] contains all evaluation component links
                 for a in tds[5].find_all("a", href=True):
                     comp_label = clean_text(a.get_text())
@@ -309,11 +447,50 @@ async def fetch_courses_and_internals(
             except Exception:
                 return code, None
 
-    if detail_tasks:
-        results = await asyncio.gather(*[_fetch_detail(c, l, u) for c, l, u in detail_tasks])
-        for code, comp in results:
-            if comp and code in courses_map:
-                courses_map[code]["components"].append(comp)
+    async def _fetch_handout_credits(code: str, url: str):
+        async with sem:
+            try:
+                res = await client.get(url)
+                if getattr(res, "status_code", 200) == 200:
+                    parsed = parse_handout_content(res.text)
+                    return code, parse_exact_credits(parsed.get("credits"))
+            except Exception:
+                pass
+            return code, None
+
+    handout_credit_tasks = [
+        _fetch_handout_credits(c, course["handout_url"])
+        for c, course in courses_map.items()
+        if course.get("credits") is None and course.get("handout_url")
+    ]
+
+    detail_coro = (
+        asyncio.gather(*[_fetch_detail(c, l, u) for c, l, u in detail_tasks])
+        if detail_tasks
+        else asyncio.sleep(0, result=[])
+    )
+    handout_coro = (
+        asyncio.gather(*handout_credit_tasks)
+        if handout_credit_tasks
+        else asyncio.sleep(0, result=[])
+    )
+
+    detail_results, handout_credit_results = await asyncio.gather(detail_coro, handout_coro)
+
+    for code, comp in detail_results:
+        if comp and code in courses_map:
+            courses_map[code]["components"].append(comp)
+
+    for code, cr in handout_credit_results:
+        if cr is not None and code in courses_map and courses_map[code].get("credits") is None:
+            courses_map[code]["credits"] = cr
+
+    # 3. Fallback: if any course still has credits is None, check Profile -> Courses for exact (year, sem, code)
+    if any(course.get("credits") is None for course in courses_map.values()):
+        profile_credits = await _fetch_profile_term_credits(client, year_label, sem_label)
+        for code, course in courses_map.items():
+            if course.get("credits") is None and code in profile_credits:
+                course["credits"] = profile_credits[code]
 
     # Compute rolled-up weighted totals per course
     for course in courses_map.values():

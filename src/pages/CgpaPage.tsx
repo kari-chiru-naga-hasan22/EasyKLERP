@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check } from "lucide-react";
+import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { launchSubtleConfetti } from "@/lib/confetti";
@@ -20,6 +20,7 @@ import { api } from "@/lib/api";
 import {
   computeCreditWeightedGpa,
   computeWhatIfProjection,
+  formatCredits,
   getDegreeClassification,
   getEquivalentPercentage,
   SELECTABLE_GRADES,
@@ -34,6 +35,7 @@ interface CgpaPageProps {
   isDemo?: boolean;
   activeSubjects?: AttendanceSubject[];
   activeCourses?: CourseItem[];
+  coursesLoading?: boolean;
   studyYear?: number;
   onOpenWrapped?: () => void;
 }
@@ -46,11 +48,13 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   isDemo = false,
   activeSubjects = [],
   activeCourses = [],
+  coursesLoading = false,
   studyYear = 3,
   onOpenWrapped,
 }) => {
   const { privacyBlur } = usePrivacy();
   const [copiedWa, setCopiedWa] = useState(false);
+  const [unlockCredits, setUnlockCredits] = useState(false);
   const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
   const prevProjRef = useRef<number | null>(null);
   // Target CGPA Solver states
@@ -58,68 +62,82 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const [targetCgpa, setTargetCgpa] = useState<number>(8.5);
   const [remainingCredits, setRemainingCredits] = useState<number>(defaultRemCredits);
 
-  // Course-level What-If Semester Planner
-  const [whatIfCourses, setWhatIfCourses] = useState<WhatIfCourseItem[]>(() => {
+  const buildOfficialWhatIfList = (prevList: WhatIfCourseItem[] = []): WhatIfCourseItem[] => {
+    const prevByCode = new Map<string, WhatIfCourseItem>();
+    for (const item of prevList) {
+      prevByCode.set(item.course_code.trim().toUpperCase(), item);
+    }
+
+    const publishedCodes = new Set(
+      (cgpa?.courses || []).map((c) => c.course_code.trim().toUpperCase())
+    );
+
+    const officialByCode = new Map<string, CourseItem>();
+    for (const c of activeCourses) {
+      officialByCode.set(c.course_code.trim().toUpperCase(), c);
+    }
+
     const seen = new Set<string>();
     const list: WhatIfCourseItem[] = [];
+
+    for (const c of activeCourses) {
+      const code = c.course_code.trim().toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      const prev = prevByCode.get(code);
+      const officialCr =
+        typeof c.credits === "number" && !Number.isNaN(c.credits) ? c.credits : null;
+      list.push({
+        course_code: c.course_code,
+        course_name: c.course_name,
+        credits:
+          unlockCredits && prev && prev.credits !== null ? prev.credits : officialCr,
+        officialCredits: officialCr,
+        grade: prev?.grade || "A+",
+        isOfficial: officialCr !== null,
+        isPublished: publishedCodes.has(code),
+      });
+    }
+
     for (const s of activeSubjects) {
-      if (!seen.has(s.course_code)) {
-        seen.add(s.course_code);
-        list.push({
-          course_code: s.course_code,
-          course_name: s.course_name,
-          credits: s.components.some((c) => c.ltps === "P") ? 4 : 3,
-          grade: "A+",
-        });
+      const code = s.course_code.trim().toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      const prev = prevByCode.get(code);
+      const official = officialByCode.get(code);
+      const officialCr =
+        typeof official?.credits === "number" && !Number.isNaN(official.credits)
+          ? official.credits
+          : null;
+      list.push({
+        course_code: s.course_code,
+        course_name: s.course_name,
+        credits:
+          unlockCredits && prev && prev.credits !== null ? prev.credits : officialCr,
+        officialCredits: officialCr,
+        grade: prev?.grade || "A+",
+        isOfficial: officialCr !== null,
+        isPublished: publishedCodes.has(code),
+      });
+    }
+
+    for (const prev of prevList) {
+      if (prev.isCustom) {
+        list.push(prev);
       }
     }
-    if (list.length === 0) {
-      for (const c of activeCourses) {
-        if (!seen.has(c.course_code)) {
-          seen.add(c.course_code);
-          list.push({
-            course_code: c.course_code,
-            course_name: c.course_name,
-            credits: 3,
-            grade: "A+",
-          });
-        }
-      }
-    }
+
     return list;
-  });
+  };
+
+  // Course-level What-If Semester Planner
+  const [whatIfCourses, setWhatIfCourses] = useState<WhatIfCourseItem[]>(() =>
+    buildOfficialWhatIfList([])
+  );
 
   useEffect(() => {
-    if (whatIfCourses.length === 0 && (activeSubjects.length > 0 || activeCourses.length > 0)) {
-      const seen = new Set<string>();
-      const list: WhatIfCourseItem[] = [];
-      for (const s of activeSubjects) {
-        if (!seen.has(s.course_code)) {
-          seen.add(s.course_code);
-          list.push({
-            course_code: s.course_code,
-            course_name: s.course_name,
-            credits: s.components.some((c) => c.ltps === "P") ? 4 : 3,
-            grade: "A+",
-          });
-        }
-      }
-      if (list.length === 0) {
-        for (const c of activeCourses) {
-          if (!seen.has(c.course_code)) {
-            seen.add(c.course_code);
-            list.push({
-              course_code: c.course_code,
-              course_name: c.course_name,
-              credits: 3,
-              grade: "A+",
-            });
-          }
-        }
-      }
-      if (list.length > 0) setWhatIfCourses(list);
-    }
-  }, [activeSubjects, activeCourses]);
+    setWhatIfCourses((prev) => buildOfficialWhatIfList(prev));
+  }, [activeSubjects, activeCourses, cgpa?.courses]);
 
   const [newCourseCode, setNewCourseCode] = useState("");
   const [newCourseName, setNewCourseName] = useState("");
@@ -532,19 +550,49 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
       <section className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Sparkles className="h-4 w-4 text-brass" />
               <h2 className="font-display text-base font-semibold text-ink-primary">
                 Current Semester &ldquo;What-If&rdquo; Grade Planner
               </h2>
+              <span className="rounded-md border border-emerald/35 bg-emerald/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald tabular-nums">
+                Total: {formatCredits(whatIfProj.semCredits)} credits
+              </span>
             </div>
             <p className="text-[11px] text-ink-secondary mt-0.5">
-              Pick expected grades (<span className="font-mono">O</span> to <span className="font-mono">F</span>) per subject to project your Semester SGPA, new Overall CGPA, and placement cutoffs.
+              Uses exact KLERP assigned credits (<span className="font-mono">0</span>-credit courses excluded from GPA). Pick grades (<span className="font-mono">O</span> to <span className="font-mono">F</span>) to project SGPA &amp; CGPA.
             </p>
           </div>
 
-          {/* Placement Cutoff Badges */}
-          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setUnlockCredits((u) => !u)}
+              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] transition-colors ${
+                unlockCredits
+                  ? "border-brass/50 bg-brass/15 text-brass"
+                  : "border-hairline bg-surface-2 text-ink-secondary hover:text-ink-primary"
+              }`}
+              title="Unlock official KLERP credits for hypothetical editing"
+            >
+              {unlockCredits ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+              <span>{unlockCredits ? "Credits Unlocked" : "Unlock credits"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setUnlockCredits(false);
+                setWhatIfCourses(buildOfficialWhatIfList([]));
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary"
+              title="Reset grades and official KLERP credits"
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>Reset</span>
+            </button>
+
+            {/* Placement Cutoff Badges */}
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
             <span className="text-ink-muted mr-1">Cutoffs:</span>
             {[7.5, 8.0, 8.5, 9.0].map((cutoff) => {
               const met = whatIfProj.newCgpa >= cutoff;
@@ -562,6 +610,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                 </span>
               );
             })}
+          </div>
           </div>
         </div>
 
@@ -587,17 +636,25 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                   <tbody className="divide-y divide-hairline font-mono tabular-nums">
                     {whatIfCourses.map((wc, idx) => {
                       const denom = whatIfProj.baseCredits + whatIfProj.semCredits;
-                      const impactPerGrade = denom > 0 ? wc.credits / denom : 0;
-                      const isHighLeverage = wc.credits >= 4;
+                      const crNum = wc.credits ?? 0;
+                      const impactPerGrade = denom > 0 && crNum > 0 ? crNum / denom : 0;
+                      const isHighLeverage = crNum >= 4;
+                      const isZeroCredit = wc.credits === 0;
+                      const isEditable = unlockCredits || Boolean(wc.isCustom) || wc.credits === null;
 
                       return (
                         <tr key={`${wc.course_code}-${idx}`} className="hover:bg-surface-2/40">
                           <td className="py-2.5 pr-2">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-brass">{wc.course_code}</span>
                               {isHighLeverage && (
                                 <span className="rounded border border-emerald/40 bg-emerald/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald">
                                   HIGH LEVERAGE
+                                </span>
+                              )}
+                              {wc.isPublished && (
+                                <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[9px] text-ink-muted">
+                                  Published
                                 </span>
                               )}
                             </div>
@@ -606,31 +663,57 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                             </div>
                           </td>
                           <td className="py-2.5 px-2 text-center">
-                            <input
-                              type="number"
-                              min={0}
-                              max={10}
-                              step={0.5}
-                              value={wc.credits}
-                              onChange={(e) => {
-                                const val = Math.max(0, Number(e.target.value) || 0);
-                                setWhatIfCourses((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, credits: val } : item))
-                                );
-                              }}
-                              className="w-14 rounded border border-hairline bg-canvas px-2 py-1 text-center text-xs text-ink-primary focus:border-emerald focus:outline-none"
-                            />
+                            {coursesLoading && wc.credits === null && !wc.isCustom ? (
+                              <span className="inline-block h-5 w-14 animate-pulse rounded bg-surface-2 align-middle" />
+                            ) : isZeroCredit && !isEditable ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted"
+                                title="Exact credits assigned in KLERP (Non-GPA)"
+                              >
+                                0 cr · Non-GPA
+                              </span>
+                            ) : wc.isOfficial && wc.credits !== null && !isEditable ? (
+                              <span
+                                className="inline-flex items-center gap-1.5 rounded-md border border-emerald/30 bg-emerald/10 px-2 py-0.5 text-[11px] font-semibold text-emerald"
+                                title="Exact credits assigned in KLERP"
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                                {formatCredits(wc.credits)} cr
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                max={10}
+                                step={0.5}
+                                value={wc.credits ?? ""}
+                                placeholder="—"
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const val = raw === "" ? null : Math.max(0, Number(raw) || 0);
+                                  setWhatIfCourses((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, credits: val } : item))
+                                  );
+                                }}
+                                className="w-16 rounded border border-hairline bg-canvas px-2 py-1 text-center text-xs text-ink-primary focus:border-emerald focus:outline-none"
+                              />
+                            )}
                           </td>
                           <td className="py-2.5 px-2 text-center">
                             <select
                               value={wc.grade}
+                              disabled={isZeroCredit}
                               onChange={(e) => {
                                 const g = e.target.value as KlGrade;
                                 setWhatIfCourses((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
                                 );
                               }}
-                              className="rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold text-emerald focus:border-emerald focus:outline-none cursor-pointer"
+                              className={`rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold focus:border-emerald focus:outline-none ${
+                                isZeroCredit
+                                  ? "text-ink-muted opacity-60 cursor-not-allowed"
+                                  : "text-emerald cursor-pointer"
+                              }`}
                             >
                               {SELECTABLE_GRADES.map((g) => (
                                 <option key={g} value={g} className="bg-surface-1 text-ink-primary">
@@ -640,7 +723,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                             </select>
                           </td>
                           <td className="py-2.5 px-2 text-right text-[11px] text-ink-secondary">
-                            +{impactPerGrade.toFixed(2)} CGPA
+                            {isZeroCredit ? "Non-GPA" : `+${impactPerGrade.toFixed(2)} CGPA`}
                           </td>
                           <td className="py-2.5 pl-2 text-right">
                             <button

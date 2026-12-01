@@ -55,6 +55,7 @@ interface DashboardPageProps {
   exams: ExamsResponse | null;
   fees: FeesResponse | null;
   counselling: CounsellingResponse | null;
+  loadingModules?: { cgpa: boolean; fees: boolean; exams: boolean };
   onNavigate: (r: NavRoute) => void;
   fallbackNotice?: string | null;
   onDismissFallbackNotice?: () => void;
@@ -80,6 +81,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   exams,
   fees,
   counselling,
+  loadingModules,
   onNavigate,
   fallbackNotice,
   onDismissFallbackNotice,
@@ -119,7 +121,39 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const warnSubjects = subjects.filter(
     (s) => s.modes[tcbrMode].percentage >= 75 && s.modes[tcbrMode].percentage < 85
   );
-  const nextExam = exams?.seating?.[0];
+  const seatingList = exams?.seating || [];
+  const parseSeatDateMs = (raw?: string): number => {
+    if (!raw) return 0;
+    const s = String(raw).trim().split(/\s+/)[0];
+    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (dmy) {
+      const y = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+      const t = new Date(y, Number(dmy[2]) - 1, Number(dmy[1])).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    }
+    const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (ymd) {
+      const t = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    }
+    const parsed = Date.parse(String(raw).trim());
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+  const sortedSeating = [...seatingList].sort(
+    (a, b) =>
+      parseSeatDateMs(b.exam_date || b["Exam Date"] || b["Date"] || b["col_2"]) -
+      parseSeatDateMs(a.exam_date || a["Exam Date"] || a["Date"] || a["col_2"])
+  );
+  const todayStartMs = (() => {
+    const d = new Date(nowTick);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  })();
+  const upcomingSeat = sortedSeating.find(
+    (r) => parseSeatDateMs(r.exam_date || r["Exam Date"] || r["Date"] || r["col_2"]) >= todayStartMs
+  );
+  const lastSeat = !upcomingSeat ? sortedSeating[0] : undefined;
+  const nextExam = upcomingSeat || lastSeat;
   const latestNote = counselling?.entries?.[0];
 
   const examWeek = detectExamWeek(calendarConfig, nowTick);
@@ -138,7 +172,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   const totalPaid =
-    fees?.payments?.reduce((sum, p) => sum + (Number(p["Amount"]) || 0), 0) || 0;
+    fees?.payments?.reduce((sum, p) => {
+      const raw = String(p["Amount"] ?? p["Amount Paid"] ?? "0").replace(/[^0-9.]/g, "");
+      return sum + (Number(raw) || 0);
+    }, 0) || 0;
 
   return (
     <div className="space-y-6">
@@ -451,38 +488,76 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span>Cumulative CGPA</span>
             <Award className="h-4 w-4 text-brass" />
           </div>
-          <div className={`mt-3 flex items-baseline gap-2.5 ${privacyBlur ? "privacy-blur" : ""}`}>
-            <span className="font-mono text-3xl font-bold tabular-nums text-ink-primary">
-              {cgpa ? <AnimatedNumber value={cgpa.overall_cgpa} decimals={2} /> : "—"}
-            </span>
-            <span className="font-mono text-xs text-emerald tabular-nums">
-              {cgpa ? `${cgpa.total_credits} cr` : ""}
-            </span>
-          </div>
-          <div className={`mt-2 text-xs text-ink-muted truncate ${privacyBlur ? "privacy-blur" : ""}`}>
-            {cgpa?.trend?.length
-              ? `Latest SGPA: ${cgpa.trend[cgpa.trend.length - 1].sgpa.toFixed(2)}`
-              : "Tap to simulate semester SGPA"}
-          </div>
+          {!cgpa && loadingModules?.cgpa ? (
+            <div className="mt-3 space-y-2.5 animate-pulse">
+              <div className="h-8 w-24 rounded-md bg-surface-2" />
+              <div className="h-3.5 w-36 rounded bg-surface-2" />
+            </div>
+          ) : (
+            <>
+              <div className={`mt-3 flex items-baseline gap-2.5 ${privacyBlur ? "privacy-blur" : ""}`}>
+                <span className="font-mono text-3xl font-bold tabular-nums text-ink-primary">
+                  {cgpa ? <AnimatedNumber value={cgpa.overall_cgpa} decimals={2} /> : "—"}
+                </span>
+                <span className="font-mono text-xs text-emerald tabular-nums">
+                  {cgpa ? `${cgpa.total_credits} cr` : ""}
+                </span>
+              </div>
+              <div className={`mt-2 text-xs text-ink-muted truncate tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+                {cgpa
+                  ? `Eq ${Math.max(0, 10 * cgpa.overall_cgpa - 7.5).toFixed(1)}%${
+                      cgpa.trend?.length
+                        ? ` · SGPA ${cgpa.trend[cgpa.trend.length - 1].sgpa.toFixed(2)}`
+                        : ""
+                    }`
+                  : "Tap to simulate semester SGPA"}
+              </div>
+            </>
+          )}
         </button>
 
-        {/* Next Exam Seating */}
+        {/* Next / Last Exam Seating */}
         <button
           onClick={() => onNavigate("exams")}
           className="xl:col-span-3 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
         >
           <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-            <span>Next Exam Seat</span>
+            <span>{upcomingSeat ? "Next Exam Seat" : lastSeat ? "Last Exam Seat" : "Next Exam Seat"}</span>
             <MapPin className="h-4 w-4 text-emerald" />
           </div>
-          <div className="mt-3 font-display text-lg font-bold text-ink-primary truncate">
-            {nextExam ? nextExam["Room No"] || nextExam["Course Code"] : "No Upcoming Seat"}
-          </div>
-          <div className="mt-2 font-mono text-xs text-ink-secondary truncate tabular-nums">
-            {nextExam
-              ? `${nextExam["Course Code"]} · Seat ${nextExam["Seat No"] || "—"}`
-              : "Seating, results & scripts"}
-          </div>
+          {!exams && loadingModules?.exams ? (
+            <div className="mt-3 space-y-2.5 animate-pulse">
+              <div className="h-6 w-32 rounded-md bg-surface-2" />
+              <div className="h-3.5 w-40 rounded bg-surface-2" />
+            </div>
+          ) : (
+            <>
+              <div className="mt-3 font-display text-lg font-bold text-ink-primary truncate">
+                {nextExam
+                  ? `${
+                      nextExam.room_no || nextExam["Room No"] || nextExam["Room"]
+                        ? `Room ${nextExam.room_no || nextExam["Room No"] || nextExam["Room"]}`
+                        : nextExam.course_code || nextExam["Course Code"] || "Allotted"
+                    }`
+                  : exams
+                  ? "No Seating Published"
+                  : "Seating Unavailable"}
+              </div>
+              <div className="mt-2 font-mono text-xs text-ink-secondary truncate tabular-nums">
+                {nextExam
+                  ? `${nextExam.course_code || nextExam["Course Code"] || ""}${
+                      nextExam.exam_date || nextExam["Exam Date"]
+                        ? ` · ${nextExam.exam_date || nextExam["Exam Date"]}`
+                        : ""
+                    }${
+                      !upcomingSeat && sortedSeating.length > 1
+                        ? ` · ${sortedSeating.length} total`
+                        : ""
+                    }`
+                  : "Seating, results & scripts"}
+              </div>
+            </>
+          )}
         </button>
 
         {/* Financial Ledger */}
@@ -494,12 +569,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span>Fees Paid</span>
             <CreditCard className="h-4 w-4 text-brass" />
           </div>
-          <div className={`mt-3 font-mono text-2xl font-bold tabular-nums text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
-            ₹{totalPaid > 0 ? totalPaid.toLocaleString("en-IN") : "—"}
-          </div>
-          <div className="mt-2 text-xs text-ink-muted truncate">
-            {fees?.payments?.length || 0} receipts · Ctrl+K catalog
-          </div>
+          {!fees && loadingModules?.fees ? (
+            <div className="mt-3 space-y-2.5 animate-pulse">
+              <div className="h-7 w-28 rounded-md bg-surface-2" />
+              <div className="h-3.5 w-32 rounded bg-surface-2" />
+            </div>
+          ) : (
+            <>
+              <div className={`mt-3 font-mono text-2xl font-bold tabular-nums text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
+                {fees ? `₹${totalPaid.toLocaleString("en-IN")}` : "—"}
+              </div>
+              <div className="mt-2 text-xs text-ink-muted truncate tabular-nums">
+                {fees?.payments?.length || 0} receipts · Ctrl+K catalog
+              </div>
+            </>
+          )}
         </button>
       </div>
 

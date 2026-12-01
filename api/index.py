@@ -470,7 +470,7 @@ async def api_courses(
     refresh: bool = Query(default=False),
 ):
     client = KLERPClient(request, response)
-    cache_key = f"{client.username}:courses:{year_id}:{sem_id}"
+    cache_key = f"{client.username}:courses:v2:{year_id}:{sem_id}"
     if not refresh:
         cached = get_cached(cache_key, ttl=600.0)
         if cached:

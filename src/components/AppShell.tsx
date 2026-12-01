@@ -400,8 +400,8 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </div>
 
-          {/* Top Middle Space: Centered "Made by Sunny" Signature Credit */}
-          <div className="hidden sm:flex flex-1 items-center justify-center min-w-0 px-2">
+          {/* Top Middle Space: Centered "Made by Sunny" Signature Credit (>=1280px) */}
+          <div className="hidden xl:flex flex-1 items-center justify-center min-w-0 px-2">
             <MadeBySunnyBadge />
           </div>
 
@@ -552,8 +552,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </header>
 
-        {/* Mobile Compact Top Strip (< sm / 640px) */}
-        <div className="sm:hidden no-print flex items-center justify-center py-1.5 border-b border-hairline/60 bg-surface-1/40">
+        {/* Compact Centered Credit Strip (< 1280px / xl) so top bar never overlaps */}
+        <div className="xl:hidden no-print flex items-center justify-center py-1.5 border-b border-hairline/60 bg-surface-1/40">
           <MadeBySunnyBadge />
         </div>
 

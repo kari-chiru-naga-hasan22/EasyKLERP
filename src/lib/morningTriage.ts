@@ -7,7 +7,7 @@ import type {
   TimetableSlot,
 } from "./types";
 
-export type TriageVerdict = "safe_to_skip" | "borderline" | "must_attend" | "unmatched";
+export type TriageVerdict = "safe" | "condoned" | "must_attend" | "unmatched";
 
 export interface TriageSlotItem {
   id: string;
@@ -34,6 +34,9 @@ export interface TriageDayPlan {
   isTomorrowPreview: boolean;
   isSunday: boolean;
   allEndedToday: boolean;
+  safeCount: number;
+  condonedCount: number;
+  mustAttendCount: number;
   slots: TriageSlotItem[];
 }
 
@@ -69,12 +72,12 @@ export function getSlotPeriods(slot: TimetableSlot): number {
 }
 
 export function classifyTriageVerdict(
-  currentPct: number,
+  _currentPct: number,
   ifSkippedPct: number
 ): TriageVerdict {
-  if (ifSkippedPct >= 85) return "safe_to_skip";
-  if (ifSkippedPct < 75 || currentPct >= 85) return "must_attend";
-  return "borderline";
+  if (ifSkippedPct >= 85) return "safe";
+  if (ifSkippedPct >= 75) return "condoned";
+  return "must_attend";
 }
 
 export function buildMorningTriagePlan(
@@ -184,11 +187,18 @@ export function buildMorningTriagePlan(
     };
   });
 
+  const safeCount = slots.filter((s) => s.verdict === "safe").length;
+  const condonedCount = slots.filter((s) => s.verdict === "condoned").length;
+  const mustAttendCount = slots.filter((s) => s.verdict === "must_attend").length;
+
   return {
     targetDayKey,
     isTomorrowPreview: useTomorrow,
     isSunday,
     allEndedToday,
+    safeCount,
+    condonedCount,
+    mustAttendCount,
     slots,
   };
 }

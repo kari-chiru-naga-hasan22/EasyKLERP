@@ -317,6 +317,7 @@ export const DEMO_COURSES: CoursesResponse = {
       course_name: "OBJECT ORIENTED PROGRAMMING",
       faculty: "Dr. S. Ramesh Kumar",
       handout_url: "#demo-handout-oop",
+      credits: 4.5,
       handout_summary: [
         "CO1: Java fundamentals, classes, constructors, encapsulation, static & final keywords",
         "CO2: Inheritance, polymorphism, abstract classes, interfaces, exception handling",
@@ -338,6 +339,7 @@ export const DEMO_COURSES: CoursesResponse = {
       course_name: "ADVANCED EMBEDDED SYSTEMS",
       faculty: "Dr. K. Prasad Rao",
       handout_url: "#demo-handout-aes",
+      credits: 4,
       handout_summary: [
         "CO1: ARM Cortex-M architecture, memory map, NVIC & exception handling",
         "CO2: Timers, PWM, ADC/DAC, DMA and peripheral bus interfaces (SPI, I2C, UART)",
@@ -358,6 +360,7 @@ export const DEMO_COURSES: CoursesResponse = {
       course_name: "VISUAL PROGRAMMING",
       faculty: "Prof. N. Kavitha",
       handout_url: "#demo-handout-vp",
+      credits: 3,
       handout_summary: [
         "CO1: C# language essentials, CLR, OOP in .NET, delegates & events",
         "CO2: LINQ, Entity Framework Core, ADO.NET & async/await data processing",
@@ -377,6 +380,7 @@ export const DEMO_COURSES: CoursesResponse = {
       course_name: "WIRELESS SENSOR NETWORKS",
       faculty: "Dr. M. Srinivas",
       handout_url: "#demo-handout-wsn",
+      credits: 2,
       handout_summary: [
         "CO1: WSN node hardware, sensing subsystems & energy models",
         "CO2: MAC protocols (S-MAC, B-MAC, IEEE 802.15.4) & duty cycling",
@@ -396,6 +400,7 @@ export const DEMO_COURSES: CoursesResponse = {
       course_name: "DISCRETE TIME SIGNAL PROCESSING",
       faculty: "Dr. P. Lakshmi Narayana",
       handout_url: "#demo-handout-dtsp",
+      credits: 1.5,
       handout_summary: [
         "CO1: Discrete-time signals, LTI systems, convolution & Z-transform",
         "CO2: DFT, FFT algorithms (DIT/DIF) & spectral analysis",
@@ -408,6 +413,30 @@ export const DEMO_COURSES: CoursesResponse = {
         { name: "In-Sem Exam 1", max_marks: 50, weight: 20, total_marks: 36, weighted_marks: 14.4, co_breakdown: [] },
         { name: "In-Sem Exam 2", max_marks: 50, weight: 20, total_marks: 38, weighted_marks: 15.2, co_breakdown: [] },
         { name: "MATLAB Lab & HA", max_marks: 40, weight: 20, total_marks: 29.8, weighted_marks: 14.9, co_breakdown: [] },
+      ],
+    },
+    {
+      course_code: "24SDEC06",
+      course_name: "EMBEDDED DESIGN",
+      faculty: "Prof. R. Karthik",
+      handout_url: "#demo-handout-ed",
+      credits: 1,
+      total_weighted: 51.0,
+      max_weighted: 60,
+      components: [
+        { name: "Skill Continuous Evaluation", max_marks: 100, weight: 60, total_marks: 85, weighted_marks: 51.0, co_breakdown: [] },
+      ],
+    },
+    {
+      course_code: "24CC3026",
+      course_name: "EMBEDDED SYSTEM APPLICATION & IOT PROGRAMMING - L1",
+      faculty: "Dr. V. Anitha",
+      handout_url: "#demo-handout-iot",
+      credits: 0,
+      total_weighted: 48.0,
+      max_weighted: 60,
+      components: [
+        { name: "Mandatory Practicum", max_marks: 100, weight: 60, total_marks: 80, weighted_marks: 48.0, co_breakdown: [] },
       ],
     },
   ],

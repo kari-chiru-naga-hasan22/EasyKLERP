@@ -3,6 +3,7 @@ import {
   computeCreditWeightedGpa,
   computeWhatIfProjection,
   deduplicateCourses,
+  formatCredits,
   getDegreeClassification,
   getEquivalentPercentage,
   solveTargetCgpa,
@@ -90,5 +91,28 @@ describe("KL University CGPA & What-If Math", () => {
     expect(proj.semSgpa).toBe(9.5);
     expect(proj.newCgpa).toBe(8.43);
     expect(proj.delta).toBe(0.43);
+  });
+
+  it("handles mixed fractional credits (4.5, 1.5), 0-credit courses, and prevents double-counting published terms", () => {
+    expect(formatCredits(4.0)).toBe("4");
+    expect(formatCredits(4.5)).toBe("4.5");
+    expect(formatCredits(0)).toBe("0");
+    expect(formatCredits(null)).toBe("—");
+
+    const completed = [
+      { course_code: "OLD1", credits: 10, grade: "A" }, // 80 pts
+      { course_code: "24CS101", credits: 4.5, grade: "B+" }, // Published in CGPA (31.5 pts) -> should be replaced, not double-counted
+    ];
+    const whatIf = [
+      { course_code: "24CS101", course_name: "Algo", credits: 4.5, grade: "O" as const }, // 45 pts
+      { course_code: "24EC102", course_name: "Lab", credits: 1.5, grade: "A+" as const }, // 13.5 pts
+      { course_code: "24UC001", course_name: "Seminar", credits: 0, grade: "F" as const }, // 0-credit -> excluded from numerator & denominator
+    ];
+    const proj = computeWhatIfProjection(completed, whatIf);
+    // Sem: (45 + 13.5) / (4.5 + 1.5) = 58.5 / 6 = 9.75
+    expect(proj.semCredits).toBe(6);
+    expect(proj.semSgpa).toBe(9.75);
+    // New CGPA: (80 + 58.5) / (10 + 6) = 138.5 / 16 = 8.65625 -> 8.66
+    expect(proj.newCgpa).toBe(8.66);
   });
 });

@@ -20,12 +20,13 @@ import {
   clearAllCache,
   formatRelativeTime,
   getModuleTTL,
+  isCacheFresh,
   readCache,
   writeCache,
 } from "@/lib/cache";
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
 import { downloadTimetableIcs } from "@/lib/icsExport";
-import { fetchModule, prefetchModule } from "@/lib/queryManager";
+import { dedupInFlight, fetchModule, prefetchModule } from "@/lib/queryManager";
 import {
   applyStudioAccent,
   getSavedStudioAccent,
@@ -94,6 +95,13 @@ export const App: React.FC = () => {
   const [lastSynced, setLastSynced] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [moduleLoading, setModuleLoading] = useState(false);
+  const [loadingModules, setLoadingModules] = useState<{
+    cgpa: boolean;
+    fees: boolean;
+    exams: boolean;
+    courses: boolean;
+  }>({ cgpa: false, fees: false, exams: false, courses: false });
+  const bootedSessionRef = useRef<string | null>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [moduleError, setModuleError] = useState<{ message: string; isStaleData: boolean } | null>(null);
 
@@ -171,28 +179,60 @@ export const App: React.FC = () => {
     setDemoMode(false);
   }, []);
 
-  const applyBootstrapResponse = useCallback((data: BootstrapResponse, savedAt: string, isDemo = false) => {
-    setBootstrap(data);
-    setFallbackNotice(data.fallback_notice || null);
-    setSubjects(data.attendance.subjects || []);
-    setTimetable({ ...data.timetable, synced_at: data.synced_at || savedAt });
-    setYearId(data.defaults.academic_year_id);
-    setSemId(data.defaults.semester_id);
-    setActiveTerm({
-      yearId: data.defaults.academic_year_id,
-      semId: data.defaults.semester_id,
-    });
-    loadedTermRef.current = {
-      yearId: data.defaults.academic_year_id,
-      semId: data.defaults.semester_id,
-    };
-    setStudyYear(data.defaults.study_year);
-    setTermOptions(data.options);
-    setLastSynced(savedAt);
-    const prefix = isDemo ? "demo" : "live";
-    writeCache(`${prefix}:attendance:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`, data.attendance);
-    writeCache(`${prefix}:timetable:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`, data.timetable);
-  }, []);
+  const hydrateDashboardModulesFromCache = useCallback(
+    (isDemo: boolean, yId: string, sId: string) => {
+      const prefix = isDemo ? "demo" : "live";
+      const cachedCgpa = readCache<CgpaResponse>(`${prefix}:cgpa`);
+      if (cachedCgpa?.data) setCgpa(cachedCgpa.data);
+
+      const cachedFees = readCache<FeesResponse>(`${prefix}:fees`);
+      if (cachedFees?.data) setFees(cachedFees.data);
+
+      const cachedExams = readCache<ExamsResponse>(`${prefix}:exams_v2:${yId}:${sId}:`);
+      if (cachedExams?.data) setExams(cachedExams.data);
+
+      const cachedCourses = readCache<CoursesResponse>(`${prefix}:courses_v2:${yId}:${sId}:`);
+      if (cachedCourses?.data) setCourses(cachedCourses.data);
+    },
+    []
+  );
+
+  const applyBootstrapResponse = useCallback(
+    (data: BootstrapResponse, savedAt: string, isDemo = false) => {
+      setBootstrap(data);
+      setFallbackNotice(data.fallback_notice || null);
+      setSubjects(data.attendance.subjects || []);
+      setTimetable({ ...data.timetable, synced_at: data.synced_at || savedAt });
+      setYearId(data.defaults.academic_year_id);
+      setSemId(data.defaults.semester_id);
+      setActiveTerm({
+        yearId: data.defaults.academic_year_id,
+        semId: data.defaults.semester_id,
+      });
+      loadedTermRef.current = {
+        yearId: data.defaults.academic_year_id,
+        semId: data.defaults.semester_id,
+      };
+      setStudyYear(data.defaults.study_year);
+      setTermOptions(data.options);
+      setLastSynced(savedAt);
+      const prefix = isDemo ? "demo" : "live";
+      writeCache(
+        `${prefix}:attendance:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`,
+        data.attendance
+      );
+      writeCache(
+        `${prefix}:timetable:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`,
+        data.timetable
+      );
+      hydrateDashboardModulesFromCache(
+        isDemo,
+        data.defaults.academic_year_id,
+        data.defaults.semester_id
+      );
+    },
+    [hydrateDashboardModulesFromCache]
+  );
 
   // Instant startup: check localStorage cache for <20ms first paint, then verify session
   useEffect(() => {
@@ -204,37 +244,22 @@ export const App: React.FC = () => {
       cachedLive?.data?.detected_on_date === todayStr;
 
     if (cachedLive?.data && isSameDayCache) {
-      // Instant render from local cache (<20ms) only when detected date matches today
+      // Instant render from local cache (<20ms) only when detected date matches today;
+      // the [authenticated, demoMode] effect below handles the single /api/bootstrap refresh.
       setAuthenticated(true);
       setDemoMode(false);
       setCheckingAuth(false);
-      applyBootstrapResponse(cachedLive.data, cachedLive.savedAt);
-
-      // Background fast revalidation without forcing stale term IDs
-      void (async () => {
-        try {
-          const fresh = await api.bootstrap(false);
-          const saved = writeCache("live:bootstrap", fresh);
-          applyBootstrapResponse(fresh, saved.savedAt);
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 401) {
-            handleUnauthorized();
-          }
-        }
-      })();
+      applyBootstrapResponse(cachedLive.data, cachedLive.savedAt, false);
       return;
     }
 
-    // Cold start or date-boundary rollover: check status and let backend auto-detect cleanly
+    // Cold start or date-boundary rollover: check status and let loadBootstrap fetch once
     (async () => {
       try {
         const st = await api.status();
         if (st.authenticated) {
           setAuthenticated(true);
           setDemoMode(false);
-          const fresh = await api.bootstrap(false);
-          const saved = writeCache("live:bootstrap", fresh);
-          applyBootstrapResponse(fresh, saved.savedAt);
         }
       } catch {
         // Offline or unauthenticated
@@ -242,7 +267,7 @@ export const App: React.FC = () => {
         setCheckingAuth(false);
       }
     })();
-  }, [handleUnauthorized, applyBootstrapResponse]);
+  }, [applyBootstrapResponse]);
 
   const applyRouteData = useCallback((targetRoute: NavRoute, data: any) => {
     if (!data) return;
@@ -280,8 +305,83 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const warmupDashboardModules = useCallback(
+    async (isDemo: boolean, yId: string, sId: string, force = false) => {
+      const prefix = isDemo ? "demo" : "live";
+      const cgpaKey = `${prefix}:cgpa`;
+      const feesKey = `${prefix}:fees`;
+      const examsKey = `${prefix}:exams_v2:${yId}:${sId}:`;
+
+      const cgpaTtl = getModuleTTL("cgpa", false);
+      const feesTtl = getModuleTTL("fees", false);
+      const examsTtl = getModuleTTL("exams", false);
+
+      const needCgpa = force || !isCacheFresh(readCache<CgpaResponse>(cgpaKey), cgpaTtl);
+      const needFees = force || !isCacheFresh(readCache<FeesResponse>(feesKey), feesTtl);
+      const needExams = force || !isCacheFresh(readCache<ExamsResponse>(examsKey), examsTtl);
+
+      if (!needCgpa && !needFees && !needExams) return;
+
+      setLoadingModules((prev) => ({
+        ...prev,
+        cgpa: needCgpa,
+        fees: needFees,
+        exams: needExams,
+      }));
+
+      const tasks: Promise<unknown>[] = [];
+
+      if (needCgpa) {
+        tasks.push(
+          fetchModule<CgpaResponse>(cgpaKey, () => api.cgpa(isDemo, force), {
+            force,
+            ttl: cgpaTtl,
+            onData: (d) => {
+              if (d) setCgpa(d);
+            },
+          })
+            .catch(() => {})
+            .finally(() => setLoadingModules((prev) => ({ ...prev, cgpa: false })))
+        );
+      }
+
+      if (needFees) {
+        tasks.push(
+          fetchModule<FeesResponse>(feesKey, () => api.fees(isDemo, force), {
+            force,
+            ttl: feesTtl,
+            onData: (d) => {
+              if (d) setFees(d);
+            },
+          })
+            .catch(() => {})
+            .finally(() => setLoadingModules((prev) => ({ ...prev, fees: false })))
+        );
+      }
+
+      if (needExams) {
+        tasks.push(
+          fetchModule<ExamsResponse>(examsKey, () => api.exams(isDemo, yId, sId, force), {
+            force,
+            ttl: examsTtl,
+            shouldCache: (d: any) =>
+              !((d?.seating?.length ?? 0) === 0 && (d?.answer_scripts?.length ?? 0) > 0),
+            onData: (d) => {
+              if (d) setExams(d);
+            },
+          })
+            .catch(() => {})
+            .finally(() => setLoadingModules((prev) => ({ ...prev, exams: false })))
+        );
+      }
+
+      await Promise.allSettled(tasks);
+    },
+    []
+  );
+
   const loadBootstrap = useCallback(
-    async (isDemo: boolean) => {
+    async (isDemo: boolean, force = false) => {
       const cacheKey = isDemo ? "demo:bootstrap" : "live:bootstrap";
       const todayStr = new Date().toLocaleDateString("en-CA");
       const cached = readCache<BootstrapResponse>(cacheKey);
@@ -295,9 +395,17 @@ export const App: React.FC = () => {
 
       setRefreshing(true);
       try {
-        const fresh = await api.bootstrap(isDemo);
+        const fresh = await dedupInFlight(`bootstrap:${isDemo ? "demo" : "live"}`, () =>
+          api.bootstrap(isDemo)
+        );
         const saved = writeCache(cacheKey, fresh);
         applyBootstrapResponse(fresh, saved.savedAt, isDemo);
+        void warmupDashboardModules(
+          isDemo,
+          fresh.defaults.academic_year_id,
+          fresh.defaults.semester_id,
+          force
+        );
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           handleUnauthorized();
@@ -306,13 +414,18 @@ export const App: React.FC = () => {
         setRefreshing(false);
       }
     },
-    [handleUnauthorized, applyBootstrapResponse]
+    [handleUnauthorized, applyBootstrapResponse, warmupDashboardModules]
   );
 
   useEffect(() => {
-    if (authenticated) {
-      void loadBootstrap(demoMode);
+    if (!authenticated) {
+      bootedSessionRef.current = null;
+      return;
     }
+    const sessionKey = demoMode ? "demo" : "live";
+    if (bootedSessionRef.current === sessionKey) return;
+    bootedSessionRef.current = sessionKey;
+    void loadBootstrap(demoMode, false);
   }, [authenticated, demoMode, loadBootstrap]);
 
   // Speculative prefetcher using smart TTLs and in-flight deduplication
@@ -322,7 +435,12 @@ export const App: React.FC = () => {
       const isTermScoped = ["attendance", "courses", "exams", "timetable", "hallticket"].includes(
         targetRoute
       );
-      const cacheModuleKey = targetRoute === "exams" ? "exams_v2" : targetRoute;
+      const cacheModuleKey =
+        targetRoute === "exams"
+          ? "exams_v2"
+          : targetRoute === "courses"
+          ? "courses_v2"
+          : targetRoute;
       const cacheKey = isTermScoped
         ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yearId}:${semId}:${
             targetRoute === "hallticket" ? "Regular" : ""
@@ -425,10 +543,22 @@ export const App: React.FC = () => {
       if (!authenticated) return;
       setModuleError(null);
 
+      if (targetRoute === "dashboard") {
+        if (forceRefresh) {
+          await loadBootstrap(demoMode, true);
+        }
+        return;
+      }
+
       const isTermScoped = ["attendance", "courses", "exams", "timetable", "hallticket"].includes(
         targetRoute
       );
-      const cacheModuleKey = targetRoute === "exams" ? "exams_v2" : targetRoute;
+      const cacheModuleKey =
+        targetRoute === "exams"
+          ? "exams_v2"
+          : targetRoute === "courses"
+          ? "courses_v2"
+          : targetRoute;
       const cacheKey = isTermScoped
         ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yId}:${sId}:${
             targetRoute === "hallticket" ? reg : ""
@@ -504,6 +634,24 @@ export const App: React.FC = () => {
         if (targetRoute === "fees" && !feeCatalog) {
           ensureFeeCatalog();
         }
+        if (targetRoute === "cgpa" && !courses) {
+          const cKey = `${demoMode ? "demo" : "live"}:courses_v2:${yId}:${sId}:`;
+          const cTtl = getModuleTTL("courses", isPast);
+          setLoadingModules((prev) => ({ ...prev, courses: true }));
+          void fetchModule(
+            cKey,
+            () => api.courses(demoMode, yId, sId, forceRefresh),
+            {
+              force: forceRefresh,
+              ttl: cTtl,
+              onData: (cData) => {
+                if (cData) setCourses(cData);
+              },
+            }
+          )
+            .catch(() => {})
+            .finally(() => setLoadingModules((prev) => ({ ...prev, courses: false })));
+        }
         if (targetRoute === "attendance") {
           const ttKey = `${demoMode ? "demo" : "live"}:timetable:${yId}:${sId}:`;
           const ttTtl = getModuleTTL("timetable", isPast);
@@ -541,6 +689,7 @@ export const App: React.FC = () => {
       ensureFeeCatalog,
       handleUnauthorized,
       applyRouteData,
+      loadBootstrap,
     ]
   );
 
@@ -807,6 +956,7 @@ export const App: React.FC = () => {
                 exams={exams}
                 fees={fees}
                 counselling={counselling}
+                loadingModules={loadingModules}
                 onNavigate={handleNavigate}
                 fallbackNotice={fallbackNotice}
                 onDismissFallbackNotice={() => setFallbackNotice(null)}
@@ -905,6 +1055,7 @@ export const App: React.FC = () => {
                 isDemo={demoMode}
                 activeSubjects={subjects}
                 activeCourses={courses?.courses || []}
+                coursesLoading={loadingModules.courses}
                 studyYear={studyYear}
                 onOpenWrapped={() => setWrappedOpen(true)}
               />

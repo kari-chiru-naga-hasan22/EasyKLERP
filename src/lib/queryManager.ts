@@ -97,6 +97,28 @@ export function isInFlight(key: string): boolean {
   return inFlightRequests.has(key);
 }
 
+/**
+ * Deduplicates an arbitrary async request (such as /api/bootstrap) across
+ * React StrictMode double-mounts or concurrent callers.
+ */
+export async function dedupInFlight<T>(
+  key: string,
+  fetcher: () => Promise<T>
+): Promise<T> {
+  if (inFlightRequests.has(key)) {
+    return (await inFlightRequests.get(key)) as T;
+  }
+  const promise = (async () => {
+    try {
+      return await fetcher();
+    } finally {
+      inFlightRequests.delete(key);
+    }
+  })();
+  inFlightRequests.set(key, promise);
+  return await promise;
+}
+
 export function clearInFlight(): void {
   inFlightRequests.clear();
 }
