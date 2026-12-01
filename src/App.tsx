@@ -444,6 +444,21 @@ export const App: React.FC = () => {
         if (targetRoute === "fees" && !feeCatalog) {
           ensureFeeCatalog();
         }
+        if (targetRoute === "attendance") {
+          const ttKey = `${demoMode ? "demo" : "live"}:timetable:${yId}:${sId}:`;
+          const ttTtl = getModuleTTL("timetable", isPast);
+          void fetchModule(
+            ttKey,
+            () => api.timetable(demoMode, yId, sId, forceRefresh),
+            {
+              force: forceRefresh,
+              ttl: ttTtl,
+              onData: (ttData) => {
+                if (ttData) setTimetable(ttData);
+              },
+            }
+          ).catch(() => {});
+        }
       } catch (err: any) {
         if (err instanceof ApiError && err.status === 401) {
           handleUnauthorized();
@@ -643,6 +658,14 @@ export const App: React.FC = () => {
                 tcbrMode={tcbrMode}
                 onModeChange={setTcbrMode}
                 termDefaults={bootstrap?.defaults}
+                selectedYearLabel={
+                  termOptions.academic_years.find((y) => y.id === yearId)?.label ||
+                  bootstrap?.defaults?.academic_year_label
+                }
+                selectedSemLabel={
+                  termOptions.semesters.find((s) => s.id === semId)?.label ||
+                  bootstrap?.defaults?.semester_label
+                }
               />
             )}
             {route === "courses" && (

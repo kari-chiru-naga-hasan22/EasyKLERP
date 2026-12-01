@@ -1,15 +1,14 @@
 import React, { useState, useMemo } from "react";
 import {
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Compass,
-  Info,
   Minus,
   Plus,
   RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
@@ -33,9 +32,18 @@ interface SubjectSemPlannerProps {
 const LTPS_NAMES: Record<string, string> = {
   L: "Lecture",
   T: "Tutorial",
-  P: "Practical / Lab",
+  P: "Practical",
   S: "Skilling",
 };
+
+const DAY_SHORT: { key: string; label: string }[] = [
+  { key: "MON", label: "M" },
+  { key: "TUE", label: "T" },
+  { key: "WED", label: "W" },
+  { key: "THU", label: "Th" },
+  { key: "FRI", label: "F" },
+  { key: "SAT", label: "Sa" },
+];
 
 export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
   subject,
@@ -52,6 +60,11 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
     getSubjectOverrides(termKey, courseCode)
   );
 
+  // Reload overrides if termKey changes
+  React.useEffect(() => {
+    setOverrides(getSubjectOverrides(termKey, courseCode));
+  }, [termKey, courseCode]);
+
   // Compute live projection on every change
   const projection: SubjectProjectionResult = useMemo(() => {
     return buildSubjectProjection(
@@ -65,18 +78,24 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
 
   const updateComponentField = (
     cType: string,
-    field: "conducted" | "attended" | "remaining" | "plannedBunks",
+    field: "conducted" | "attended" | "weeklyHours" | "remaining" | "plannedBunks",
     value: number
   ) => {
     const val = Math.max(0, isNaN(value) ? 0 : value);
+    const prevComp = overrides.components?.[cType] || {};
+    const nextComp = {
+      ...prevComp,
+      [field]: val,
+    };
+    // When user edits Weekly Hrs, clear explicit remaining override so Est. Rem recalculates automatically
+    if (field === "weeklyHours") {
+      delete nextComp.remaining;
+    }
     const updated: SubjectProjectionOverrides = {
       ...overrides,
       components: {
         ...(overrides.components || {}),
-        [cType]: {
-          ...(overrides.components?.[cType] || {}),
-          [field]: val,
-        },
+        [cType]: nextComp,
       },
     };
     setOverrides(updated);
@@ -94,16 +113,24 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
     setOverrides({});
   };
 
-  // Preview pill text for collapsed bar
+  // Preview pill text for collapsed bar — strictly uses ONLY the subject's own components
   const previewPill = useMemo(() => {
     if (projection.totalRemainingClasses === 0) {
-      return `Final: ${projection.projectedCeilPct}%`;
+      return projection.termEnded
+        ? `Term ended · Final: ${projection.projectedCeilPct}%`
+        : `Final: ${projection.projectedCeilPct}%`;
     }
     const target85Left = projection.bunkBudget85Points;
     if (target85Left > 0) {
-      const maxL = Math.floor(target85Left / 100);
-      const maxP = Math.floor(target85Left / 50);
-      return `Est. ~${projection.totalRemainingClasses}h left · Budget: ${maxL} L / ${maxP} P for 85%`;
+      const budgetParts = projection.components
+        .map((c) => {
+          const maxC = Math.floor(target85Left / c.weight);
+          return maxC > 0 ? `${maxC} ${c.component_type}` : null;
+        })
+        .filter(Boolean);
+      const budgetText =
+        budgetParts.length > 0 ? ` · Budget: ${budgetParts.join(" / ")} for 85%` : "";
+      return `Est. ~${projection.totalRemainingClasses}h left${budgetText}`;
     }
     if (projection.is85Reachable) {
       return `Est. ~${projection.totalRemainingClasses}h left · Attend remaining to hit 85%`;
@@ -111,12 +138,22 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
     return `Est. ~${projection.totalRemainingClasses}h left · Aiming for 75% Condonation`;
   }, [projection]);
 
+  const formatWeeklyBreakdown = (breakdown: Record<string, number>) => {
+    const parts = DAY_SHORT.filter((d) => (breakdown[d.key] || 0) > 0).map(
+      (d) => `${d.label} ${breakdown[d.key]}`
+    );
+    return parts.length > 0 ? parts.join(" · ") : "Not in timetable";
+  };
+
+  const wd = projection.remainingWorkingDays;
+
   return (
-    <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden transition-all">
+    <div className="w-full rounded-xl border border-hairline bg-surface-1 overflow-hidden transition-all">
       {/* Toggle Bar */}
       <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-surface-2/60 transition-colors"
+        className="flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-surface-2/60 transition-colors"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald/15 text-emerald shrink-0">
@@ -152,49 +189,71 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
         </div>
       </button>
 
-      {/* Expanded Panel */}
+      {/* Expanded Full-Width Panel */}
       {isOpen && (
-        <div className="border-t border-hairline bg-canvas p-4 sm:p-5 space-y-4">
-          {/* Subheader & Controls */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-            <p className="text-ink-secondary text-[11px] leading-relaxed">
-              Auto-estimated from your registered Time Table &amp; Even Sem instructional days ({calendarConfig.classworkStart} → {calendarConfig.lastInstructionDay}). <strong>All fields are editable</strong>.
-            </p>
+        <div className="border-t border-hairline bg-canvas p-4 lg:p-5 space-y-4">
+          {/* Top Compact Summary Strip */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-primary">
+                <CalendarClock className="h-3.5 w-3.5 text-emerald shrink-0" />
+                <span>
+                  {calendarConfig.shortLabel || "Academic"} · {calendarConfig.semesterLabel || "Term"} ({calendarConfig.classworkStart} → {calendarConfig.lastInstructionDay})
+                </span>
+              </span>
 
-            {projection.hasAnyOverrides && (
-              <button
-                onClick={handleReset}
-                className="inline-flex items-center gap-1 self-start sm:self-auto rounded-lg border border-brass/40 bg-brass/10 px-2.5 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors shrink-0"
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Reset to Auto</span>
-              </button>
-            )}
+              {projection.termEnded ? (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-brass/40 bg-brass/10 px-2.5 py-1 font-mono text-[11px] text-brass">
+                  Term instruction ended on {calendarConfig.lastInstructionDay} (0 working days left)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
+                  <strong className="text-ink-primary">{wd.totalDays}</strong> working days left
+                  <span className="hidden xl:inline text-ink-muted">
+                    (M {wd.MON} · T {wd.TUE} · W {wd.WED} · Th {wd.THU} · F {wd.FRI} · Sa {wd.SAT})
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 self-start lg:self-auto">
+              <span className="text-[11px] text-ink-muted hidden xl:inline">
+                All fields editable
+              </span>
+              {projection.hasAnyOverrides && (
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="inline-flex items-center gap-1 rounded-lg border border-brass/40 bg-brass/10 px-2.5 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors shrink-0"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset to Auto</span>
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Per-Component Table (Desktop) */}
-          <div className="hidden sm:block overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          {/* Per-Component Grid (Desktop >= md, zero horizontal scrollbar) */}
+          <div className="hidden md:block">
+            <table className="w-full table-auto text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
-                  <th className="py-2 pr-2 font-medium">Comp</th>
-                  <th className="py-2 px-2 font-medium">Wt</th>
-                  <th className="py-2 px-2 font-medium text-right">Attended</th>
-                  <th className="py-2 px-2 font-medium text-right">Conducted</th>
-                  <th className="py-2 px-2 font-medium text-right">Est. Rem</th>
-                  <th className="py-2 px-2 font-medium text-right">Sem Total</th>
-                  <th className="py-2 px-2 font-medium text-center">Planned Bunks</th>
-                  <th className="py-2 px-2 font-medium text-right">Min Attend</th>
-                  <th className="py-2 pl-2 font-medium text-right">Can Bunk</th>
+                  <th className="py-2 pr-2 font-medium">Component</th>
+                  <th className="py-2 px-1.5 font-medium text-center">Weight</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Weekly Hrs</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Attended</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Conducted</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Est. Rem</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Sem Total</th>
+                  <th className="py-2 px-1.5 font-medium text-center">Planned Bunks</th>
+                  <th className="py-2 px-1.5 font-medium text-right">Min Attend</th>
+                  <th className="py-2 pl-1.5 font-medium text-right">Can Bunk</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline font-mono tabular-nums">
                 {projection.components.map((c) => {
                   const semTotal = c.conducted + c.remaining;
-                  const isModified =
-                    c.isAttendedOverridden ||
-                    c.isConductedOverridden ||
-                    c.isRemainingOverridden;
+                  const breakdownText = formatWeeklyBreakdown(c.weeklyBreakdown || {});
 
                   return (
                     <tr key={c.component_type} className="hover:bg-surface-2/40 transition-colors">
@@ -202,17 +261,50 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       <td className="py-2.5 pr-2">
                         <div className="flex items-center gap-1.5">
                           <span className="font-bold text-brass">{c.component_type}</span>
-                          <span className="text-[10px] text-ink-muted font-sans hidden lg:inline">
+                          <span className="text-[11px] text-ink-secondary font-sans">
                             {LTPS_NAMES[c.component_type] || c.component_type}
                           </span>
                         </div>
                       </td>
 
                       {/* Weight */}
-                      <td className="py-2.5 px-2 text-ink-muted text-[11px]">{c.weight}</td>
+                      <td className="py-2.5 px-1.5 text-center text-ink-muted text-[11px]">
+                        {c.weight}
+                      </td>
+
+                      {/* Weekly Hrs (Timetable, Editable) */}
+                      <td className="py-2.5 px-1.5 text-right">
+                        <div className="flex flex-col items-end">
+                          <div className="inline-flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={30}
+                              value={c.weeklyHours ?? 0}
+                              onChange={(e) =>
+                                updateComponentField(
+                                  c.component_type,
+                                  "weeklyHours",
+                                  parseInt(e.target.value, 10)
+                                )
+                              }
+                              title={`Timetable schedule: ${breakdownText}`}
+                              className={`w-12 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                                c.isWeeklyHoursOverridden
+                                  ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                                  : "border-hairline bg-surface-1 text-ink-primary"
+                              }`}
+                            />
+                            <span className="text-[10px] text-ink-muted">h/wk</span>
+                          </div>
+                          <span className="text-[9px] text-ink-muted mt-0.5 truncate max-w-[115px]" title={breakdownText}>
+                            {breakdownText}
+                          </span>
+                        </div>
+                      </td>
 
                       {/* Attended (Editable) */}
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-1.5 text-right">
                         <input
                           type="number"
                           min={0}
@@ -224,7 +316,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
                             c.isAttendedOverridden
                               ? "border-brass/70 bg-brass/10 text-brass font-bold"
                               : "border-hairline bg-surface-1 text-status-safe"
@@ -233,7 +325,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       </td>
 
                       {/* Conducted (Editable) */}
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-1.5 text-right">
                         <input
                           type="number"
                           min={0}
@@ -245,7 +337,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
                             c.isConductedOverridden
                               ? "border-brass/70 bg-brass/10 text-brass font-bold"
                               : "border-hairline bg-surface-1 text-ink-primary"
@@ -254,7 +346,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       </td>
 
                       {/* Est. Remaining (Editable) */}
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-1.5 text-right">
                         <input
                           type="number"
                           min={0}
@@ -266,7 +358,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-16 rounded border px-2 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
                             c.isRemainingOverridden
                               ? "border-brass/70 bg-brass/10 text-brass font-bold"
                               : "border-hairline bg-surface-1 text-ink-primary"
@@ -276,7 +368,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       </td>
 
                       {/* Sem Total (Editable -> updates remaining) */}
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-1.5 text-right">
                         <input
                           type="number"
                           min={c.conducted}
@@ -288,14 +380,14 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               c.conducted
                             )
                           }
-                          className="w-16 rounded border border-hairline bg-surface-1 px-2 py-1 text-right text-xs font-mono font-medium text-ink-secondary focus:border-emerald focus:outline-none"
+                          className="w-14 rounded border border-hairline bg-surface-1 px-1.5 py-1 text-right text-xs font-mono font-medium text-ink-secondary focus:border-emerald focus:outline-none"
                           title="Total expected classes in the semester"
                         />
                       </td>
 
                       {/* Planned Bunks (- / + Stepper) */}
-                      <td className="py-2.5 px-2 text-center">
-                        <div className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-1.5 py-0.5">
+                      <td className="py-2.5 px-1.5 text-center">
+                        <div className="inline-flex items-center gap-0.5 rounded-lg border border-hairline bg-surface-1 px-1 py-0.5">
                           <button
                             type="button"
                             disabled={c.plannedBunks <= 0}
@@ -311,7 +403,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                             <Minus className="h-3 w-3" />
                           </button>
                           <span
-                            className={`w-6 text-center text-xs font-bold tabular-nums ${
+                            className={`w-5 text-center text-xs font-bold tabular-nums ${
                               c.plannedBunks > 0 ? "text-status-danger" : "text-ink-secondary"
                             }`}
                           >
@@ -335,14 +427,14 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       </td>
 
                       {/* Min Attend for 85% */}
-                      <td className="py-2.5 px-2 text-right">
+                      <td className="py-2.5 px-1.5 text-right">
                         <span className="text-[11px] text-ink-secondary">
                           {c.minMustAttend85} / {c.remaining}
                         </span>
                       </td>
 
                       {/* Can Bunk for 85% */}
-                      <td className="py-2.5 pl-2 text-right">
+                      <td className="py-2.5 pl-1.5 text-right">
                         <span
                           className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
                             c.canBunkMore85 > 0
@@ -360,23 +452,57 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
             </table>
           </div>
 
-          {/* Per-Component Cards (Mobile View) */}
-          <div className="block sm:hidden space-y-3">
+          {/* Per-Component Cards (Mobile View < md) */}
+          <div className="block md:hidden space-y-3">
             {projection.components.map((c) => {
               const semTotal = c.conducted + c.remaining;
+              const breakdownText = formatWeeklyBreakdown(c.weeklyBreakdown || {});
               return (
                 <div
                   key={c.component_type}
-                  className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-2 text-xs font-mono"
+                  className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-2.5 text-xs font-mono"
                 >
                   <div className="flex items-center justify-between border-b border-hairline pb-2">
                     <span className="font-bold text-brass">
                       {c.component_type} · {LTPS_NAMES[c.component_type] || c.component_type}
                     </span>
-                    <span className="text-[11px] text-ink-muted">Weight: {c.weight}</span>
+                    <span className="text-[11px] text-ink-muted">Wt: {c.weight} · {breakdownText}</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div>
+                      <span className="text-ink-muted block">Weekly Hrs:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={30}
+                        value={c.weeklyHours ?? 0}
+                        onChange={(e) =>
+                          updateComponentField(
+                            c.component_type,
+                            "weeklyHours",
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-ink-muted block">Est. Remaining:</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={c.remaining}
+                        onChange={(e) =>
+                          updateComponentField(
+                            c.component_type,
+                            "remaining",
+                            parseInt(e.target.value, 10)
+                          )
+                        }
+                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary"
+                      />
+                    </div>
                     <div>
                       <span className="text-ink-muted block">Attended:</span>
                       <input
@@ -410,22 +536,6 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       />
                     </div>
                     <div>
-                      <span className="text-ink-muted block">Est. Remaining:</span>
-                      <input
-                        type="number"
-                        min={0}
-                        value={c.remaining}
-                        onChange={(e) =>
-                          updateComponentField(
-                            c.component_type,
-                            "remaining",
-                            parseInt(e.target.value, 10)
-                          )
-                        }
-                        className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary"
-                      />
-                    </div>
-                    <div>
                       <span className="text-ink-muted block">Sem Total:</span>
                       <input
                         type="number"
@@ -441,9 +551,18 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                         className="w-full rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary"
                       />
                     </div>
+                    <div className="flex flex-col justify-end">
+                      <span className="text-ink-muted block">85% Margin:</span>
+                      <div className="rounded border border-hairline bg-canvas px-2 py-1 text-ink-primary flex justify-between">
+                        <span>Min {c.minMustAttend85}/{c.remaining}</span>
+                        <span className={c.canBunkMore85 > 0 ? "text-status-safe font-bold" : ""}>
+                          +{c.canBunkMore85}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between pt-1 border-t border-hairline">
+                  <div className="flex items-center justify-between pt-1.5 border-t border-hairline">
                     <span className="text-ink-muted">Planned Bunks:</span>
                     <div className="inline-flex items-center gap-2">
                       <button
@@ -456,7 +575,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                             c.plannedBunks - 1
                           )
                         }
-                        className="p-1 rounded bg-canvas border border-hairline"
+                        className="p-1 rounded bg-canvas border border-hairline disabled:opacity-30"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
@@ -471,7 +590,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                             c.plannedBunks + 1
                           )
                         }
-                        className="p-1 rounded bg-canvas border border-hairline"
+                        className="p-1 rounded bg-canvas border border-hairline disabled:opacity-30"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -482,7 +601,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
             })}
           </div>
 
-          {/* Live End-of-Semester Readout Bar */}
+          {/* Live End-of-Semester Readout Bar (Full-Width 2-Part) */}
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
             {/* Left: Projected Score & Status */}
             <div className="flex items-center gap-3">
@@ -499,7 +618,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-display font-semibold text-ink-primary text-xs">
                     Projected Final Attendance
                   </span>
@@ -522,7 +641,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
             </div>
 
             {/* Right: Weighted Bunk Trade-Off Line */}
-            <div className="max-w-md text-xs font-mono text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
+            <div className="md:max-w-lg text-xs font-mono text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
               {projection.projectedCeilPct >= 85 ? (
                 <div className="flex items-start gap-1.5 text-status-safe">
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />

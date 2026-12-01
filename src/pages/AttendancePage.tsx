@@ -19,6 +19,8 @@ interface AttendancePageProps {
   tcbrMode: TcbrMode;
   onModeChange: (mode: TcbrMode) => void;
   termDefaults?: TermDefaults;
+  selectedYearLabel?: string;
+  selectedSemLabel?: string;
 }
 
 function formatShortDate(isoDate: string): string {
@@ -50,6 +52,8 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   tcbrMode,
   onModeChange,
   termDefaults,
+  selectedYearLabel,
+  selectedSemLabel,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [simDeltas, setSimDeltas] = useState<
@@ -57,23 +61,38 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   >({});
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
   const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() => {
-    if (termDefaults?.active_calendar) {
+    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
+    const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
+    const semLbl = selectedSemLabel || termDefaults?.semester_label || "Even Sem";
+    if (
+      termDefaults?.active_calendar &&
+      termDefaults.active_calendar.semesterLabel?.toLowerCase() === semLbl.toLowerCase()
+    ) {
       return termDefaults.active_calendar;
     }
-    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
-    const termKey = `${termDefaults?.academic_year_label || "2026-2027"}|${termDefaults?.semester_label || "Even Sem"}`;
-    return getAcademicCalendarConfig(termKey, trackId);
+    return getAcademicCalendarConfig(`${yearLbl}|${semLbl}`, trackId);
   });
 
   useEffect(() => {
-    if (termDefaults?.active_calendar) {
+    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
+    const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
+    const semLbl = selectedSemLabel || termDefaults?.semester_label || "Even Sem";
+    if (
+      termDefaults?.active_calendar &&
+      termDefaults.active_calendar.semesterLabel?.toLowerCase() === semLbl.toLowerCase()
+    ) {
       setCalendarConfig(termDefaults.active_calendar);
-    } else if (termDefaults?.track_id) {
-      const trackId = termDefaults.track_id;
-      const termKey = `${termDefaults.academic_year_label || "2026-2027"}|${termDefaults.semester_label || "Even Sem"}`;
-      setCalendarConfig(getAcademicCalendarConfig(termKey, trackId));
+    } else {
+      setCalendarConfig(getAcademicCalendarConfig(`${yearLbl}|${semLbl}`, trackId));
     }
-  }, [termDefaults?.track_id, termDefaults?.semester_label, termDefaults?.academic_year_label, termDefaults?.active_calendar]);
+  }, [
+    selectedYearLabel,
+    selectedSemLabel,
+    termDefaults?.track_id,
+    termDefaults?.semester_label,
+    termDefaults?.academic_year_label,
+    termDefaults?.active_calendar,
+  ]);
 
   const handleSaveCalendarConfig = (newCfg: AcademicCalendarConfig) => {
     saveAcademicCalendarConfig(newCfg);
@@ -564,17 +583,17 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                           </div>
                         </div>
                       </div>
-
-                      {/* Full-Semester Projection & Self-Check Planner */}
-                      <div className="mt-5 pt-5 border-t border-hairline">
-                        <SubjectSemPlanner
-                          subject={subj}
-                          timetable={timetable || null}
-                          calendarConfig={calendarConfig}
-                          tcbrMode={tcbrMode}
-                        />
-                      </div>
                     </div>
+                  </div>
+
+                  {/* Full-Semester Projection & Self-Check Planner (Full Width) */}
+                  <div className="pt-1">
+                    <SubjectSemPlanner
+                      subject={subj}
+                      timetable={timetable || null}
+                      calendarConfig={calendarConfig}
+                      tcbrMode={tcbrMode}
+                    />
                   </div>
                 </div>
               )}

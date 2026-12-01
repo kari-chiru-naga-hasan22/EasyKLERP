@@ -8,27 +8,60 @@
 import {
   AcademicCalendarConfig,
   calculateInstructionalWeekdays,
-  getAcademicCalendarConfig,
+  type WeekdayCounts,
 } from "./academicCalendar";
 import { getComponentWeight, LTPS_WEIGHTS } from "./attendanceMath";
 import type {
-  AttendanceComponent,
   AttendanceSubject,
   TcbrMode,
   TimetableResponse,
-  TimetableSlot,
 } from "./types";
 
+export type LtpsType = "L" | "T" | "P" | "S";
+
+const LTPS_ORDER: Record<LtpsType, number> = { L: 0, T: 1, P: 2, S: 3 };
+
+const LTPS_PLURAL_LABELS: Record<LtpsType, [string, string]> = {
+  L: ["Lecture", "Lectures"],
+  T: ["Tutorial", "Tutorials"],
+  P: ["Practical", "Practicals"],
+  S: ["Skill", "Skills"],
+};
+
+export function normalizeLtps(raw?: string | null): LtpsType {
+  const s = (raw || "").trim().toUpperCase();
+  if (s === "L" || s === "T" || s === "P" || s === "S") return s;
+  if (s.startsWith("LAB") || s.startsWith("PRAC")) return "P";
+  if (s.startsWith("TUT")) return "T";
+  if (s.startsWith("SKILL")) return "S";
+  if (s.startsWith("LEC")) return "L";
+  const ch = s.slice(0, 1);
+  if (ch === "L" || ch === "T" || ch === "P" || ch === "S") return ch;
+  return "L";
+}
+
+export function normalizeCourseCode(raw?: string | null): string {
+  const s = (raw || "").trim().toUpperCase();
+  if (!s) return "";
+  const head = s.split("-")[0].replace(/\(\s*[A-Z0-9]+\s*\)/g, "").trim();
+  const m = head.match(/^([A-Z0-9]{4,14})\b/);
+  return m ? m[1] : head.replace(/\s+/g, "");
+}
+
 export interface ComponentProjectionState {
-  component_type: "L" | "T" | "P" | "S" | string;
+  component_type: LtpsType;
   weight: number;
   conducted: number;
   attended: number;
+  autoWeeklyHours?: number;
+  weeklyHours?: number;
+  weeklyBreakdown?: Record<string, number>;
   autoRemaining: number;
   remaining: number;
   plannedBunks: number;
   isConductedOverridden?: boolean;
   isAttendedOverridden?: boolean;
+  isWeeklyHoursOverridden?: boolean;
   isRemainingOverridden?: boolean;
 }
 
@@ -59,6 +92,8 @@ export interface SubjectProjectionResult {
   totalRemainingClasses: number;
   totalPlannedBunks: number;
   hasAnyOverrides: boolean;
+  remainingWorkingDays: WeekdayCounts;
+  termEnded: boolean;
 }
 
 export interface SubjectProjectionOverrides {
@@ -67,6 +102,7 @@ export interface SubjectProjectionOverrides {
     {
       conducted?: number;
       attended?: number;
+      weeklyHours?: number;
       remaining?: number;
       plannedBunks?: number;
     }
@@ -118,8 +154,8 @@ export function clearSubjectOverrides(termKey: string, courseCode: string): void
 export function countWeeklyPeriodsByComponent(
   timetable: TimetableResponse | null,
   courseCode: string
-): Record<string, Record<string, number>> {
-  const result: Record<string, Record<string, number>> = {
+): Record<LtpsType, Record<string, number>> {
+  const result: Record<LtpsType, Record<string, number>> = {
     L: { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 },
     T: { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 },
     P: { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 },
@@ -128,35 +164,71 @@ export function countWeeklyPeriodsByComponent(
 
   if (!timetable?.weekly) return result;
 
-  const targetCode = courseCode.trim().toUpperCase();
+  const targetCode = normalizeCourseCode(courseCode);
+  if (!targetCode) return result;
 
   for (const [day, slots] of Object.entries(timetable.weekly)) {
     if (!Array.isArray(slots)) continue;
     const dayKey = day.toUpperCase().slice(0, 3);
+    if (!["MON", "TUE", "WED", "THU", "FRI", "SAT"].includes(dayKey)) continue;
+
     for (const slot of slots) {
-      const slotCode = (slot.course_code || "").trim().toUpperCase();
+      const slotCode = normalizeCourseCode(slot.course_code || slot.label);
       if (slotCode !== targetCode) continue;
 
-      let cType = "L";
+      let cType: LtpsType = "L";
       if (slot.ltps) {
-        cType = slot.ltps.trim().toUpperCase().slice(0, 1);
+        cType = normalizeLtps(slot.ltps);
       } else if (slot.label) {
         const u = slot.label.toUpperCase();
-        if (u.includes("-P") || u.includes("(P)") || u.includes("LAB")) cType = "P";
-        else if (u.includes("-T") || u.includes("(T)") || u.includes("TUT")) cType = "T";
-        else if (u.includes("-S") || u.includes("(S)") || u.includes("SKILL")) cType = "S";
+        if (/\(\s*P\s*\)|\b(LAB|PRACTICAL)\b|-P-|-P\b/.test(u)) cType = "P";
+        else if (/\(\s*T\s*\)|\b(TUTORIAL|TUT)\b|-T-|-T\b/.test(u)) cType = "T";
+        else if (/\(\s*S\s*\)|\b(SKILL|SKILLING)\b|-S-|-S\b/.test(u)) cType = "S";
       }
 
-      if (!result[cType]) {
-        result[cType] = { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 };
-      }
-
-      const periods = slot.periods || (slot.period_end - slot.period_start + 1) || 1;
+      const periods =
+        slot.periods ||
+        (slot.period_end && slot.period_start ? slot.period_end - slot.period_start + 1 : 0) ||
+        1;
       result[cType][dayKey] = (result[cType][dayKey] || 0) + periods;
     }
   }
 
   return result;
+}
+
+export function getRemainingWorkingDaysWindow(
+  calendarConfig: AcademicCalendarConfig,
+  referenceDateStr?: string,
+  componentType: LtpsType = "L"
+): { counts: WeekdayCounts; termEnded: boolean } {
+  const today = referenceDateStr
+    ? new Date(referenceDateStr + "T00:00:00")
+    : new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const semStart = new Date(calendarConfig.classworkStart + "T00:00:00");
+  const lastDay = new Date(calendarConfig.lastInstructionDay + "T00:00:00");
+
+  let startDate: Date;
+  if (today < semStart) {
+    startDate = semStart;
+  } else {
+    startDate = new Date(today);
+    startDate.setDate(startDate.getDate() + 1);
+  }
+
+  if (isNaN(startDate.getTime()) || isNaN(lastDay.getTime()) || startDate > lastDay) {
+    return {
+      counts: { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0, totalDays: 0 },
+      termEnded: today > lastDay,
+    };
+  }
+
+  const startStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}-${String(startDate.getDate()).padStart(2, "0")}`;
+  const endStr = calendarConfig.lastInstructionDay;
+  const counts = calculateInstructionalWeekdays(calendarConfig, startStr, endStr, componentType);
+  return { counts, termEnded: false };
 }
 
 /**
@@ -168,38 +240,16 @@ export function estimateRemainingClasses(
   courseCode: string,
   calendarConfig: AcademicCalendarConfig,
   referenceDateStr?: string
-): Record<string, number> {
+): Record<LtpsType, number> {
   const weeklyMap = countWeeklyPeriodsByComponent(timetable, courseCode);
-  const remaining: Record<string, number> = { L: 0, T: 0, P: 0, S: 0 };
-
-  const today = referenceDateStr
-    ? new Date(referenceDateStr + "T00:00:00")
-    : new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const semStart = new Date(calendarConfig.classworkStart + "T00:00:00");
-  const lastDay = new Date(calendarConfig.lastInstructionDay + "T00:00:00");
-
-  // Determine start date for remaining classes:
-  // If today is before commencement, count from commencement.
-  // If today is during instruction, start from tomorrow to avoid double-counting conducted classes today.
-  let startDate: Date;
-  if (today < semStart) {
-    startDate = semStart;
-  } else {
-    startDate = new Date(today);
-    startDate.setDate(startDate.getDate() + 1);
-  }
-
-  if (startDate > lastDay) {
-    return remaining;
-  }
-
-  const startStr = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}-${String(startDate.getDate()).padStart(2, "0")}`;
-  const endStr = calendarConfig.lastInstructionDay;
+  const remaining: Record<LtpsType, number> = { L: 0, T: 0, P: 0, S: 0 };
 
   for (const cType of ["L", "T", "P", "S"] as const) {
-    const counts = calculateInstructionalWeekdays(calendarConfig, startStr, endStr, cType);
+    const { counts } = getRemainingWorkingDaysWindow(calendarConfig, referenceDateStr, cType);
+    if (counts.totalDays === 0) {
+      remaining[cType] = 0;
+      continue;
+    }
     const dayPeriods = weeklyMap[cType] || { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 };
 
     let total = 0;
@@ -223,7 +273,9 @@ export function estimateRemainingClasses(
 export function computeProjection(
   courseCode: string,
   courseName: string,
-  components: ComponentProjectionState[]
+  components: ComponentProjectionState[],
+  remainingWorkingDays: WeekdayCounts = { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0, totalDays: 0 },
+  termEnded = false
 ): SubjectProjectionResult {
   let projectedWeightedNum = 0;
   let projectedWeightedDenom = 0;
@@ -231,7 +283,11 @@ export function computeProjection(
   let totalPlannedBunks = 0;
   let hasAnyOverrides = false;
 
-  const baseCalculated = components.map((comp) => {
+  const sorted = [...components].sort(
+    (a, b) => (LTPS_ORDER[a.component_type] ?? 9) - (LTPS_ORDER[b.component_type] ?? 9)
+  );
+
+  const baseCalculated = sorted.map((comp) => {
     const finalConducted = comp.conducted + comp.remaining;
     const finalAttended = comp.attended + Math.max(0, comp.remaining - comp.plannedBunks);
 
@@ -243,6 +299,7 @@ export function computeProjection(
     if (
       comp.isConductedOverridden ||
       comp.isAttendedOverridden ||
+      comp.isWeeklyHoursOverridden ||
       comp.isRemainingOverridden ||
       comp.plannedBunks > 0
     ) {
@@ -270,11 +327,9 @@ export function computeProjection(
   // Calculate maximum additional skippable classes for each component while staying >= Target %
   function computeCompBudget(targetPct: number) {
     return baseCalculated.map((c) => {
-      // Unbunked classes available to be bunked
       const unbunkedRemaining = Math.max(0, c.remaining - c.plannedBunks);
       let canBunkMore = 0;
 
-      // Check if currently >= targetPct
       if (Math.ceil((projectedWeightedNum / Math.max(1, projectedWeightedDenom)) * 100) >= targetPct) {
         for (let k = 1; k <= unbunkedRemaining; k++) {
           const testNum = projectedWeightedNum - k * c.weight;
@@ -286,16 +341,14 @@ export function computeProjection(
         }
       }
 
-      // Min must attend in remaining classes to hit targetPct
       let minMustAttend = 0;
       if (canBunkMore > 0) {
         minMustAttend = Math.max(0, c.remaining - (c.plannedBunks + canBunkMore));
       } else {
-        // Need to attend more (possibly recover some planned bunks or attend all remaining)
         let found = false;
         for (let a = 0; a <= c.remaining; a++) {
-          // If we attend 'a' remaining classes, attended is c.attended + a
-          const testNum = projectedWeightedNum - (c.finalAttended * c.weight) + ((c.attended + a) * c.weight);
+          const testNum =
+            projectedWeightedNum - c.finalAttended * c.weight + (c.attended + a) * c.weight;
           if (Math.ceil((testNum / projectedWeightedDenom) * 100) >= targetPct) {
             minMustAttend = a;
             found = true;
@@ -303,7 +356,7 @@ export function computeProjection(
           }
         }
         if (!found) {
-          minMustAttend = c.remaining; // Even attending 100% is below target
+          minMustAttend = c.remaining;
         }
       }
 
@@ -322,22 +375,25 @@ export function computeProjection(
     minMustAttend75: budget75[i].minMustAttend,
   }));
 
-  // Check if 85% or 75% is reachable even if attending 100% of remaining classes
-  const maxPossibleNum = components.reduce(
+  const maxPossibleNum = sorted.reduce(
     (acc, c) => acc + (c.attended + c.remaining) * c.weight,
     0
   );
-  const is85Reachable = Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 85;
-  const is75Reachable = Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 75;
+  const is85Reachable =
+    Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 85;
+  const is75Reachable =
+    Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 75;
 
-  // Discrete weighted point budget (how many weighted points can be lost before dropping below target)
   function calcPointsBudget(targetPct: number): number {
     if (Math.ceil((projectedWeightedNum / Math.max(1, projectedWeightedDenom)) * 100) < targetPct) {
       return 0;
     }
     let points = 0;
-    while (points < 2000) {
-      if (Math.ceil(((projectedWeightedNum - (points + 1)) / projectedWeightedDenom) * 100) >= targetPct) {
+    while (points < 5000) {
+      if (
+        Math.ceil(((projectedWeightedNum - (points + 1)) / projectedWeightedDenom) * 100) >=
+        targetPct
+      ) {
         points += 1;
       } else {
         break;
@@ -349,18 +405,27 @@ export function computeProjection(
   const bunkBudget85Points = calcPointsBudget(85);
   const bunkBudget75Points = calcPointsBudget(75);
 
+  // Strictly restrict tradeoff text to ONLY the components this subject actually has
+  const presentTypes = fullComponents.map((c) => c.component_type);
+
   function formatTradeoff(points: number, target: number): string {
     if (points <= 0) {
       return `Zero bunk margin remaining for ${target}%. Attend all upcoming classes!`;
     }
-    const maxL = Math.floor(points / 100);
-    const maxP = Math.floor(points / 50);
-    const maxS = Math.floor(points / 25);
     const parts: string[] = [];
-    if (maxL > 0) parts.push(`${maxL} Lecture${maxL > 1 ? "s" : ""}`);
-    if (maxP > 0) parts.push(`${maxP} Practical${maxP > 1 ? "s" : ""}`);
-    if (maxS > 0) parts.push(`${maxS} Skill${maxS > 1 ? "s" : ""}`);
-    return `Can still skip up to ${parts.join(" OR ")} (or weighted mix) and finish at ≥${target}%.`;
+    for (const cType of presentTypes) {
+      const w = LTPS_WEIGHTS[cType] || 100;
+      const maxC = Math.floor(points / w);
+      if (maxC > 0) {
+        const [sing, plur] = LTPS_PLURAL_LABELS[cType];
+        parts.push(`${maxC} ${maxC === 1 ? sing : plur}`);
+      }
+    }
+    if (parts.length === 0) {
+      return `Less than 1 class bunk margin remaining for ${target}%.`;
+    }
+    const mixSuffix = presentTypes.length > 1 ? " (or weighted mix)" : "";
+    return `Can still skip up to ${parts.join(" OR ")}${mixSuffix} and finish at ≥${target}%.`;
   }
 
   return {
@@ -381,6 +446,8 @@ export function computeProjection(
     totalRemainingClasses,
     totalPlannedBunks,
     hasAnyOverrides,
+    remainingWorkingDays,
+    termEnded,
   };
 }
 
@@ -393,98 +460,122 @@ export function buildSubjectProjection(
   timetable: TimetableResponse | null,
   calendarConfig: AcademicCalendarConfig,
   overrides?: SubjectProjectionOverrides,
-  mode: TcbrMode = "official"
+  mode: TcbrMode = "official",
+  referenceDateStr?: string
 ): SubjectProjectionResult {
   const courseCode = subject?.course_code || "";
   const courseName = subject?.course_name || "";
 
-  // Auto-estimated remaining classes from timetable
+  const weeklyMap = countWeeklyPeriodsByComponent(timetable, courseCode);
   const autoRemainingMap = estimateRemainingClasses(
     timetable,
     courseCode,
-    calendarConfig
+    calendarConfig,
+    referenceDateStr
+  );
+  const { counts: remainingWorkingDays, termEnded } = getRemainingWorkingDaysWindow(
+    calendarConfig,
+    referenceDateStr,
+    "L"
   );
 
-  const componentsState: ComponentProjectionState[] = [];
+  // Merge/deduplicate components by normalized LTPS type
+  const mergedByType = new Map<
+    LtpsType,
+    { baseConducted: number; baseAttended: number }
+  >();
 
   if (subject && subject.components && subject.components.length > 0) {
     for (const comp of subject.components) {
-      const cType = ((comp as any).component || (comp as any).component_type || "L").toUpperCase().slice(0, 1) as "L" | "T" | "P" | "S";
-      const weight = getComponentWeight(cType);
+      const cType = normalizeLtps(
+        comp.ltps ?? (comp as any).component ?? (comp as any).component_type
+      );
 
-      // Effective conducted under active TCBR mode
-      let baseConducted = comp.conducted;
+      let effConducted = comp.conducted;
       if (mode === "official") {
-        const tcbrSub = comp.fr_date === "Y" ? (comp.tcbr || 0) : 0;
-        baseConducted = Math.max(0, comp.conducted - tcbrSub);
+        const tcbrSub = comp.fr_date === "Y" ? comp.tcbr || 0 : 0;
+        effConducted = Math.max(0, comp.conducted - tcbrSub);
       } else if (mode === "all_tcbr") {
-        baseConducted = Math.max(0, comp.conducted - (comp.tcbr || 0));
-      } else {
-        baseConducted = comp.conducted;
+        effConducted = Math.max(0, comp.conducted - (comp.tcbr || 0));
       }
-      const baseAttended = comp.attended;
-      const autoRem = autoRemainingMap[cType] || 0;
 
-      // Check user overrides
-      const override = overrides?.components?.[cType];
-      const conducted = override?.conducted !== undefined ? override.conducted : baseConducted;
-      const attended = override?.attended !== undefined ? override.attended : baseAttended;
-      const remaining = override?.remaining !== undefined ? override.remaining : autoRem;
-      const plannedBunks = override?.plannedBunks !== undefined ? override.plannedBunks : 0;
-
-      componentsState.push({
-        component_type: cType,
-        weight,
-        conducted,
-        attended,
-        autoRemaining: autoRem,
-        remaining,
-        plannedBunks: Math.min(remaining, Math.max(0, plannedBunks)),
-        isConductedOverridden: override?.conducted !== undefined && override.conducted !== baseConducted,
-        isAttendedOverridden: override?.attended !== undefined && override.attended !== baseAttended,
-        isRemainingOverridden: override?.remaining !== undefined && override.remaining !== autoRem,
+      const prev = mergedByType.get(cType) || { baseConducted: 0, baseAttended: 0 };
+      mergedByType.set(cType, {
+        baseConducted: prev.baseConducted + effConducted,
+        baseAttended: prev.baseAttended + comp.attended,
       });
     }
   } else {
     // Early registration support: registered in Time Table but no attendance records yet
-    for (const cType of ["L", "P", "T", "S"] as const) {
-      const autoRem = autoRemainingMap[cType] || 0;
-      if (autoRem > 0) {
-        const weight = LTPS_WEIGHTS[cType] || 100;
-        const override = overrides?.components?.[cType];
-        const conducted = override?.conducted !== undefined ? override.conducted : 0;
-        const attended = override?.attended !== undefined ? override.attended : 0;
-        const remaining = override?.remaining !== undefined ? override.remaining : autoRem;
-        const plannedBunks = override?.plannedBunks !== undefined ? override.plannedBunks : 0;
-
-        componentsState.push({
-          component_type: cType,
-          weight,
-          conducted,
-          attended,
-          autoRemaining: autoRem,
-          remaining,
-          plannedBunks: Math.min(remaining, Math.max(0, plannedBunks)),
-          isConductedOverridden: override?.conducted !== undefined && override.conducted !== 0,
-          isAttendedOverridden: override?.attended !== undefined && override.attended !== 0,
-          isRemainingOverridden: override?.remaining !== undefined && override.remaining !== autoRem,
-        });
+    for (const cType of ["L", "T", "P", "S"] as const) {
+      const weeklyTotal = Object.values(weeklyMap[cType] || {}).reduce((a, b) => a + b, 0);
+      if (weeklyTotal > 0 || (autoRemainingMap[cType] || 0) > 0) {
+        mergedByType.set(cType, { baseConducted: 0, baseAttended: 0 });
       }
     }
   }
 
-  // If still empty (course not in timetable), provide default single component L
-  if (componentsState.length === 0) {
+  const componentsState: ComponentProjectionState[] = [];
+  const sortedTypes = Array.from(mergedByType.keys()).sort(
+    (a, b) => LTPS_ORDER[a] - LTPS_ORDER[b]
+  );
+
+  for (const cType of sortedTypes) {
+    const { baseConducted, baseAttended } = mergedByType.get(cType)!;
+    const weight = getComponentWeight(cType);
+    const weeklyBreakdown = weeklyMap[cType] || { MON: 0, TUE: 0, WED: 0, THU: 0, FRI: 0, SAT: 0 };
+    const autoWeeklyHours = Object.values(weeklyBreakdown).reduce((a, b) => a + b, 0);
+    const autoRem = autoRemainingMap[cType] || 0;
+
+    const override = overrides?.components?.[cType];
+    const weeklyHours =
+      override?.weeklyHours !== undefined ? override.weeklyHours : autoWeeklyHours;
+
+    // Compute remaining classes from weeklyHours if overridden, unless remaining itself is explicitly overridden
+    let computedAutoOrWeeklyRem = autoRem;
+    if (override?.weeklyHours !== undefined && override.weeklyHours !== autoWeeklyHours) {
+      if (autoWeeklyHours > 0 && autoRem > 0) {
+        computedAutoOrWeeklyRem = Math.round((weeklyHours / autoWeeklyHours) * autoRem);
+      } else {
+        const { counts } = getRemainingWorkingDaysWindow(calendarConfig, referenceDateStr, cType);
+        const estWeeks = counts.totalDays / 6;
+        computedAutoOrWeeklyRem = Math.round(weeklyHours * estWeeks);
+      }
+    }
+
+    const conducted = override?.conducted !== undefined ? override.conducted : baseConducted;
+    const attended = override?.attended !== undefined ? override.attended : baseAttended;
+    const remaining =
+      override?.remaining !== undefined ? override.remaining : computedAutoOrWeeklyRem;
+    const plannedBunks = override?.plannedBunks !== undefined ? override.plannedBunks : 0;
+
     componentsState.push({
-      component_type: "L",
-      weight: 100,
-      conducted: 0,
-      attended: 0,
-      autoRemaining: 40,
-      remaining: 40,
-      plannedBunks: 0,
+      component_type: cType,
+      weight,
+      conducted,
+      attended,
+      autoWeeklyHours,
+      weeklyHours,
+      weeklyBreakdown,
+      autoRemaining: computedAutoOrWeeklyRem,
+      remaining,
+      plannedBunks: Math.min(remaining, Math.max(0, plannedBunks)),
+      isConductedOverridden:
+        override?.conducted !== undefined && override.conducted !== baseConducted,
+      isAttendedOverridden:
+        override?.attended !== undefined && override.attended !== baseAttended,
+      isWeeklyHoursOverridden:
+        override?.weeklyHours !== undefined && override.weeklyHours !== autoWeeklyHours,
+      isRemainingOverridden:
+        override?.remaining !== undefined && override.remaining !== computedAutoOrWeeklyRem,
     });
   }
 
-  return computeProjection(courseCode, courseName, componentsState);
+  return computeProjection(
+    courseCode,
+    courseName,
+    componentsState,
+    remainingWorkingDays,
+    termEnded
+  );
 }

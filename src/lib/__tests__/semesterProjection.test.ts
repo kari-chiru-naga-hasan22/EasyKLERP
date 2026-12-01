@@ -6,11 +6,13 @@ import {
   TRACK_REGISTRY,
 } from "../academicCalendar";
 import {
+  buildSubjectProjection,
   computeProjection,
   countWeeklyPeriodsByComponent,
   estimateRemainingClasses,
 } from "../semesterProjection";
 import { DEMO_TIMETABLE } from "../demoData";
+import type { AttendanceSubject } from "../types";
 
 describe("Academic Calendar & Instructional Weekdays", () => {
   it("computes instructional weekdays for 2026-27 Even Sem correctly", () => {
@@ -236,5 +238,171 @@ describe("Semester Projection & Self-Check Math (100/100/50/25 + Math.ceil)", ()
     // With 4 bunks planned, exactly 0 more lectures can be bunked while keeping >= 85%
     expect(proj.components[0].canBunkMore85).toBe(0);
     expect(proj.components[0].minMustAttend85).toBe(16);
+  });
+
+  it("renders L (21/24) and P (20/24) as unique L (100) and P (50) rows computing 3100/3600 = 86.11% -> 87%", () => {
+    const modeStub = {
+      effective_conducted: 48,
+      attended: 41,
+      absent: 7,
+      tcbr: 0,
+      weighted_attended: 3100,
+      weighted_conducted: 3600,
+      raw_percentage: 86.11,
+      percentage: 87,
+      status: "safe" as const,
+      bunk_85: {},
+      bunk_75: {},
+    };
+    const subj: AttendanceSubject = {
+      course_code: "24EC3112",
+      course_name: "DISCRETE TIME SIGNAL PROCESSING",
+      academic_year: "2026-2027",
+      semester: "Even Sem",
+      components: [
+        {
+          course_code: "24EC3112",
+          course_name: "DISCRETE TIME SIGNAL PROCESSING",
+          ltps: "L",
+          weight: 100,
+          section: "S-52",
+          academic_year: "2026-2027",
+          semester: "Even Sem",
+          conducted: 24,
+          attended: 21,
+          absent: 3,
+          tcbr: 0,
+          fr_date: "N",
+          portal_component_pct: 88,
+        },
+        {
+          course_code: "24EC3112",
+          course_name: "DISCRETE TIME SIGNAL PROCESSING",
+          ltps: "P",
+          weight: 50,
+          section: "S-52",
+          academic_year: "2026-2027",
+          semester: "Even Sem",
+          conducted: 24,
+          attended: 20,
+          absent: 4,
+          tcbr: 0,
+          fr_date: "N",
+          portal_component_pct: 84,
+        },
+      ],
+      modes: {
+        official: modeStub,
+        all_tcbr: modeStub,
+        raw: modeStub,
+      },
+    };
+
+    // Pass empty timetable and ended term reference date so Est. Rem = 0
+    const proj = buildSubjectProjection(
+      subj,
+      null,
+      DEFAULT_EVEN_SEM_2026_27,
+      undefined,
+      "official",
+      "2027-05-01"
+    );
+
+    expect(proj.components.map((c) => c.component_type)).toEqual(["L", "P"]);
+    expect(proj.components[0].weight).toBe(100);
+    expect(proj.components[1].weight).toBe(50);
+    expect(proj.projectedWeightedNum).toBe(3100);
+    expect(proj.projectedWeightedDenom).toBe(3600);
+    expect(proj.projectedRawPct).toBeCloseTo(86.11, 1);
+    expect(proj.projectedCeilPct).toBe(87);
+
+    // Tradeoff summary ONLY mentions Lectures and Practicals (never Skills or Tutorials)
+    // At 3100/3600 (86.11%), 85% margin is 75 pts (1 Practical, 0 Lectures), 75% margin mentions both Lectures & Practicals
+    expect(proj.tradeoffSummary85).toContain("Practical");
+    expect(proj.tradeoffSummary85).not.toContain("Skill");
+    expect(proj.tradeoffSummary85).not.toContain("Tutorial");
+    expect(proj.tradeoffSummary75).toContain("Lecture");
+    expect(proj.tradeoffSummary75).toContain("Practical");
+    expect(proj.tradeoffSummary75).not.toContain("Skill");
+    expect(proj.tradeoffSummary75).not.toContain("Tutorial");
+  });
+
+  it("multiplies timetable weekly hours by remaining working days into non-zero Est. Rem during active term", () => {
+    const modeStub = {
+      effective_conducted: 16,
+      attended: 15,
+      absent: 1,
+      tcbr: 0,
+      weighted_attended: 1200,
+      weighted_conducted: 1300,
+      raw_percentage: 92.31,
+      percentage: 93,
+      status: "safe" as const,
+      bunk_85: {},
+      bunk_75: {},
+    };
+    const subj: AttendanceSubject = {
+      course_code: "24SC2006",
+      course_name: "OBJECT ORIENTED PROGRAMMING",
+      academic_year: "2026-2027",
+      semester: "Even Sem",
+      components: [
+        {
+          course_code: "24SC2006",
+          course_name: "OBJECT ORIENTED PROGRAMMING",
+          ltps: "L",
+          weight: 100,
+          section: "S-1",
+          academic_year: "2026-2027",
+          semester: "Even Sem",
+          conducted: 10,
+          attended: 9,
+          absent: 1,
+          tcbr: 0,
+          fr_date: "N",
+          portal_component_pct: 90,
+        },
+        {
+          course_code: "24SC2006",
+          course_name: "OBJECT ORIENTED PROGRAMMING",
+          ltps: "P",
+          weight: 50,
+          section: "S-1",
+          academic_year: "2026-2027",
+          semester: "Even Sem",
+          conducted: 6,
+          attended: 6,
+          absent: 0,
+          tcbr: 0,
+          fr_date: "N",
+          portal_component_pct: 100,
+        },
+      ],
+      modes: {
+        official: modeStub,
+        all_tcbr: modeStub,
+        raw: modeStub,
+      },
+    };
+
+    // Reference date 2026-12-15 (before 2026-27 Even Sem commencement 2026-12-22)
+    const proj = buildSubjectProjection(
+      subj,
+      DEMO_TIMETABLE,
+      DEFAULT_EVEN_SEM_2026_27,
+      undefined,
+      "official",
+      "2026-12-15"
+    );
+
+    const compL = proj.components.find((c) => c.component_type === "L")!;
+    const compP = proj.components.find((c) => c.component_type === "P")!;
+
+    expect(compL.weeklyHours).toBeGreaterThan(0);
+    expect(compP.weeklyHours).toBeGreaterThan(0);
+    expect(compL.remaining).toBeGreaterThan(0);
+    expect(compP.remaining).toBeGreaterThan(0);
+    expect(proj.termEnded).toBe(false);
+    expect(proj.remainingWorkingDays.totalDays).toBeGreaterThan(60);
   });
 });

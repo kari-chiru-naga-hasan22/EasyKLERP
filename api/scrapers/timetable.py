@@ -11,14 +11,38 @@ from . import COURSE_NAMES, clean_text, extract_csrf
 TIMETABLE_URL = "index.php?r=timetables%2Funiversitymasteracademictimetableview%2Findividualstudenttimetableget"
 
 
+def extract_course_code(slot_text: str) -> str:
+    """Extract normalized uppercase course code stripped of whitespace and LTPS suffixes."""
+    raw = clean_text(slot_text).upper()
+    if not raw:
+        return ""
+    # Remove parenthetical component/room hints like "(L)", "(P)", "(LAB)"
+    head = raw.split("-")[0].strip()
+    head = re.sub(r"\(\s*[A-Z0-9]+\s*\)", "", head).strip()
+    # Match leading alphanumeric course code (e.g., 24EC3112, 24SC2006, 24CS03EF)
+    m = re.match(r"^([A-Z0-9]{4,14})\b", head)
+    if m:
+        return m.group(1)
+    return re.sub(r"\s+", "", head)
+
+
 def extract_slot_ltps(slot_text: str) -> str:
     """Extract L, T, P, S component tag from timetable slot text."""
-    txt = slot_text.upper()
+    txt = clean_text(slot_text).upper()
+    if not txt:
+        return "L"
+
+    # 1. Check explicit parenthetical tags like "(L)", "(P)", "(T)", "(S)"
+    paren = re.search(r"\(\s*([LTPS])\s*\)", txt)
+    if paren:
+        return paren.group(1)
+
+    # 2. Check hyphen-separated parts (e.g. "24EC3112-L-S-52-MA-R204", "24EC3112 - P - S-52-B")
     parts = [p.strip() for p in txt.split("-")]
     for p in parts[1:]:
         if p in ("L", "LEC", "LECTURE", "THEORY"):
             return "L"
-        if p in ("P", "LAB", "PRACTICAL"):
+        if p in ("P", "LAB", "PRACTICAL", "PRAC"):
             return "P"
         if p in ("T", "TUT", "TUTORIAL"):
             return "T"
@@ -26,13 +50,19 @@ def extract_slot_ltps(slot_text: str) -> str:
             return "S"
         if len(p) >= 2 and p[0] in ("L", "P", "T", "S") and p[1:].isdigit():
             return p[0]
-    if re.search(r"\b(LAB|PRACTICAL)\b", txt) or "-P-" in txt or "-P" in txt:
+
+    # 3. Check keyword or standalone token after course code
+    if re.search(r"\b(LAB|PRACTICAL|PRAC)\b", txt) or re.search(r"(?:^|[\s\-/])P(?:$|[\s\-/])", txt):
         return "P"
-    if re.search(r"\b(TUTORIAL|TUT)\b", txt) or "-T-" in txt:
+    if re.search(r"\b(TUTORIAL|TUT)\b", txt) or re.search(r"(?:^|[\s\-/])T(?:$|[\s\-/])", txt):
         return "T"
-    if re.search(r"\b(SKILL|SKILLING)\b", txt) or "-S-" in txt:
+    if re.search(r"\b(SKILL|SKILLING)\b", txt) or re.search(r"(?:^|[\s\-/])S(?:$|[\s\-/])", txt):
         return "S"
+    if re.search(r"\b(LEC|LECTURE|THEORY)\b", txt) or re.search(r"(?:^|[\s\-/])L(?:$|[\s\-/])", txt):
+        return "L"
+
     return "L"
+
 
 KL_PERIOD_TIMES: dict[int, tuple[str, str]] = {
     1: ("07:10", "08:00"),
@@ -69,21 +99,34 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 continue
 
             raw_slots: list[dict[str, Any]] = []
-            for p_idx, td in enumerate(cells[1:], start=1):
-                slot_text = clean_text(td.get_text())
-                if not slot_text or slot_text in ("-", "—", "FREE"):
+            p_idx = 1
+            for td in cells[1:]:
+                colspan_raw = td.get("colspan")
+                try:
+                    span = max(1, int(colspan_raw)) if colspan_raw else 1
+                except (TypeError, ValueError):
+                    span = 1
+
+                period_start = p_idx
+                period_end = p_idx + span - 1
+                p_idx += span
+
+                slot_text = clean_text(td.get_text(" ", strip=True))
+                if not slot_text or slot_text.upper() in ("-", "—", "FREE", "BREAK", "LUNCH"):
                     continue
-                start_t, end_t = KL_PERIOD_TIMES.get(p_idx, (f"P{p_idx}", f"P{p_idx}"))
+
+                start_t = KL_PERIOD_TIMES.get(period_start, (f"P{period_start}", f"P{period_start}"))[0]
+                end_t = KL_PERIOD_TIMES.get(period_end, (f"P{period_end}", f"P{period_end}"))[1]
                 parts = slot_text.split("-")
-                course_code = parts[0].strip() if parts else slot_text
+                course_code = extract_course_code(slot_text)
                 room = parts[-1].strip() if len(parts) >= 3 else ""
                 course_title = COURSE_NAMES.get(course_code, f"Course {course_code}")
                 ltps = extract_slot_ltps(slot_text)
                 raw_slots.append(
                     {
-                        "period_start": p_idx,
-                        "period_end": p_idx,
-                        "periods": 1,
+                        "period_start": period_start,
+                        "period_end": period_end,
+                        "periods": span,
                         "start_time": start_t,
                         "end_time": end_t,
                         "course_code": course_code,
@@ -99,6 +142,8 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
             for slot in raw_slots:
                 if (
                     merged
+                    and merged[-1]["course_code"] == slot["course_code"]
+                    and merged[-1]["ltps"] == slot["ltps"]
                     and merged[-1]["label"] == slot["label"]
                     and merged[-1]["period_end"] + 1 == slot["period_start"]
                 ):
