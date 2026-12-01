@@ -60,8 +60,9 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
   const [scriptExamFilter, setScriptExamFilter] = useState<string>("ALL");
   const [scriptSearch, setScriptSearch] = useState<string>("");
 
-  // Search state for End Exam Results
+  // Search state for End Exam Results & Exam Seating Room
   const [resultsSearch, setResultsSearch] = useState<string>("");
+  const [seatingSearch, setSeatingSearch] = useState<string>("");
 
   // Booklet modal state
   const [activeBooklet, setActiveBooklet] = useState<{
@@ -230,6 +231,58 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
     };
   }, [exams?.end_results]);
 
+  // Parse KLERP exam dates (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD Mon YYYY) into epoch ms
+  const parseSeatingDateMs = (raw?: string): number => {
+    if (!raw) return 0;
+    const s = raw.trim().split(/\s+/)[0];
+    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
+    if (dmy) {
+      const day = Number(dmy[1]);
+      const month = Number(dmy[2]) - 1;
+      const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
+      const t = new Date(year, month, day).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    }
+    const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (ymd) {
+      const t = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    }
+    const parsed = Date.parse(raw.trim());
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+
+  const sortedSeating = useMemo(() => {
+    const list = [...(exams?.seating || [])];
+    list.sort((a, b) => {
+      const da = parseSeatingDateMs(a.exam_date || a["Exam Date"] || a["Date"] || a["col_2"]);
+      const db = parseSeatingDateMs(b.exam_date || b["Exam Date"] || b["Date"] || b["col_2"]);
+      return db - da;
+    });
+    return list;
+  }, [exams?.seating]);
+
+  const filteredSeating = useMemo(() => {
+    const q = seatingSearch.trim().toLowerCase();
+    if (!q) return sortedSeating;
+    return sortedSeating.filter((row) => {
+      const code = (row.course_code || row["Course Code"] || row["col_6"] || "").toLowerCase();
+      const name = (row.course_name || row["Course Name"] || "").toLowerCase();
+      const room = (row.room_no || row["Room No"] || row["Room"] || row["col_7"] || "").toLowerCase();
+      const seat = (row.seat_no || row["Seat No"] || row["Bench"] || "").toLowerCase();
+      const date = (row.exam_date || row["Exam Date"] || row["Date"] || row["col_2"] || "").toLowerCase();
+      const type = (row.exam_type || row["Exam Type"] || row["col_3"] || "").toLowerCase();
+      return (
+        code.includes(q) ||
+        name.includes(q) ||
+        room.includes(q) ||
+        seat.includes(q) ||
+        date.includes(q) ||
+        type.includes(q)
+      );
+    });
+  }, [sortedSeating, seatingSearch]);
+
   // Active Year and Semester labels
   const currentYearLabel = useMemo(() => {
     if (!yearId) return "";
@@ -304,31 +357,61 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         </span>
       </div>
 
-      {/* Highlighted Upcoming Exam Seating Banner */}
-      {exams?.seating &&
-        exams.seating.length > 0 &&
+      {/* Highlighted Exam Seating Banner (Upcoming if >= today, else subtle Last Exam Seating) */}
+      {sortedSeating.length > 0 &&
         (() => {
-          const first = exams.seating[0];
-          const code = first["Course Code"] || first["course_code"] || first["col_6"] || "";
-          const name = first["Course Name"] || first["course_name"] || "";
-          const date = first["Exam Date"] || first["Date"] || first["col_2"] || "";
+          const upcomingCandidate =
+            sortedSeating.find((r) => {
+              const dt = parseSeatingDateMs(r.exam_date || r["Exam Date"] || r["Date"] || r["col_2"]);
+              const todayStart = new Date();
+              todayStart.setHours(0, 0, 0, 0);
+              return dt >= todayStart.getTime();
+            }) || sortedSeating[0];
+
+          const first = upcomingCandidate;
+          const code = first.course_code || first["Course Code"] || first["col_6"] || "";
+          const name = first.course_name || first["Course Name"] || "";
+          const date = first.exam_date || first["Exam Date"] || first["Date"] || first["col_2"] || "";
           const slot = (
+            first.slot ||
             first["Exam Slot"] ||
             first["Session"] ||
             first["col_4"] ||
             ""
           ).toUpperCase();
-          const type = first["Exam Type"] || first["col_3"] || "";
-          const room = first["Room No"] || first["Room"] || first["col_7"] || "";
+          const type = first.exam_type || first["Exam Type"] || first["col_3"] || "";
+          const room = first.room_no || first["Room No"] || first["Room"] || first["col_7"] || "";
+          const seat = first.seat_no || first["Seat No"] || first["Bench"] || "";
+
+          const todayStart = new Date();
+          todayStart.setHours(0, 0, 0, 0);
+          const isUpcoming = parseSeatingDateMs(date) >= todayStart.getTime();
+
           return (
-            <div className="rounded-xl border border-brass/40 bg-brass/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div
+              className={`rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                isUpcoming
+                  ? "border-brass/40 bg-brass/10"
+                  : "border-hairline bg-surface-1"
+              }`}
+            >
               <div className="flex items-start gap-3">
-                <div className="rounded-lg bg-brass p-2.5 text-canvas shrink-0">
+                <div
+                  className={`rounded-lg p-2.5 shrink-0 ${
+                    isUpcoming
+                      ? "bg-brass text-canvas"
+                      : "bg-surface-2 text-ink-secondary border border-hairline"
+                  }`}
+                >
                   <MapPin className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-mono text-[10px] font-semibold uppercase tracking-wider text-brass">
-                    Upcoming Exam Seating
+                  <div
+                    className={`font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                      isUpcoming ? "text-brass" : "text-ink-muted"
+                    }`}
+                  >
+                    {isUpcoming ? "Upcoming Exam Seating" : "Last Exam Seating"}
                   </div>
                   <div className="mt-0.5 font-display text-lg font-bold text-ink-primary">
                     {code} {name ? `— ${name}` : ""}
@@ -338,12 +421,17 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="rounded-lg border border-brass/40 bg-canvas px-4 py-2.5 text-right font-mono">
+              <div
+                className={`rounded-lg border px-4 py-2.5 text-right font-mono ${
+                  isUpcoming ? "border-brass/40 bg-canvas" : "border-hairline bg-surface-2"
+                }`}
+              >
                 <div className="text-[10px] uppercase tracking-wider text-ink-muted">
                   {type || "Allotted Room"}
                 </div>
                 <div className="text-lg font-bold text-ink-primary tabular-nums">
-                  Room {room}
+                  {room ? `Room ${room}` : "—"}
+                  {seat ? ` · Seat ${seat}` : ""}
                 </div>
               </div>
             </div>
@@ -1112,8 +1200,101 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
             </div>
           )}
         </div>
+      ) : tab === "seating" ? (
+        /* Clean Seating Room View with Search + Crisp Columns */
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-1 p-3.5">
+            <div className="relative flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
+              <input
+                type="text"
+                value={seatingSearch}
+                onChange={(e) => setSeatingSearch(e.target.value)}
+                placeholder="Search by course code, name, room, or date..."
+                className="w-full rounded-lg border border-hairline bg-surface-2 pl-9 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none font-mono"
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs font-mono text-ink-muted tabular-nums">
+              <span>
+                Showing <strong className="text-ink-primary">{filteredSeating.length}</strong> of{" "}
+                {sortedSeating.length} records
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+            {filteredSeating.length === 0 ? (
+              <div className="p-8 text-center text-xs text-ink-muted">
+                {sortedSeating.length === 0
+                  ? "No exam seating allotments found on KLERP yet."
+                  : "No seating records match your search."}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Date</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Slot</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap min-w-[220px]">Course</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">Exam</th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Room / Seat</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-hairline">
+                    {filteredSeating.map((row, rIdx) => {
+                      const code = row.course_code || row["Course Code"] || row["col_6"] || "";
+                      const name = row.course_name || row["Course Name"] || "";
+                      const date = row.exam_date || row["Exam Date"] || row["Date"] || row["col_2"] || "";
+                      const slot = row.slot || row["Exam Slot"] || row["Session"] || row["col_4"] || "";
+                      const examType = row.exam_type || row["Exam Type"] || row["col_3"] || "";
+                      const room = row.room_no || row["Room No"] || row["Room"] || row["col_7"] || "";
+                      const seat = row.seat_no || row["Seat No"] || row["Bench"] || "";
+                      return (
+                        <tr key={rIdx} className="hover:bg-surface-2/60 transition-colors">
+                          <td className="px-4 py-3 font-mono font-semibold text-ink-primary whitespace-nowrap tabular-nums">
+                            {date || "—"}
+                          </td>
+                          <td className="px-4 py-3 font-mono text-ink-secondary whitespace-nowrap tabular-nums">
+                            {slot || "—"}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-col gap-0.5">
+                              {code && (
+                                <span className="inline-block w-fit font-mono font-bold text-ink-primary px-1.5 py-0.5 rounded bg-surface-2 border border-hairline text-[11px]">
+                                  {code}
+                                </span>
+                              )}
+                              {name && (
+                                <span className="text-ink-secondary text-xs leading-snug">
+                                  {name}
+                                </span>
+                              )}
+                              {!code && !name && <span className="text-ink-muted">—</span>}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3 font-mono text-ink-secondary whitespace-nowrap">
+                            {examType || "—"}
+                          </td>
+                          <td className="px-4 py-3 text-right font-mono font-bold text-ink-primary whitespace-nowrap tabular-nums">
+                            <span>{room || "—"}</span>
+                            {seat && (
+                              <span className="ml-1.5 text-[11px] font-normal text-ink-muted">
+                                ({seat})
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       ) : (
-        /* Generic Table for Exam Seating Room */
+        /* Generic Table Fallback */
         <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
           {rawRows.length === 0 ? (
             <div className="p-8 text-center text-xs text-ink-muted">

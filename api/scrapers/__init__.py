@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import re
 from typing import Any, Optional
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
+
+logger = logging.getLogger(__name__)
 
 KLERP_BASE_URL = "https://newerp.kluniversity.in"
 
@@ -145,8 +148,12 @@ def extract_grid_page_urls(first_html: str, max_pages: int = 12) -> list[str]:
     page_urls: dict[int, str] = {}
     sample_url = ""
 
+    page_param_re = re.compile(r"([?&][^=&]*page=)(\d+)", re.IGNORECASE)
+
     for li in pager.find_all("li"):
         classes = li.get("class") or []
+        if "disabled" in classes:
+            continue
         a = li.find("a", href=True)
         if not a:
             continue
@@ -159,9 +166,9 @@ def extract_grid_page_urls(first_html: str, max_pages: int = 12) -> list[str]:
         if txt.isdigit():
             page_urls[int(txt)] = href
         elif "last" in classes:
-            m = re.search(r"[?&]page=(\d+)", href)
+            m = page_param_re.search(href)
             if m:
-                page_urls[int(m.group(1))] = href
+                page_urls[int(m.group(2))] = href
 
     # Also check .summary e.g. "Showing 1-20 of 47 items."
     summary_el = soup.find(class_=lambda c: c and "summary" in c)
@@ -188,14 +195,14 @@ def extract_grid_page_urls(first_html: str, max_pages: int = 12) -> list[str]:
     if total_pages <= 1:
         return []
 
-    has_page_param = bool(re.search(r"([?&]page=)\d+", sample_url))
+    has_page_param = bool(page_param_re.search(sample_url))
     target_urls: list[str] = []
 
     for p in range(2, total_pages + 1):
         if p in page_urls:
             target_urls.append(urljoin(f"{KLERP_BASE_URL}/", page_urls[p]))
         elif has_page_param:
-            new_url = re.sub(r"([?&]page=)\d+", r"\g<1>" + str(p), sample_url)
+            new_url = page_param_re.sub(r"\g<1>" + str(p), sample_url, count=1)
             target_urls.append(urljoin(f"{KLERP_BASE_URL}/", new_url))
         else:
             return []
@@ -223,8 +230,9 @@ async def fetch_paginated_grid(
                     res = await client.get(u)
                     if res.status_code == 200:
                         return res.text
+                    logger.warning("Grid page fetch returned HTTP %s for %s", res.status_code, u)
                 except Exception:
-                    pass
+                    logger.exception("Grid page fetch failed for %s", u)
             return None
 
         fetched = await asyncio.gather(*[_fetch_page(u) for u in target_urls])
@@ -252,9 +260,17 @@ async def fetch_paginated_grid(
         if not href or href in visited or href == "#":
             break
         visited.add(href)
-        res = await client.get(urljoin(f"{KLERP_BASE_URL}/", href))
-        current_html = res.text
-        pages.append(current_html)
+        next_url = urljoin(f"{KLERP_BASE_URL}/", href)
+        try:
+            res = await client.get(next_url)
+            if res.status_code != 200:
+                logger.warning("Sequential grid fetch returned HTTP %s for %s", res.status_code, next_url)
+                break
+            current_html = res.text
+            pages.append(current_html)
+        except Exception:
+            logger.exception("Sequential grid fetch failed for %s", next_url)
+            break
 
     return pages
 

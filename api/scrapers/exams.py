@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
+
+logger = logging.getLogger(__name__)
 
 from . import (
     COURSE_NAMES,
@@ -319,6 +323,155 @@ def _collect_table_rows(html_pages: list[str]) -> list[dict[str, str]]:
                     r["Course Name"] = COURSE_NAMES[code]
                 all_rows.append(r)
     return all_rows
+
+
+def _parse_seating_date_sort_key(date_str: str) -> tuple[int, int, int]:
+    """Parse common KLERP exam date formats into (YYYY, MM, DD) for descending sort."""
+    raw = clean_text(date_str)
+    if not raw:
+        return (0, 0, 0)
+    # Strip trailing time/day if attached
+    token = raw.split()[0] if re.match(r"^\d{1,4}[-/]\d{1,2}[-/]\d{2,4}$", raw.split()[0]) else raw
+    for fmt in ("%d-%m-%Y", "%d/%m/%Y", "%Y-%m-%d", "%Y/%m/%d", "%d-%b-%Y", "%d %b %Y", "%d-%m-%y", "%d/%m/%y"):
+        try:
+            dt = datetime.strptime(token, fmt)
+            return (dt.year, dt.month, dt.day)
+        except ValueError:
+            continue
+    return (0, 0, 0)
+
+
+def parse_seating_table(html: str) -> list[dict[str, Any]]:
+    """
+    Dedicated parser for KLERP Exam Seating Room GridView HTML.
+    Adapts to header variations without dropping rows when optional cells are blank.
+    """
+    soup = make_soup(html)
+    tables = soup.select("div.grid-view table") or soup.find_all("table")
+    parsed: list[dict[str, Any]] = []
+
+    for table in tables:
+        headers: list[str] = []
+        thead = table.find("thead")
+        if thead:
+            header_tr = thead.find("tr")
+            if header_tr:
+                headers = [clean_text(th.get_text()) for th in header_tr.find_all(["th", "td"])]
+        if not headers:
+            first_tr = table.find("tr")
+            if first_tr and first_tr.find("th"):
+                headers = [clean_text(th.get_text()) for th in first_tr.find_all("th")]
+
+        col_map: dict[int, str] = {}
+        for idx, h in enumerate(headers):
+            norm = re.sub(r"[^a-z0-9]+", " ", h.lower()).strip()
+            if norm in ("course code", "coursecode", "subject code", "code"):
+                col_map[idx] = "course_code"
+            elif norm in ("course name", "coursename", "subject name", "course title", "subject"):
+                col_map[idx] = "course_name"
+            elif norm in ("exam date", "date"):
+                col_map[idx] = "exam_date"
+            elif norm in ("exam slot", "slot", "session", "time", "timings", "exam time"):
+                col_map[idx] = "slot"
+            elif norm in ("exam type", "exam", "assessment", "type", "exam name"):
+                col_map[idx] = "exam_type"
+            elif norm in ("room no", "room", "hall", "hall no", "venue", "room number"):
+                col_map[idx] = "room_no"
+            elif norm in ("seat no", "seat", "bench", "bench no", "desk", "seat number"):
+                col_map[idx] = "seat_no"
+            elif norm in ("academic year", "acad year", "year"):
+                col_map[idx] = "academic_year"
+            elif norm in ("semester", "sem"):
+                col_map[idx] = "semester"
+
+        tbody = table.find("tbody") or table
+        for tr in tbody.find_all("tr"):
+            if tr.find("th") and not tr.find("td"):
+                continue
+            tds = tr.find_all("td")
+            if not tds:
+                continue
+            if len(tds) == 1 and ("empty" in (tds[0].get("class") or []) or "no results" in clean_text(tds[0].get_text()).lower()):
+                continue
+
+            row: dict[str, Any] = {
+                "course_code": "",
+                "course_name": "",
+                "exam_date": "",
+                "slot": "",
+                "exam_type": "",
+                "room_no": "",
+                "seat_no": "",
+                "academic_year": "",
+                "semester": "",
+            }
+
+            for idx, td in enumerate(tds):
+                val = clean_text(td.get_text())
+                if val in ("-", "--", "N/A"):
+                    val = ""
+                canonical = col_map.get(idx)
+                if canonical and not row[canonical]:
+                    row[canonical] = val
+                elif idx < len(headers) and headers[idx]:
+                    # Keep unmapped non-empty columns with clean header if needed
+                    hdr = headers[idx]
+                    if hdr.lower() not in ("#", "s.no", "sno", "sl.no", "s no"):
+                        row[hdr] = val
+
+            # Positional fallback if headers were missing or non-standard
+            if not col_map and len(tds) >= 7:
+                row["academic_year"] = row["academic_year"] or clean_text(tds[1].get_text())
+                row["exam_date"] = row["exam_date"] or clean_text(tds[2].get_text())
+                row["exam_type"] = row["exam_type"] or clean_text(tds[3].get_text())
+                row["slot"] = row["slot"] or clean_text(tds[4].get_text())
+                row["course_code"] = row["course_code"] or clean_text(tds[6].get_text())
+                row["room_no"] = row["room_no"] or clean_text(tds[7].get_text()) if len(tds) > 7 else ""
+
+            if row["course_code"] in COURSE_NAMES and not row["course_name"]:
+                row["course_name"] = COURSE_NAMES[row["course_code"]]
+
+            # Skip completely blank rows
+            if not any(row[k] for k in ("course_code", "course_name", "exam_date", "room_no", "seat_no", "exam_type")):
+                continue
+
+            # Preserve legacy display keys for backward compatibility
+            row["Course Code"] = row["course_code"]
+            row["Course Name"] = row["course_name"]
+            row["Exam Date"] = row["exam_date"]
+            row["Exam Slot"] = row["slot"]
+            row["Exam Type"] = row["exam_type"]
+            row["Room No"] = row["room_no"]
+            if row["seat_no"]:
+                row["Seat No"] = row["seat_no"]
+
+            parsed.append(row)
+
+    return parsed
+
+
+def _collect_seating_rows(html_pages: list[str]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, str, str, str, str]] = set()
+    for html in html_pages:
+        for r in parse_seating_table(html):
+            dedup_key = (
+                r.get("exam_date", ""),
+                r.get("slot", ""),
+                r.get("course_code", ""),
+                r.get("room_no", ""),
+                r.get("seat_no", ""),
+            )
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            rows.append(r)
+
+    rows.sort(
+        key=lambda r: _parse_seating_date_sort_key(str(r.get("exam_date", ""))),
+        reverse=True,
+    )
+    return rows
 
 
 def parse_answer_scripts_table(html: str) -> list[dict[str, Any]]:
@@ -671,6 +824,7 @@ async def fetch_exams_bundle(
 
             await asyncio.gather(*[_hydrate_row(r) for r in end_results], return_exceptions=True)
     else:
+        logger.error("Failed to fetch End Result page: %s", res_page, exc_info=res_page)
         end_results_summary = {
             "registered_credits": None,
             "obtained_credits": None,
@@ -678,18 +832,30 @@ async def fetch_exams_bundle(
             "sgpa": None,
         }
 
-    seating: list[dict[str, str]] = []
-    if not isinstance(seat_page, Exception):
-        pages = await fetch_paginated_grid(client, seat_page.text, max_pages=6)
-        seating = _collect_table_rows(pages)
+    seating: list[dict[str, Any]] = []
+    if isinstance(seat_page, Exception):
+        logger.error("Failed to fetch Exam Seating Room page: %s", seat_page, exc_info=seat_page)
+    elif seat_page.status_code != 200:
+        logger.warning("Exam Seating Room page returned HTTP %s", seat_page.status_code)
+    else:
+        pages = await fetch_paginated_grid(client, seat_page.text, max_pages=10)
+        seating = _collect_seating_rows(pages)
 
     answer_scripts: list[dict[str, Any]] = []
-    if not isinstance(script_page, Exception):
+    if isinstance(script_page, Exception):
+        logger.error("Failed to fetch Answer Scripts page: %s", script_page, exc_info=script_page)
+    elif script_page.status_code != 200:
+        logger.warning("Answer Scripts page returned HTTP %s", script_page.status_code)
+    else:
         pages = await fetch_paginated_grid(client, script_page.text, max_pages=6)
         answer_scripts = _collect_answer_scripts(pages)
 
     online_exams: list[dict[str, str]] = []
-    if not isinstance(take_page, Exception):
+    if isinstance(take_page, Exception):
+        logger.error("Failed to fetch Take Exam page: %s", take_page, exc_info=take_page)
+    elif take_page.status_code != 200:
+        logger.warning("Take Exam page returned HTTP %s", take_page.status_code)
+    else:
         online_exams = _collect_table_rows([take_page.text])
 
     return {

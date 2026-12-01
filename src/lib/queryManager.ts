@@ -2,10 +2,11 @@ import { isCacheFresh, readCache, writeCache } from "./cache";
 
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
-export interface FetchModuleOptions {
+export interface FetchModuleOptions<T = any> {
   force?: boolean;
   ttl?: number;
   onData?: (data: any, isFromCache: boolean) => void;
+  shouldCache?: (data: T) => boolean;
 }
 
 export interface FetchResult<T> {
@@ -20,9 +21,9 @@ export interface FetchResult<T> {
 export async function fetchModule<T>(
   key: string,
   fetcher: () => Promise<T>,
-  options: FetchModuleOptions = {}
+  options: FetchModuleOptions<T> = {}
 ): Promise<FetchResult<T>> {
-  const { force = false, ttl = 30 * 60 * 1000 } = options;
+  const { force = false, ttl = 30 * 60 * 1000, shouldCache } = options;
 
   // 1. Check local cache
   const cached = readCache<T>(key);
@@ -47,7 +48,9 @@ export async function fetchModule<T>(
   const promise = (async () => {
     try {
       const data = await fetcher();
-      const record = writeCache<T>(key, data);
+      if (!shouldCache || shouldCache(data)) {
+        writeCache<T>(key, data);
+      }
       options.onData?.(data, false);
       return data;
     } finally {
@@ -66,7 +69,8 @@ export async function fetchModule<T>(
 export function prefetchModule<T>(
   key: string,
   fetcher: () => Promise<T>,
-  ttl = 30 * 60 * 1000
+  ttl = 30 * 60 * 1000,
+  shouldCache?: (data: T) => boolean
 ): void {
   const cached = readCache<T>(key);
   if (isCacheFresh(cached, ttl) || inFlightRequests.has(key)) {
@@ -76,7 +80,9 @@ export function prefetchModule<T>(
   const promise = (async () => {
     try {
       const data = await fetcher();
-      writeCache<T>(key, data);
+      if (!shouldCache || shouldCache(data)) {
+        writeCache<T>(key, data);
+      }
     } catch {
       // Ignore background prefetch errors
     } finally {

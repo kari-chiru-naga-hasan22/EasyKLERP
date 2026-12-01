@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote, unquote
+
+logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -514,7 +517,7 @@ async def api_exams(
     refresh: bool = Query(default=False),
 ):
     client = KLERPClient(request, response)
-    cache_key = f"{client.username}:exams:v3:{year_id}:{sem_id}"
+    cache_key = f"{client.username}:exams:v4:{year_id}:{sem_id}"
     if not refresh:
         cached = get_cached(cache_key, ttl=600.0)
         if cached:
@@ -522,7 +525,19 @@ async def api_exams(
 
     data = await fetch_exams_bundle(client, year_id=year_id, sem_id=sem_id)
     result = {"synced_at": _now_iso(), "relogged": client.relogged, **data}
-    set_cached(cache_key, result)
+    seating_count = len(data.get("seating") or [])
+    scripts_count = len(data.get("answer_scripts") or [])
+    results_count = len(data.get("end_results") or [])
+    logger.info(
+        "/api/exams (%s, %s): seating=%d, scripts=%d, results=%d",
+        year_id,
+        sem_id,
+        seating_count,
+        scripts_count,
+        results_count,
+    )
+    if not (seating_count == 0 and scripts_count > 0):
+        set_cached(cache_key, result)
     return result
 
 

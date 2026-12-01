@@ -276,11 +276,12 @@ export const App: React.FC = () => {
       const isTermScoped = ["attendance", "courses", "exams", "timetable", "hallticket"].includes(
         targetRoute
       );
+      const cacheModuleKey = targetRoute === "exams" ? "exams_v2" : targetRoute;
       const cacheKey = isTermScoped
-        ? `${demoMode ? "demo" : "live"}:${targetRoute}:${yearId}:${semId}:${
+        ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yearId}:${semId}:${
             targetRoute === "hallticket" ? "Regular" : ""
           }`
-        : `${demoMode ? "demo" : "live"}:${targetRoute}`;
+        : `${demoMode ? "demo" : "live"}:${cacheModuleKey}`;
 
       const isPast =
         isTermScoped &&
@@ -298,7 +299,12 @@ export const App: React.FC = () => {
           prefetchModule(cacheKey, () => api.courses(demoMode, yearId, semId), ttl);
           break;
         case "exams":
-          prefetchModule(cacheKey, () => api.exams(demoMode, yearId, semId), ttl);
+          prefetchModule(
+            cacheKey,
+            () => api.exams(demoMode, yearId, semId),
+            ttl,
+            (d: any) => !((d?.seating?.length ?? 0) === 0 && (d?.answer_scripts?.length ?? 0) > 0)
+          );
           break;
         case "fees":
           prefetchModule(cacheKey, () => api.fees(demoMode), ttl);
@@ -376,11 +382,12 @@ export const App: React.FC = () => {
       const isTermScoped = ["attendance", "courses", "exams", "timetable", "hallticket"].includes(
         targetRoute
       );
+      const cacheModuleKey = targetRoute === "exams" ? "exams_v2" : targetRoute;
       const cacheKey = isTermScoped
-        ? `${demoMode ? "demo" : "live"}:${targetRoute}:${yId}:${sId}:${
+        ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yId}:${sId}:${
             targetRoute === "hallticket" ? reg : ""
           }`
-        : `${demoMode ? "demo" : "live"}:${targetRoute}`;
+        : `${demoMode ? "demo" : "live"}:${cacheModuleKey}`;
 
       const isPast =
         isTermScoped &&
@@ -432,6 +439,11 @@ export const App: React.FC = () => {
           {
             force: forceRefresh,
             ttl,
+            shouldCache:
+              targetRoute === "exams"
+                ? (d: any) =>
+                    !((d?.seating?.length ?? 0) === 0 && (d?.answer_scripts?.length ?? 0) > 0)
+                : undefined,
             onData: (data, fromCache) => {
               applyRouteData(targetRoute, data);
               if (fromCache && cached) {
