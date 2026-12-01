@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, ChevronDown, ChevronUp, ExternalLink, FileText, Loader2, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { CourseMarksPredictor } from "@/components/CourseMarksPredictor";
 import type { CourseItem, HandoutDetail } from "@/lib/types";
 
 interface CoursesPageProps {
@@ -226,6 +227,9 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                       )}
                     </div>
                   )}
+
+                  {/* End-Sem Marks Predictor */}
+                  <CourseMarksPredictor course={course} />
                 </div>
               </div>
             );

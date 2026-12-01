@@ -24,6 +24,7 @@ import type {
   FeeCatalogResponse,
   FeesResponse,
   HallticketResponse,
+  LibraryResponse,
   NavRoute,
   ProfileResponse,
   TcbrMode,
@@ -38,6 +39,7 @@ import { DashboardPage } from "@/pages/DashboardPage";
 import { ExamsPage } from "@/pages/ExamsPage";
 import { FeesPage } from "@/pages/FeesPage";
 import { HallticketPage } from "@/pages/HallticketPage";
+import { LibraryPage } from "@/pages/LibraryPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ProfilePage } from "@/pages/ProfilePage";
 import { TimetablePage } from "@/pages/TimetablePage";
@@ -68,6 +70,7 @@ export const App: React.FC = () => {
   const [cgpa, setCgpa] = useState<CgpaResponse | null>(null);
   const [counselling, setCounselling] = useState<CounsellingResponse | null>(null);
   const [hallticket, setHallticket] = useState<HallticketResponse | null>(null);
+  const [library, setLibrary] = useState<LibraryResponse | null>(null);
 
   const [lastSynced, setLastSynced] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -225,6 +228,9 @@ export const App: React.FC = () => {
       case "hallticket":
         setHallticket(data);
         break;
+      case "library":
+        setLibrary(data);
+        break;
     }
   }, []);
 
@@ -311,6 +317,9 @@ export const App: React.FC = () => {
           break;
         case "hallticket":
           prefetchModule(cacheKey, () => api.hallticket(demoMode, yearId, semId, "Regular"), ttl);
+          break;
+        case "library":
+          prefetchModule(cacheKey, () => api.library(demoMode), ttl);
           break;
       }
     },
@@ -414,6 +423,8 @@ export const App: React.FC = () => {
                 return await api.counselling(demoMode, forceRefresh);
               case "hallticket":
                 return await api.hallticket(demoMode, yId, sId, reg, forceRefresh);
+              case "library":
+                return await api.library(demoMode, forceRefresh);
               default:
                 return null;
             }
@@ -566,6 +577,8 @@ export const App: React.FC = () => {
         return Boolean(counselling);
       case "hallticket":
         return Boolean(hallticket);
+      case "library":
+        return Boolean(library);
       default:
         return true;
     }
@@ -668,6 +681,7 @@ export const App: React.FC = () => {
                 tcbrMode={tcbrMode}
                 todaySlots={timetable?.today || []}
                 todayDay={timetable?.today_day || "MON"}
+                weeklyTimetable={timetable?.weekly}
                 cgpa={cgpa}
                 exams={exams}
                 fees={fees}
@@ -731,11 +745,32 @@ export const App: React.FC = () => {
             )}
             {route === "profile" && <ProfilePage profile={profile} loading={moduleLoading} />}
             {route === "timetable" && (
-              <TimetablePage timetable={timetable} subjects={subjects} tcbrMode={tcbrMode} />
+              <TimetablePage
+                timetable={timetable}
+                subjects={subjects}
+                tcbrMode={tcbrMode}
+                calendarConfig={bootstrap?.defaults?.active_calendar}
+                yearLabel={
+                  termOptions.academic_years.find((y) => y.id === yearId)?.label ||
+                  bootstrap?.defaults?.academic_year_label
+                }
+                semLabel={
+                  termOptions.semesters.find((s) => s.id === semId)?.label ||
+                  bootstrap?.defaults?.semester_label
+                }
+              />
             )}
             {route === "cgpa" && (
-              <CgpaPage cgpa={cgpa} loading={moduleLoading} isDemo={demoMode} />
+              <CgpaPage
+                cgpa={cgpa}
+                loading={moduleLoading}
+                isDemo={demoMode}
+                activeSubjects={subjects}
+                activeCourses={courses?.courses || []}
+                studyYear={studyYear}
+              />
             )}
+            {route === "library" && <LibraryPage library={library} loading={moduleLoading} />}
             {route === "counselling" && (
               <CounsellingPage data={counselling} loading={moduleLoading} />
             )}

@@ -416,12 +416,43 @@ export interface BootstrapResponse {
   timetable: { weekly: Record<string, TimetableSlot[]>; today_day: string; today: TimetableSlot[] };
 }
 
+export interface LibraryBookItem {
+  title: string;
+  author: string;
+  accession_no: string;
+  issue_date: string;
+  due_date: string;
+  status: "Active" | "Due Soon" | "Overdue" | "Returned" | string;
+  fine_inr: number;
+}
+
+export interface LibraryNodueItem {
+  department: string;
+  status: "Cleared" | "Pending" | string;
+  remarks: string;
+  dues_inr: number;
+}
+
+export interface LibraryResponse {
+  synced_at: string;
+  summary: {
+    issued_count: number;
+    overdue_count: number;
+    total_fine_inr: number;
+    nodue_cleared: boolean;
+  };
+  issued_books: LibraryBookItem[];
+  history: LibraryBookItem[];
+  nodue: LibraryNodueItem[];
+}
+
 export type NavRoute =
   | "dashboard"
   | "attendance"
   | "courses"
   | "exams"
   | "fees"
+  | "library"
   | "profile"
   | "timetable"
   | "cgpa"

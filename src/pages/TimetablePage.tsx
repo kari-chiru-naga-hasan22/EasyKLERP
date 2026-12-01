@@ -1,12 +1,17 @@
 import React from "react";
-import { Clock } from "lucide-react";
+import { CalendarPlus, Clock } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
+import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
+import { downloadTimetableIcs } from "@/lib/icsExport";
 import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
 
 interface TimetablePageProps {
   timetable: TimetableResponse | null;
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
+  calendarConfig?: AcademicCalendarConfig;
+  yearLabel?: string;
+  semLabel?: string;
 }
 
 const DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -27,8 +32,13 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
   timetable,
   subjects,
   tcbrMode,
+  calendarConfig,
+  yearLabel = "2026-2027",
+  semLabel = "Even Sem",
 }) => {
   const attMap = new Map(subjects.map((s) => [s.course_code, s.modes[tcbrMode]]));
+  const activeCal =
+    calendarConfig || getAcademicCalendarConfig(`${yearLabel}|${semLabel}`, "ug_sem_y3_y4");
 
   if (!timetable) {
     return (
@@ -49,9 +59,20 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             Time Tables
           </h1>
         </div>
-        <span className="font-mono text-xs text-ink-secondary">
-          Today: <strong className="text-emerald">{timetable.today_day}</strong>
-        </span>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => downloadTimetableIcs(timetable, activeCal, yearLabel, semLabel)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-xs font-mono font-semibold text-emerald hover:bg-emerald/20 transition-colors shadow-sm"
+            title="Download recurring .ics calendar with holiday & exam exclusions"
+          >
+            <CalendarPlus className="h-3.5 w-3.5" />
+            <span>Export .ics Calendar</span>
+          </button>
+          <span className="font-mono text-xs text-ink-secondary">
+            Today: <strong className="text-emerald">{timetable.today_day}</strong>
+          </span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">

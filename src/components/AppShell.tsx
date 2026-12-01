@@ -1,7 +1,8 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Award,
+  BookMarked,
   BookOpen,
   Calendar,
   CheckSquare,
@@ -9,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   CreditCard,
+  Download,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -24,6 +26,7 @@ import {
 } from "lucide-react";
 import { formatRelativeTime } from "@/lib/cache";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
+import { OfflineBanner, useOnlineStatus } from "@/components/OfflineBanner";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 export type ThemeMode = "dark" | "light";
@@ -73,6 +76,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "exams", label: "Exam Section", icon: FileText },
       { id: "fees", label: "Fee Payments & Catalog", icon: CreditCard },
+      { id: "library", label: "Library & No-Due", icon: BookMarked },
       { id: "hallticket", label: "Hallticket", icon: Ticket },
     ],
   },
@@ -115,8 +119,39 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const isOnline = useOnlineStatus();
   const activeMeta = getActiveMeta(route);
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const handleAppInstalled = () => {
+      setInstallPrompt(null);
+    };
+    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+    window.addEventListener("appinstalled", handleAppInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.removeEventListener("appinstalled", handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallClick = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice?.outcome === "accepted") {
+        setInstallPrompt(null);
+      }
+    } catch {
+      // Ignore
+    }
+  };
 
   const handleHoverPrefetch = (target: NavRoute) => {
     if (!onPrefetch) return;
@@ -232,6 +267,17 @@ export const AppShell: React.FC<AppShellProps> = ({
               </div>
             </div>
           </div>
+        )}
+        {installPrompt && (
+          <button
+            type="button"
+            onClick={handleInstallClick}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-2 text-xs font-medium text-emerald hover:bg-emerald/20 transition-colors"
+            title="Install EasyKLERP as an app"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {!collapsed && <span>Install App</span>}
+          </button>
         )}
         <button
           onClick={onLogout}
@@ -376,8 +422,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             {/* Refresh */}
             <button
               onClick={onRefresh}
-              disabled={refreshing}
-              title="Force refresh from KLERP"
+              disabled={refreshing || !isOnline}
+              title={
+                !isOnline
+                  ? "Unavailable offline — showing cached data"
+                  : "Force refresh from KLERP"
+              }
               className="flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 text-xs font-medium text-ink-primary hover:border-emerald/50 hover:bg-surface-2 disabled:opacity-50 transition-colors"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-emerald" : ""}`} />
@@ -404,6 +454,9 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div className="sm:hidden no-print flex items-center justify-center py-1.5 border-b border-hairline/60 bg-surface-1/40">
           <MadeBySunnyBadge />
         </div>
+
+        {/* Offline Exam-Hall Mode Banner */}
+        <OfflineBanner />
 
         {/* 2px Animated Indeterminate Progress Bar */}
         {refreshing && (

@@ -1,0 +1,193 @@
+export type KlGrade = "O" | "A+" | "A" | "B+" | "B" | "C" | "P" | "F" | "AB" | "DT";
+
+export const KL_GRADE_POINTS: Record<string, number> = {
+  O: 10,
+  "A+": 9,
+  A: 8,
+  "B+": 7,
+  B: 6,
+  C: 5,
+  P: 4,
+  F: 0,
+  AB: 0,
+  DT: 0,
+};
+
+export const SELECTABLE_GRADES: KlGrade[] = ["O", "A+", "A", "B+", "B", "C", "P", "F"];
+
+export interface GradeCourseInput {
+  course_code: string;
+  course_name?: string;
+  credits: number;
+  grade: string;
+  grade_points?: number;
+  term?: string;
+}
+
+export interface WhatIfCourseItem {
+  course_code: string;
+  course_name: string;
+  credits: number;
+  grade: KlGrade;
+  isCustom?: boolean;
+}
+
+export function getGradePoints(grade: string, explicitPoints?: number): number {
+  const norm = (grade || "").trim().toUpperCase();
+  if (norm in KL_GRADE_POINTS) {
+    return KL_GRADE_POINTS[norm];
+  }
+  if (typeof explicitPoints === "number" && !isNaN(explicitPoints)) {
+    return explicitPoints;
+  }
+  return 0;
+}
+
+/**
+ * Deduplicate completed courses by course_code, keeping the latest passed attempt
+ * (or latest attempt if none passed), and exclude 0-credit courses.
+ */
+export function deduplicateCourses<T extends GradeCourseInput>(courses: T[]): T[] {
+  const byCode = new Map<string, T>();
+
+  for (const c of courses) {
+    const credits = Number(c.credits) || 0;
+    if (credits <= 0) continue; // Exclude 0-credit courses (e.g. 23UC0013)
+
+    const code = (c.course_code || "").trim().toUpperCase();
+    if (!code) continue;
+
+    const gp = getGradePoints(c.grade, c.grade_points);
+    const existing = byCode.get(code);
+    if (!existing) {
+      byCode.set(code, c);
+      continue;
+    }
+
+    const existingGp = getGradePoints(existing.grade, existing.grade_points);
+    // Keep latest passed attempt; if current passed or existing failed, replace
+    if (gp > 0 || existingGp === 0) {
+      byCode.set(code, c);
+    }
+  }
+
+  return Array.from(byCode.values());
+}
+
+/**
+ * Compute raw credit-weighted CGPA/SGPA directly from course-level data.
+ */
+export function computeCreditWeightedGpa(courses: GradeCourseInput[]): {
+  gpa: number;
+  totalCredits: number;
+  totalPoints: number;
+} {
+  const clean = deduplicateCourses(courses);
+  let totalCredits = 0;
+  let totalPoints = 0;
+
+  for (const c of clean) {
+    const cr = Number(c.credits) || 0;
+    const gp = getGradePoints(c.grade, c.grade_points);
+    totalCredits += cr;
+    totalPoints += cr * gp;
+  }
+
+  const gpa = totalCredits > 0 ? Math.round((totalPoints / totalCredits) * 100) / 100 : 0;
+  return { gpa, totalCredits, totalPoints };
+}
+
+export function getEquivalentPercentage(cgpa: number): number {
+  if (cgpa <= 0) return 0;
+  return Math.max(0, Math.round((10 * cgpa - 7.5) * 100) / 100);
+}
+
+export function getDegreeClassification(cgpa: number): string {
+  if (cgpa >= 7.5) return "First Class with Distinction";
+  if (cgpa >= 6.75) return "First Class";
+  if (cgpa >= 5.75) return "Second Class";
+  if (cgpa >= 5.25) return "Pass Class";
+  return "Below Pass Class";
+}
+
+export interface TargetCgpaResult {
+  targetCgpa: number;
+  requiredSgpa: number;
+  reachable: boolean;
+  alreadyAchieved: boolean;
+}
+
+export function solveTargetCgpa(
+  currentCgpa: number,
+  currentCredits: number,
+  targetCgpa: number,
+  remainingCredits: number
+): TargetCgpaResult {
+  if (remainingCredits <= 0) {
+    return {
+      targetCgpa,
+      requiredSgpa: 0,
+      reachable: currentCgpa >= targetCgpa,
+      alreadyAchieved: currentCgpa >= targetCgpa,
+    };
+  }
+
+  const totalCredits = currentCredits + remainingCredits;
+  const requiredPoints = targetCgpa * totalCredits - currentCgpa * currentCredits;
+  const requiredSgpa = Math.round((requiredPoints / remainingCredits) * 100) / 100;
+
+  return {
+    targetCgpa,
+    requiredSgpa,
+    reachable: requiredSgpa <= 10.0,
+    alreadyAchieved: requiredSgpa <= 0,
+  };
+}
+
+export function computeWhatIfProjection(
+  completedCourses: GradeCourseInput[],
+  whatIfCourses: WhatIfCourseItem[],
+  fallbackCgpa = 0,
+  fallbackCredits = 0
+): {
+  baseCgpa: number;
+  baseCredits: number;
+  semSgpa: number;
+  semCredits: number;
+  newCgpa: number;
+  delta: number;
+  equivalentPct: number;
+  classification: string;
+} {
+  const base = computeCreditWeightedGpa(completedCourses);
+  const baseCredits = base.totalCredits > 0 ? base.totalCredits : fallbackCredits;
+  const basePoints = base.totalCredits > 0 ? base.totalPoints : fallbackCgpa * fallbackCredits;
+  const baseCgpa = baseCredits > 0 ? Math.round((basePoints / baseCredits) * 100) / 100 : 0;
+
+  let semCredits = 0;
+  let semPoints = 0;
+  for (const c of whatIfCourses) {
+    const cr = Math.max(0, Number(c.credits) || 0);
+    if (cr <= 0) continue;
+    const gp = KL_GRADE_POINTS[c.grade] ?? 0;
+    semCredits += cr;
+    semPoints += cr * gp;
+  }
+
+  const semSgpa = semCredits > 0 ? Math.round((semPoints / semCredits) * 100) / 100 : 0;
+  const totalCredits = baseCredits + semCredits;
+  const newCgpa =
+    totalCredits > 0 ? Math.round(((basePoints + semPoints) / totalCredits) * 100) / 100 : baseCgpa;
+  const delta = Math.round((newCgpa - baseCgpa) * 100) / 100;
+
+  return {
+    baseCgpa,
+    baseCredits,
+    semSgpa,
+    semCredits,
+    newCgpa,
+    delta,
+    equivalentPct: getEquivalentPercentage(newCgpa),
+    classification: getDegreeClassification(newCgpa),
+  };
+}

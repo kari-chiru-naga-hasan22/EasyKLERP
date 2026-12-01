@@ -13,6 +13,7 @@ export const PageSkeleton: React.FC<PageSkeletonProps> = ({ route, message }) =>
     courses: "Fetching registered courses & syllabus handouts...",
     exams: "Syncing exam seating, results & script booklets...",
     fees: "Fetching fee ledger & transaction receipts...",
+    library: "Checking Library dues & No-Due clearance...",
     profile: "Loading student academic profile dossier...",
     timetable: "Fetching weekly course timetable...",
     cgpa: "Syncing semester grades, SGPA & CGPA trends...",
@@ -67,7 +68,7 @@ export const PageSkeleton: React.FC<PageSkeletonProps> = ({ route, message }) =>
             </div>
           </div>
         </div>
-      ) : route === "attendance" ? (
+      ) : route === "attendance" || route === "library" ? (
         <div className="space-y-6">
           {/* Aggregate Stats Card Skeleton */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

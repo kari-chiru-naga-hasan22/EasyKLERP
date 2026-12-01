@@ -1195,3 +1195,40 @@ export const DEMO_HALLTICKET: HallticketResponse = {
     { "Course Code": "24EC3112", "Course Name": "Discrete Time Signal Processing", Date: "13-12-2026", Time: "09:30 AM – 12:30 PM", Eligibility: "Eligible (87%)" },
   ],
 };
+
+export const DEMO_LIBRARY: import("./types").LibraryResponse = {
+  synced_at: NOW,
+  summary: {
+    issued_count: 2,
+    overdue_count: 0,
+    total_fine_inr: 0,
+    nodue_cleared: true,
+  },
+  issued_books: [
+    {
+      title: "Wireless Sensor Networks: Signal Processing and Communications",
+      author: "Ananthram Swami, Qing Zhao",
+      accession_no: "KLU-ECE-10482",
+      issue_date: "18-11-2026",
+      due_date: "03-12-2026",
+      status: "Due Soon",
+      fine_inr: 0,
+    },
+    {
+      title: "Embedded Systems Architecture & IoT Design",
+      author: "Tammy Noergaard",
+      accession_no: "KLU-CSE-28914",
+      issue_date: "22-11-2026",
+      due_date: "12-12-2026",
+      status: "Active",
+      fine_inr: 0,
+    },
+  ],
+  history: [],
+  nodue: [
+    { department: "Central Library", status: "Cleared", remarks: "2 active issues (₹0 overdue)", dues_inr: 0 },
+    { department: "ECE / CSE Laboratories", status: "Cleared", remarks: "All kit returns verified", dues_inr: 0 },
+    { department: "Accounts & Hostel", status: "Cleared", remarks: "No pending balance", dues_inr: 0 },
+    { department: "Examination Cell", status: "Cleared", remarks: "Eligible for End-Sem", dues_inr: 0 },
+  ],
+};

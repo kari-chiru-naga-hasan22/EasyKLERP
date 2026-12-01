@@ -8,6 +8,7 @@ import {
   DEMO_FEE_CATALOG,
   DEMO_FEES,
   DEMO_HALLTICKET,
+  DEMO_LIBRARY,
   DEMO_PROFILE,
   DEMO_QP_COURSES,
   DEMO_QP_LIST,
@@ -29,6 +30,7 @@ import type {
   FeeCatalogResponse,
   FeesResponse,
   HallticketResponse,
+  LibraryResponse,
   ProfileResponse,
   QpCourseItem,
   QpListResponse,
@@ -283,5 +285,10 @@ export const api = {
     if (refresh) params.refresh = "true";
     const qs = new URLSearchParams(params);
     return fetchJson<HallticketResponse>(`/api/hallticket?${qs.toString()}`);
+  },
+
+  library: async (demo: boolean, refresh = false): Promise<LibraryResponse> => {
+    if (demo) return { ...DEMO_LIBRARY, synced_at: new Date().toISOString() };
+    return fetchJson<LibraryResponse>(refresh ? "/api/library?refresh=true" : "/api/library");
   },
 };

@@ -32,6 +32,7 @@ export function getModuleTTL(moduleName: string, isPastTerm = false): number {
     case "fees":
     case "counselling":
     case "hallticket":
+    case "library":
     default:
       return TTL.STANDARD_MODULE;
   }

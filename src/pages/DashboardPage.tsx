@@ -1,20 +1,23 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
   Award,
   BookOpen,
   CalendarClock,
+  Clock,
   CreditCard,
   Info,
   MapPin,
   MessageSquare,
+  Radio,
   X,
 } from "lucide-react";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getAttendanceStatus } from "@/lib/attendanceMath";
+import { resolveLiveOrNextClass } from "@/lib/periodTimings";
 import type {
   AttendanceSubject,
   CgpaResponse,
@@ -31,6 +34,7 @@ interface DashboardPageProps {
   tcbrMode: TcbrMode;
   todaySlots: TimetableSlot[];
   todayDay: string;
+  weeklyTimetable?: Record<string, TimetableSlot[]>;
   cgpa: CgpaResponse | null;
   exams: ExamsResponse | null;
   fees: FeesResponse | null;
@@ -49,6 +53,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   tcbrMode,
   todaySlots,
   todayDay,
+  weeklyTimetable,
   cgpa,
   exams,
   fees,
@@ -61,6 +66,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   classworkStart,
   onSwitchToPrevTerm,
 }) => {
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const effectiveWeekly =
+    weeklyTimetable ||
+    (todayDay && todaySlots.length > 0 ? { [todayDay]: todaySlots } : {});
+  const liveStatus = resolveLiveOrNextClass(effectiveWeekly, nowTick);
   const avgAttendance =
     subjects.length > 0
       ? Math.round(
@@ -122,6 +138,87 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {subjects.length} Subjects
           </span>
         </div>
+      </div>
+
+      {/* Live Now / Next Class Hero Strip (IST) */}
+      <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {liveStatus.state === "live" && liveStatus.slot ? (
+          <>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald/40 bg-emerald/15 px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald shrink-0">
+                <Radio className="h-3.5 w-3.5 animate-pulse" />
+                LIVE NOW
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span className="font-bold text-brass">{liveStatus.slot.course_code}</span>
+                  <span className="rounded border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-ink-secondary">
+                    {liveStatus.slot.ltps || "L"}
+                  </span>
+                  {liveStatus.slot.room && (
+                    <span className="text-ink-muted">· Room {liveStatus.slot.room}</span>
+                  )}
+                </div>
+                <div className="text-sm font-semibold text-ink-primary truncate">
+                  {liveStatus.slot.course_name || liveStatus.slot.label}
+                </div>
+              </div>
+            </div>
+            <div className="font-mono text-xs text-emerald font-semibold tabular-nums shrink-0">
+              Ends in {liveStatus.minutesRemaining} min{liveStatus.minutesRemaining === 1 ? "" : "s"} ({liveStatus.startTime}–{liveStatus.endTime})
+            </div>
+          </>
+        ) : liveStatus.state === "upcoming" && liveStatus.slot ? (
+          <>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-brass/40 bg-brass/15 px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-wider text-brass shrink-0">
+                <Clock className="h-3.5 w-3.5" />
+                UP NEXT IN {liveStatus.minutesUntilStart} MIN{liveStatus.minutesUntilStart === 1 ? "" : "S"}
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-mono">
+                  <span className="font-bold text-brass">{liveStatus.slot.course_code}</span>
+                  <span className="rounded border border-hairline bg-canvas px-1.5 py-0.5 text-[10px] text-ink-secondary">
+                    {liveStatus.slot.ltps || "L"}
+                  </span>
+                  {liveStatus.slot.room && (
+                    <span className="text-ink-muted">· Room {liveStatus.slot.room}</span>
+                  )}
+                </div>
+                <div className="text-sm font-semibold text-ink-primary truncate">
+                  {liveStatus.slot.course_name || liveStatus.slot.label}
+                </div>
+              </div>
+            </div>
+            <div className="font-mono text-xs text-ink-secondary tabular-nums shrink-0">
+              {liveStatus.startTime} – {liveStatus.endTime} IST
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-canvas px-2.5 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-ink-secondary shrink-0">
+                <Clock className="h-3.5 w-3.5 text-ink-muted" />
+                Classes wrapped for today
+              </span>
+              {liveStatus.nextDayFirstSlot && (
+                <div className="text-xs text-ink-secondary truncate">
+                  <span className="font-mono text-ink-muted">{liveStatus.nextDayLabel}:</span>{" "}
+                  <strong className="font-mono text-brass">{liveStatus.nextDayFirstSlot.course_code}</strong>{" "}
+                  ({liveStatus.nextDayFirstSlot.course_name || liveStatus.nextDayFirstSlot.label}) at{" "}
+                  <span className="font-mono text-ink-primary">{liveStatus.nextDayStartTime}</span>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("timetable")}
+              className="font-mono text-xs text-emerald hover:underline shrink-0 text-left sm:text-right"
+            >
+              Full Schedule →
+            </button>
+          </>
+        )}
       </div>
 
       {/* Hero Bento KPI Strip (12-column) */}

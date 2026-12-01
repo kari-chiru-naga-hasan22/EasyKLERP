@@ -31,6 +31,7 @@ from api.scrapers.exams import (
 )
 from api.scrapers.fees import fetch_fees_overview, fetch_global_fee_catalog
 from api.scrapers.hallticket import fetch_hallticket
+from api.scrapers.library import fetch_library_and_nodue
 from api.scrapers.profile import (
     fetch_full_profile,
     fetch_profile_summary_fast,
@@ -1094,6 +1095,25 @@ async def api_hallticket(
             return cached
 
     data = await fetch_hallticket(client, year_id=year_id, sem_id=sem_id, regularity=regularity)
+    result = {"synced_at": _now_iso(), "relogged": client.relogged, **data}
+    set_cached(cache_key, result)
+    return result
+
+
+@app.get("/api/library")
+async def api_library(
+    request: Request,
+    response: Response,
+    refresh: bool = Query(default=False),
+):
+    client = KLERPClient(request, response)
+    cache_key = f"{client.username}:library"
+    if not refresh:
+        cached = get_cached(cache_key, ttl=1800.0)
+        if cached:
+            return cached
+
+    data = await fetch_library_and_nodue(client)
     result = {"synced_at": _now_iso(), "relogged": client.relogged, **data}
     set_cached(cache_key, result)
     return result
