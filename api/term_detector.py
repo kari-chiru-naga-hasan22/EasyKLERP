@@ -285,3 +285,33 @@ def match_dropdown_options(
         "semester_number": detected_term["semester_number"],
         "track_id": detected_term.get("track_id", "ug_sem_y3_y4"),
     }
+
+
+def get_previous_term_label(
+    track_id: str,
+    current_semester: str,
+    current_academic_year: str,
+) -> Optional[tuple[str, str]]:
+    """Return (previous_semester_label, academic_year) for a newly rolled-over term."""
+    sem_norm = current_semester.strip().lower()
+
+    if "summer" in sem_norm:
+        if track_id == "ug_trim_y2":
+            return ("Trimester-6", current_academic_year)
+        if track_id == "ug_trim_y1":
+            return ("Trimester-3", current_academic_year)
+        return ("Even Sem", current_academic_year)
+
+    if "even" in sem_norm:
+        return ("Odd Sem", current_academic_year)
+
+    if "trimester-6" in sem_norm or sem_norm in ("t6", "term 6", "term6"):
+        return ("Trimester-5", current_academic_year)
+    if "trimester-5" in sem_norm or sem_norm in ("t5", "term 5", "term5"):
+        return ("Trimester-4", current_academic_year)
+    if "trimester-3" in sem_norm or sem_norm in ("t3", "term 3", "term3"):
+        return ("Trimester-2", current_academic_year)
+    if "trimester-2" in sem_norm or sem_norm in ("t2", "term 2", "term2"):
+        return ("Trimester-1", current_academic_year)
+
+    return None

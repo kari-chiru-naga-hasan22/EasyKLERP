@@ -1,10 +1,17 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
 import { AppShell, type ThemeMode } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, ApiError } from "@/lib/api";
-import { clearAllCache, formatRelativeTime, getModuleTTL, readCache, writeCache } from "@/lib/cache";
+import {
+  cleanLegacyCache,
+  clearAllCache,
+  formatRelativeTime,
+  getModuleTTL,
+  readCache,
+  writeCache,
+} from "@/lib/cache";
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
 import { fetchModule, prefetchModule } from "@/lib/queryManager";
 import type {
@@ -48,7 +55,9 @@ export const App: React.FC = () => {
   const [tcbrMode, setTcbrMode] = useState<TcbrMode>("official");
 
   const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
+  const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [activeTerm, setActiveTerm] = useState<{ yearId: string; semId: string } | null>(null);
+  const loadedTermRef = useRef<{ yearId: string; semId: string } | null>(null);
   const [subjects, setSubjects] = useState<AttendanceSubject[]>([]);
   const [timetable, setTimetable] = useState<TimetableResponse | null>(null);
   const [courses, setCourses] = useState<CoursesResponse | null>(null);
@@ -113,41 +122,51 @@ export const App: React.FC = () => {
     setDemoMode(false);
   }, []);
 
+  const applyBootstrapResponse = useCallback((data: BootstrapResponse, savedAt: string, isDemo = false) => {
+    setBootstrap(data);
+    setFallbackNotice(data.fallback_notice || null);
+    setSubjects(data.attendance.subjects || []);
+    setTimetable({ ...data.timetable, synced_at: data.synced_at || savedAt });
+    setYearId(data.defaults.academic_year_id);
+    setSemId(data.defaults.semester_id);
+    setActiveTerm({
+      yearId: data.defaults.academic_year_id,
+      semId: data.defaults.semester_id,
+    });
+    loadedTermRef.current = {
+      yearId: data.defaults.academic_year_id,
+      semId: data.defaults.semester_id,
+    };
+    setStudyYear(data.defaults.study_year);
+    setTermOptions(data.options);
+    setLastSynced(savedAt);
+    const prefix = isDemo ? "demo" : "live";
+    writeCache(`${prefix}:attendance:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`, data.attendance);
+    writeCache(`${prefix}:timetable:${data.defaults.academic_year_id}:${data.defaults.semester_id}:`, data.timetable);
+  }, []);
+
   // Instant startup: check localStorage cache for <20ms first paint, then verify session
   useEffect(() => {
+    cleanLegacyCache();
+    const todayStr = new Date().toLocaleDateString("en-CA");
     const cachedLive = readCache<BootstrapResponse>("live:bootstrap");
-    if (cachedLive?.data) {
-      // Instant render from local cache (<20ms)
+    const isSameDayCache =
+      Boolean(cachedLive?.data?.detected_on_date) &&
+      cachedLive?.data?.detected_on_date === todayStr;
+
+    if (cachedLive?.data && isSameDayCache) {
+      // Instant render from local cache (<20ms) only when detected date matches today
       setAuthenticated(true);
       setDemoMode(false);
       setCheckingAuth(false);
-      setBootstrap(cachedLive.data);
-      setSubjects(cachedLive.data.attendance.subjects);
-      setTimetable({ ...cachedLive.data.timetable, synced_at: cachedLive.savedAt });
-      setYearId(cachedLive.data.defaults.academic_year_id);
-      setSemId(cachedLive.data.defaults.semester_id);
-      setActiveTerm({
-        yearId: cachedLive.data.defaults.academic_year_id,
-        semId: cachedLive.data.defaults.semester_id,
-      });
-      setStudyYear(cachedLive.data.defaults.study_year);
-      setTermOptions(cachedLive.data.options);
-      setLastSynced(cachedLive.savedAt);
+      applyBootstrapResponse(cachedLive.data, cachedLive.savedAt);
 
-      // Background fast revalidation without blocking initial render
+      // Background fast revalidation without forcing stale term IDs
       void (async () => {
         try {
-          const fresh = await api.bootstrap(
-            false,
-            cachedLive.data.defaults.academic_year_id,
-            cachedLive.data.defaults.semester_id,
-            false
-          );
+          const fresh = await api.bootstrap(false);
           const saved = writeCache("live:bootstrap", fresh);
-          setBootstrap(fresh);
-          setSubjects(fresh.attendance.subjects);
-          setTimetable({ ...fresh.timetable, synced_at: fresh.synced_at });
-          setLastSynced(saved.savedAt);
+          applyBootstrapResponse(fresh, saved.savedAt);
         } catch (err) {
           if (err instanceof ApiError && err.status === 401) {
             handleUnauthorized();
@@ -157,7 +176,7 @@ export const App: React.FC = () => {
       return;
     }
 
-    // Cold start with no local cache: check status and load initial bootstrap
+    // Cold start or date-boundary rollover: check status and let backend auto-detect cleanly
     (async () => {
       try {
         const st = await api.status();
@@ -166,18 +185,7 @@ export const App: React.FC = () => {
           setDemoMode(false);
           const fresh = await api.bootstrap(false);
           const saved = writeCache("live:bootstrap", fresh);
-          setBootstrap(fresh);
-          setSubjects(fresh.attendance.subjects);
-          setTimetable({ ...fresh.timetable, synced_at: fresh.synced_at });
-          setYearId(fresh.defaults.academic_year_id);
-          setSemId(fresh.defaults.semester_id);
-          setActiveTerm({
-            yearId: fresh.defaults.academic_year_id,
-            semId: fresh.defaults.semester_id,
-          });
-          setStudyYear(fresh.defaults.study_year);
-          setTermOptions(fresh.options);
-          setLastSynced(saved.savedAt);
+          applyBootstrapResponse(fresh, saved.savedAt);
         }
       } catch {
         // Offline or unauthenticated
@@ -185,7 +193,7 @@ export const App: React.FC = () => {
         setCheckingAuth(false);
       }
     })();
-  }, [handleUnauthorized]);
+  }, [handleUnauthorized, applyBootstrapResponse]);
 
   const applyRouteData = useCallback((targetRoute: NavRoute, data: any) => {
     if (!data) return;
@@ -223,38 +231,21 @@ export const App: React.FC = () => {
   const loadBootstrap = useCallback(
     async (isDemo: boolean) => {
       const cacheKey = isDemo ? "demo:bootstrap" : "live:bootstrap";
+      const todayStr = new Date().toLocaleDateString("en-CA");
       const cached = readCache<BootstrapResponse>(cacheKey);
-      if (cached) {
-        setBootstrap(cached.data);
-        setSubjects(cached.data.attendance.subjects);
-        setTimetable({ ...cached.data.timetable, synced_at: cached.savedAt });
-        setYearId(cached.data.defaults.academic_year_id);
-        setSemId(cached.data.defaults.semester_id);
-        setActiveTerm({
-          yearId: cached.data.defaults.academic_year_id,
-          semId: cached.data.defaults.semester_id,
-        });
-        setStudyYear(cached.data.defaults.study_year);
-        setTermOptions(cached.data.options);
-        setLastSynced(cached.savedAt);
+      const isSameDay =
+        Boolean(cached?.data?.detected_on_date) &&
+        cached?.data?.detected_on_date === todayStr;
+
+      if (cached?.data && (isDemo || isSameDay)) {
+        applyBootstrapResponse(cached.data, cached.savedAt, isDemo);
       }
 
       setRefreshing(true);
       try {
         const fresh = await api.bootstrap(isDemo);
         const saved = writeCache(cacheKey, fresh);
-        setBootstrap(fresh);
-        setSubjects(fresh.attendance.subjects);
-        setTimetable({ ...fresh.timetable, synced_at: fresh.synced_at });
-        setYearId(fresh.defaults.academic_year_id);
-        setSemId(fresh.defaults.semester_id);
-        setActiveTerm({
-          yearId: fresh.defaults.academic_year_id,
-          semId: fresh.defaults.semester_id,
-        });
-        setStudyYear(fresh.defaults.study_year);
-        setTermOptions(fresh.options);
-        setLastSynced(saved.savedAt);
+        applyBootstrapResponse(fresh, saved.savedAt, isDemo);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           handleUnauthorized();
@@ -263,7 +254,7 @@ export const App: React.FC = () => {
         setRefreshing(false);
       }
     },
-    [handleUnauthorized]
+    [handleUnauthorized, applyBootstrapResponse]
   );
 
   useEffect(() => {
@@ -490,10 +481,43 @@ export const App: React.FC = () => {
   };
 
   const handleTermChange = (nextYear: string, nextSem: string) => {
+    if (nextYear === yearId && nextSem === semId) return;
     setYearId(nextYear);
     setSemId(nextSem);
-    // Instant switch to cached data for next term (<20ms), with background sync
-    void loadRouteData(route, nextYear, nextSem);
+    setFallbackNotice(null);
+
+    const prefix = demoMode ? "demo" : "live";
+    const cachedAtt = readCache<{ subjects?: AttendanceSubject[] }>(
+      `${prefix}:attendance:${nextYear}:${nextSem}:`
+    );
+    const cachedTt = readCache<TimetableResponse>(
+      `${prefix}:timetable:${nextYear}:${nextSem}:`
+    );
+
+    if (cachedAtt?.data) {
+      setSubjects(cachedAtt.data.subjects || []);
+      loadedTermRef.current = { yearId: nextYear, semId: nextSem };
+    } else {
+      setSubjects([]);
+    }
+    if (cachedTt?.data) {
+      setTimetable(cachedTt.data);
+    }
+
+    if (route === "dashboard") {
+      void loadRouteData("attendance", nextYear, nextSem);
+    } else {
+      void loadRouteData(route, nextYear, nextSem);
+    }
+  };
+
+  const handleSwitchToPrevTerm = () => {
+    const prevSem =
+      termOptions.semesters.find((s) => s.label.toLowerCase().includes("odd")) ||
+      termOptions.semesters.find((s) => s.id !== semId);
+    if (prevSem) {
+      handleTermChange(yearId, prevSem.id);
+    }
   };
 
   const handleLogout = async () => {
@@ -649,6 +673,20 @@ export const App: React.FC = () => {
                 fees={fees}
                 counselling={counselling}
                 onNavigate={handleNavigate}
+                fallbackNotice={fallbackNotice}
+                onDismissFallbackNotice={() => setFallbackNotice(null)}
+                yearLabel={
+                  termOptions.academic_years.find((y) => y.id === yearId)?.label ||
+                  bootstrap?.defaults?.academic_year_label ||
+                  "2026-2027"
+                }
+                semLabel={
+                  termOptions.semesters.find((s) => s.id === semId)?.label ||
+                  bootstrap?.defaults?.semester_label ||
+                  "Odd Sem"
+                }
+                classworkStart={bootstrap?.defaults?.active_calendar?.classworkStart}
+                onSwitchToPrevTerm={handleSwitchToPrevTerm}
               />
             )}
             {route === "attendance" && (
@@ -666,6 +704,7 @@ export const App: React.FC = () => {
                   termOptions.semesters.find((s) => s.id === semId)?.label ||
                   bootstrap?.defaults?.semester_label
                 }
+                onSwitchToPrevTerm={handleSwitchToPrevTerm}
               />
             )}
             {route === "courses" && (

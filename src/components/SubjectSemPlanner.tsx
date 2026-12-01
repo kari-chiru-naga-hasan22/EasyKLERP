@@ -6,10 +6,12 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  HelpCircle,
   Minus,
   Plus,
   RotateCcw,
 } from "lucide-react";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
 import {
@@ -27,6 +29,7 @@ interface SubjectSemPlannerProps {
   timetable: TimetableResponse | null;
   calendarConfig: AcademicCalendarConfig;
   tcbrMode: TcbrMode;
+  onOpenGuide?: () => void;
 }
 
 const LTPS_NAMES: Record<string, string> = {
@@ -45,13 +48,32 @@ const DAY_SHORT: { key: string; label: string }[] = [
   { key: "SAT", label: "Sa" },
 ];
 
+const GUIDE_DISMISSED_KEY = "easyklerp_calc_guide_dismissed_v1";
+
 export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
   subject,
   timetable,
   calendarConfig,
   tcbrMode,
+  onOpenGuide,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
+  const [guideDismissed, setGuideDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GUIDE_DISMISSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const dismissQuickGuide = () => {
+    setGuideDismissed(true);
+    try {
+      localStorage.setItem(GUIDE_DISMISSED_KEY, "1");
+    } catch {
+      // Ignore
+    }
+  };
   const termKey = calendarConfig.termKey;
   const courseCode = subject.course_code;
 
@@ -170,6 +192,27 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {onOpenGuide && (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenGuide();
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenGuide();
+                }
+              }}
+              title="How this calculator works"
+              className="rounded-full p-1 text-ink-muted hover:text-emerald hover:bg-surface-2 transition-colors"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+            </span>
+          )}
           <span
             className={`font-mono text-xs font-bold tabular-nums ${
               projection.projectedCeilPct >= 85
@@ -192,6 +235,43 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
       {/* Expanded Full-Width Panel */}
       {isOpen && (
         <div className="border-t border-hairline bg-canvas p-4 lg:p-5 space-y-4">
+          {/* First-Visit Dismissible 3-Step Quick-Start Strip */}
+          {!guideDismissed && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-emerald/30 bg-emerald/10 px-3.5 py-2.5 text-[11px] text-ink-primary">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span>
+                  <strong className="font-mono text-emerald">1.</strong> Est. Rem auto-fills from your Timetable &amp; Calendar
+                </span>
+                <span className="text-ink-muted hidden sm:inline">→</span>
+                <span>
+                  <strong className="font-mono text-emerald">2.</strong> Tap <span className="font-mono">+ / -</span> on Planned Bunks to simulate
+                </span>
+                <span className="text-ink-muted hidden sm:inline">→</span>
+                <span>
+                  <strong className="font-mono text-emerald">3.</strong> Click any number box to self-check manually
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                {onOpenGuide && (
+                  <button
+                    type="button"
+                    onClick={onOpenGuide}
+                    className="rounded-md border border-emerald/40 bg-surface-1 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald hover:bg-surface-2 transition-colors"
+                  >
+                    Full Guide
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={dismissQuickGuide}
+                  className="rounded-md bg-emerald px-2 py-0.5 font-mono text-[10px] font-semibold text-canvas hover:bg-emerald/90 transition-colors"
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Top Compact Summary Strip */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
@@ -239,15 +319,39 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
               <thead>
                 <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
                   <th className="py-2 pr-2 font-medium">Component</th>
-                  <th className="py-2 px-1.5 font-medium text-center">Weight</th>
-                  <th className="py-2 px-1.5 font-medium text-right">Weekly Hrs</th>
+                  <th className="py-2 px-1.5 font-medium text-center">
+                    <InfoTooltip text="KL credit weight per hour: L=100, T=100, P=50, S=25.">
+                      <span>Weight</span>
+                    </InfoTooltip>
+                  </th>
+                  <th className="py-2 px-1.5 font-medium text-right">
+                    <InfoTooltip text="Hours per week detected from your Time Table. Click to edit if a slot is missing.">
+                      <span>Weekly Hrs</span>
+                    </InfoTooltip>
+                  </th>
                   <th className="py-2 px-1.5 font-medium text-right">Attended</th>
                   <th className="py-2 px-1.5 font-medium text-right">Conducted</th>
-                  <th className="py-2 px-1.5 font-medium text-right">Est. Rem</th>
+                  <th className="py-2 px-1.5 font-medium text-right">
+                    <InfoTooltip text="Approx. classes left until Last Instruction Day (excluding Sundays, exam weeks & holidays). Click to edit.">
+                      <span>Est. Rem</span>
+                    </InfoTooltip>
+                  </th>
                   <th className="py-2 px-1.5 font-medium text-right">Sem Total</th>
-                  <th className="py-2 px-1.5 font-medium text-center">Planned Bunks</th>
-                  <th className="py-2 px-1.5 font-medium text-right">Min Attend</th>
-                  <th className="py-2 pl-1.5 font-medium text-right">Can Bunk</th>
+                  <th className="py-2 px-1.5 font-medium text-center">
+                    <InfoTooltip text="Simulate skipping upcoming classes (up to Est. Rem) to see your projected final %.">
+                      <span>Planned Bunks</span>
+                    </InfoTooltip>
+                  </th>
+                  <th className="py-2 px-1.5 font-medium text-right">
+                    <InfoTooltip align="right" text="Minimum remaining classes you must attend out of Est. Rem to finish ≥85%.">
+                      <span>Min Attend</span>
+                    </InfoTooltip>
+                  </th>
+                  <th className="py-2 pl-1.5 font-medium text-right">
+                    <InfoTooltip align="right" text="Max remaining classes of this component you can still skip while finishing ≥85%.">
+                      <span>Can Bunk</span>
+                    </InfoTooltip>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline font-mono tabular-nums">
@@ -412,6 +516,11 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                           <button
                             type="button"
                             disabled={c.plannedBunks >= c.remaining}
+                            title={
+                              c.remaining === 0
+                                ? "0 classes remaining — increase Est. Rem or Sem Total to simulate bunks."
+                                : "Simulate skipping 1 more class"
+                            }
                             onClick={() =>
                               updateComponentField(
                                 c.component_type,

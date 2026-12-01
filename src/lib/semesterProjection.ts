@@ -405,26 +405,26 @@ export function computeProjection(
   const bunkBudget85Points = calcPointsBudget(85);
   const bunkBudget75Points = calcPointsBudget(75);
 
-  // Strictly restrict tradeoff text to ONLY the components this subject actually has
-  const presentTypes = fullComponents.map((c) => c.component_type);
-
   function formatTradeoff(points: number, target: number): string {
+    if (totalRemainingClasses === 0) {
+      return "0 classes remaining in this term — click any Est. Rem box above to test future classes or switch to the active term.";
+    }
     if (points <= 0) {
       return `Zero bunk margin remaining for ${target}%. Attend all upcoming classes!`;
     }
     const parts: string[] = [];
-    for (const cType of presentTypes) {
-      const w = LTPS_WEIGHTS[cType] || 100;
-      const maxC = Math.floor(points / w);
+    for (const c of fullComponents) {
+      const unbunkedRem = Math.max(0, c.remaining - c.plannedBunks);
+      const maxC = Math.min(unbunkedRem, Math.floor(points / c.weight));
       if (maxC > 0) {
-        const [sing, plur] = LTPS_PLURAL_LABELS[cType];
+        const [sing, plur] = LTPS_PLURAL_LABELS[c.component_type];
         parts.push(`${maxC} ${maxC === 1 ? sing : plur}`);
       }
     }
     if (parts.length === 0) {
-      return `Less than 1 class bunk margin remaining for ${target}%.`;
+      return `Zero bunk margin remaining for ${target}% across remaining classes.`;
     }
-    const mixSuffix = presentTypes.length > 1 ? " (or weighted mix)" : "";
+    const mixSuffix = parts.length > 1 ? " (or weighted mix)" : "";
     return `Can still skip up to ${parts.join(" OR ")}${mixSuffix} and finish at ≥${target}%.`;
   }
 

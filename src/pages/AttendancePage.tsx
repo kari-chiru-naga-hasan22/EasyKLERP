@@ -1,10 +1,12 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { motion } from "framer-motion";
-import { Calculator, Calendar, ChevronDown, ChevronUp, Info, Minus, Plus, RotateCcw } from "lucide-react";
+import { Calculator, Calendar, ChevronDown, ChevronUp, HelpCircle, Info, Minus, Plus, RotateCcw } from "lucide-react";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
+import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
+import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { SubjectSemPlanner } from "@/components/SubjectSemPlanner";
 import {
   getAcademicCalendarConfig,
@@ -21,6 +23,7 @@ interface AttendancePageProps {
   termDefaults?: TermDefaults;
   selectedYearLabel?: string;
   selectedSemLabel?: string;
+  onSwitchToPrevTerm?: () => void;
 }
 
 function formatShortDate(isoDate: string): string {
@@ -54,12 +57,14 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   termDefaults,
   selectedYearLabel,
   selectedSemLabel,
+  onSwitchToPrevTerm,
 }) => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [simDeltas, setSimDeltas] = useState<
     Record<string, Record<string, { attend: number; skip: number }>>
   >({});
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
+  const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
   const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() => {
     const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
     const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
@@ -192,6 +197,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             onClick={() => setShowCalendarModal(true)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-surface-1 px-3 py-2 text-xs font-mono text-ink-secondary hover:text-ink-primary hover:border-emerald/40 transition-colors shadow-sm"
             title="Configure Academic Calendar, Semester Window & Declared Holidays"
@@ -203,6 +209,16 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             <span className="sm:hidden">
               {calendarConfig.shortLabel || "Calendar"}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowGuideModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-hairline bg-surface-1 px-3 py-2 text-xs font-mono text-ink-secondary hover:text-ink-primary hover:border-emerald/40 transition-colors shadow-sm"
+            title="How KL Attendance Weights, TCBR & Bunk Planner Work"
+          >
+            <HelpCircle className="h-3.5 w-3.5 text-brass" />
+            <span>Guide</span>
           </button>
 
           <div className="inline-flex rounded-xl border border-hairline bg-surface-1 p-1">
@@ -593,6 +609,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                       timetable={timetable || null}
                       calendarConfig={calendarConfig}
                       tcbrMode={tcbrMode}
+                      onOpenGuide={() => setShowGuideModal(true)}
                     />
                   </div>
                 </div>
@@ -600,6 +617,19 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             </div>
           );
         })}
+
+        {displaySubjects.length === 0 && (
+          <EmptyTermCard
+            yearLabel={selectedYearLabel || termDefaults?.academic_year_label || "2026-2027"}
+            semLabel={selectedSemLabel || termDefaults?.semester_label || "Even Sem"}
+            classworkStart={calendarConfig.classworkStart}
+            onSwitchToFallback={
+              (selectedSemLabel || "").toLowerCase().includes("odd")
+                ? undefined
+                : onSwitchToPrevTerm
+            }
+          />
+        )}
       </div>
 
       {/* Academic Calendar & Working Days Modal */}
@@ -611,6 +641,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           onSave={handleSaveCalendarConfig}
         />
       )}
+
+      {/* Interactive Calculator Guide Modal */}
+      <CalculatorGuideModal
+        isOpen={showGuideModal}
+        onClose={() => setShowGuideModal(false)}
+      />
     </div>
   );
 };

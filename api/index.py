@@ -42,6 +42,7 @@ from api.academic_calendar import TRACK_REGISTRY, get_academic_calendar_payload
 from api.term_detector import (
     detect_current_academic_term,
     detect_student_track,
+    get_previous_term_label,
     match_dropdown_options,
     parse_admission_date,
 )
@@ -96,6 +97,95 @@ async def health():
     return {"status": "ok", "service": "EasyKLERP", "timestamp": _now_iso()}
 
 
+_LTPS_WEIGHTS = {"L": 100, "T": 100, "P": 50, "S": 25}
+
+
+def _has_timetable_slots(timetable: dict[str, Any]) -> bool:
+    weekly = timetable.get("weekly") if isinstance(timetable, dict) else None
+    if not isinstance(weekly, dict):
+        return False
+    return any(isinstance(slots, list) and len(slots) > 0 for slots in weekly.values())
+
+
+def _synthesize_subjects_from_timetable(
+    timetable: dict[str, Any],
+    academic_year: str = "",
+    semester: str = "",
+) -> list[dict[str, Any]]:
+    """Build 0-conducted AttendanceSubject cards grouped by (course_code, ltps) from Timetable."""
+    weekly = timetable.get("weekly") if isinstance(timetable, dict) else None
+    if not isinstance(weekly, dict):
+        return []
+
+    courses: dict[str, dict[str, Any]] = {}
+    for slots in weekly.values():
+        if not isinstance(slots, list):
+            continue
+        for slot in slots:
+            code = str(slot.get("course_code") or "").strip().upper()
+            if not code:
+                continue
+            ltps = str(slot.get("ltps") or "L").strip().upper()[:1]
+            if ltps not in _LTPS_WEIGHTS:
+                ltps = "L"
+            name = str(slot.get("course_name") or f"Course {code}").strip()
+            if code not in courses:
+                courses[code] = {"course_code": code, "course_name": name, "ltps_set": set()}
+            courses[code]["ltps_set"].add(ltps)
+
+    subjects: list[dict[str, Any]] = []
+    ltps_order = {"L": 0, "T": 1, "P": 2, "S": 3}
+    mode_zero = {
+        "effective_conducted": 0,
+        "attended": 0,
+        "absent": 0,
+        "tcbr": 0,
+        "weighted_attended": 0,
+        "weighted_conducted": 0,
+        "raw_percentage": 100.0,
+        "percentage": 100,
+        "status": "safe",
+        "bunk_85": {},
+        "bunk_75": {},
+    }
+
+    for code, info in sorted(courses.items()):
+        comps = []
+        for ltps in sorted(info["ltps_set"], key=lambda x: ltps_order.get(x, 9)):
+            comps.append(
+                {
+                    "course_code": code,
+                    "course_name": info["course_name"],
+                    "ltps": ltps,
+                    "weight": _LTPS_WEIGHTS.get(ltps, 100),
+                    "section": "Registered",
+                    "academic_year": academic_year,
+                    "semester": semester,
+                    "conducted": 0,
+                    "attended": 0,
+                    "absent": 0,
+                    "tcbr": 0,
+                    "fr_date": "N",
+                    "portal_component_pct": 100.0,
+                }
+            )
+        subjects.append(
+            {
+                "course_code": code,
+                "course_name": info["course_name"],
+                "academic_year": academic_year,
+                "semester": semester,
+                "components": comps,
+                "modes": {
+                    "official": dict(mode_zero),
+                    "all_tcbr": dict(mode_zero),
+                    "raw": dict(mode_zero),
+                },
+            }
+        )
+    return subjects
+
+
 @app.get("/api/bootstrap")
 async def bootstrap(
     request: Request,
@@ -103,6 +193,7 @@ async def bootstrap(
     year_id: str = Query(default="", description="Fast-path academic year ID"),
     sem_id: str = Query(default="", description="Fast-path semester ID"),
     skip_profile: bool = Query(default=False, description="Skip profile summary on repeated fast boots"),
+    manual: bool = Query(default=False, description="True when user manually selected a term"),
     refresh: bool = Query(default=False),
 ):
     """
@@ -123,6 +214,7 @@ async def bootstrap(
             return cached
 
     timings: dict[str, float] = {}
+    fallback_notice: str | None = None
 
     if year_id and sem_id:
         t_w = time.perf_counter()
@@ -137,7 +229,7 @@ async def bootstrap(
         timings["att_tt"] = round((time.perf_counter() - t_w) * 1000, 1)
 
         attendance = results[0] if not isinstance(results[0], Exception) else {"subjects": [], "options": {"academic_years": [], "semesters": []}}
-        timetable = results[1] if not isinstance(results[1], Exception) else {"schedule": {}, "periods": []}
+        timetable = results[1] if not isinstance(results[1], Exception) else {"weekly": {}, "today_day": "MON", "today": []}
         if not skip_profile and len(results) > 2 and not isinstance(results[2], Exception):
             profile_summary = results[2]
         else:
@@ -147,16 +239,28 @@ async def bootstrap(
                 "photo_url": "/api/profile/photo",
             }
 
+        year_opts = attendance.get("options", {}).get("academic_years", [])
+        sem_opts = attendance.get("options", {}).get("semesters", [])
+        year_lbl = next((y["label"] for y in year_opts if y["id"] == year_id), "2026-2027")
+        sem_lbl = next((s["label"] for s in sem_opts if s["id"] == sem_id), "Even Sem")
+
+        if not attendance.get("subjects") and _has_timetable_slots(timetable):
+            attendance["subjects"] = _synthesize_subjects_from_timetable(
+                timetable, academic_year=year_lbl, semester=sem_lbl
+            )
+
         track_id = "ug_sem_y3_y4"
         track_def = TRACK_REGISTRY.get(track_id) or TRACK_REGISTRY["ug_sem_y3_y4"]
         defaults = {
             "academic_year_id": year_id,
+            "academic_year_label": year_lbl,
             "semester_id": sem_id,
+            "semester_label": sem_lbl,
             "study_year": "3",
             "track_id": track_id,
             "track_label": track_def["track_label"],
             "short_label": track_def["short_label"],
-            "active_calendar": get_academic_calendar_payload(track_id, "Even Sem", "2026-2027"),
+            "active_calendar": get_academic_calendar_payload(track_id, sem_lbl, year_lbl),
         }
     else:
         t_w1 = time.perf_counter()
@@ -166,20 +270,19 @@ async def bootstrap(
         )
         timings["prof_att"] = round((time.perf_counter() - t_w1) * 1000, 1)
 
+        year_opts = initial_att.get("options", {}).get("academic_years", [])
+        sem_opts = initial_att.get("options", {}).get("semesters", [])
+
         adm_date = parse_admission_date(profile_summary.get("admission_date"))
         uni_id = profile_summary.get("university_id") or client.username
         rough_term = detect_current_academic_term(adm_date, uni_id=uni_id)
         track_id = detect_student_track(
             rough_term["study_year"],
             profile_summary=profile_summary,
-            sem_options=initial_att.get("options", {}).get("semesters", []),
+            sem_options=sem_opts,
         )
         detected = detect_current_academic_term(adm_date, track_id=track_id, uni_id=uni_id)
-        defaults = match_dropdown_options(
-            initial_att["options"]["academic_years"],
-            initial_att["options"]["semesters"],
-            detected,
-        )
+        defaults = match_dropdown_options(year_opts, sem_opts, detected)
 
         resolved_year = defaults["academic_year_id"] or "29"
         resolved_sem = defaults["semester_id"] or "1"
@@ -196,18 +299,75 @@ async def bootstrap(
             defaults.get("academic_year_label") or detected["academic_year"],
         )
 
-        if initial_att.get("subjects"):
-            attendance = initial_att
-            t_tt = time.perf_counter()
-            timetable = await fetch_timetable(client, year_id=resolved_year, sem_id=resolved_sem)
-            timings["tt"] = round((time.perf_counter() - t_tt) * 1000, 1)
-        else:
-            t_w2 = time.perf_counter()
-            attendance, timetable = await asyncio.gather(
-                fetch_attendance(client, year_id=resolved_year, sem_id=resolved_sem),
-                fetch_timetable(client, year_id=resolved_year, sem_id=resolved_sem),
-            )
-            timings["att_tt"] = round((time.perf_counter() - t_w2) * 1000, 1)
+        t_w2 = time.perf_counter()
+        attendance, timetable = await asyncio.gather(
+            fetch_attendance(client, year_id=resolved_year, sem_id=resolved_sem),
+            fetch_timetable(client, year_id=resolved_year, sem_id=resolved_sem),
+        )
+        timings["att_tt"] = round((time.perf_counter() - t_w2) * 1000, 1)
+
+        if not attendance.get("subjects"):
+            if _has_timetable_slots(timetable):
+                attendance["subjects"] = _synthesize_subjects_from_timetable(
+                    timetable,
+                    academic_year=defaults.get("academic_year_label") or detected["academic_year"],
+                    semester=defaults.get("semester_label") or detected["semester"],
+                )
+            elif not manual:
+                prev = get_previous_term_label(
+                    track_id,
+                    detected["semester"],
+                    detected["academic_year"],
+                )
+                if prev:
+                    prev_sem_label, prev_year_label = prev
+                    prev_detected = {
+                        **detected,
+                        "academic_year": prev_year_label,
+                        "semester": prev_sem_label,
+                    }
+                    prev_defaults = match_dropdown_options(year_opts, sem_opts, prev_detected)
+                    prev_y_id = prev_defaults.get("academic_year_id") or resolved_year
+                    prev_s_id = prev_defaults.get("semester_id") or resolved_sem
+
+                    if (prev_y_id, prev_s_id) != (resolved_year, resolved_sem):
+                        t_w3 = time.perf_counter()
+                        prev_att, prev_tt = await asyncio.gather(
+                            fetch_attendance(client, year_id=prev_y_id, sem_id=prev_s_id),
+                            fetch_timetable(client, year_id=prev_y_id, sem_id=prev_s_id),
+                        )
+                        timings["fallback"] = round((time.perf_counter() - t_w3) * 1000, 1)
+
+                        if not prev_att.get("subjects") and _has_timetable_slots(prev_tt):
+                            prev_att["subjects"] = _synthesize_subjects_from_timetable(
+                                prev_tt,
+                                academic_year=prev_defaults.get("academic_year_label") or prev_year_label,
+                                semester=prev_defaults.get("semester_label") or prev_sem_label,
+                            )
+
+                        if prev_att.get("subjects") or _has_timetable_slots(prev_tt):
+                            orig_year_lbl = defaults.get("academic_year_label") or detected["academic_year"]
+                            orig_sem_lbl = defaults.get("semester_label") or detected["semester"]
+
+                            attendance = prev_att
+                            timetable = prev_tt
+                            defaults = {
+                                **prev_defaults,
+                                "academic_year_id": prev_y_id,
+                                "semester_id": prev_s_id,
+                                "track_id": track_id,
+                                "track_label": track_def["track_label"],
+                                "short_label": track_def["short_label"],
+                                "active_calendar": get_academic_calendar_payload(
+                                    track_id,
+                                    prev_defaults.get("semester_label") or prev_sem_label,
+                                    prev_defaults.get("academic_year_label") or prev_year_label,
+                                ),
+                            }
+                            fallback_notice = (
+                                f"{orig_year_lbl} {orig_sem_lbl} has no courses on KLERP yet — "
+                                f"showing {defaults['semester_label']}."
+                            )
 
     total_dur = round((time.perf_counter() - t_start) * 1000, 1)
     relog_dur = 0.0
@@ -219,10 +379,12 @@ async def bootstrap(
 
     result = {
         "synced_at": _now_iso(),
+        "detected_on_date": datetime.now().strftime("%Y-%m-%d"),
         "relogged": client.relogged,
+        "fallback_notice": fallback_notice,
         "profile_summary": profile_summary,
         "defaults": defaults,
-        "options": attendance.get("options") or initial_att.get("options") if 'initial_att' in locals() else {"academic_years": [], "semesters": []},
+        "options": attendance.get("options") or (initial_att.get("options") if 'initial_att' in locals() else {"academic_years": [], "semesters": []}),
         "attendance": attendance,
         "timetable": timetable,
     }

@@ -316,15 +316,35 @@ describe("Semester Projection & Self-Check Math (100/100/50/25 + Math.ceil)", ()
     expect(proj.projectedRawPct).toBeCloseTo(86.11, 1);
     expect(proj.projectedCeilPct).toBe(87);
 
-    // Tradeoff summary ONLY mentions Lectures and Practicals (never Skills or Tutorials)
-    // At 3100/3600 (86.11%), 85% margin is 75 pts (1 Practical, 0 Lectures), 75% margin mentions both Lectures & Practicals
-    expect(proj.tradeoffSummary85).toContain("Practical");
-    expect(proj.tradeoffSummary85).not.toContain("Skill");
-    expect(proj.tradeoffSummary85).not.toContain("Tutorial");
-    expect(proj.tradeoffSummary75).toContain("Lecture");
-    expect(proj.tradeoffSummary75).toContain("Practical");
-    expect(proj.tradeoffSummary75).not.toContain("Skill");
-    expect(proj.tradeoffSummary75).not.toContain("Tutorial");
+    // When Est. Rem = 0, tradeoffSummary85 explains cleanly how to test future classes
+    expect(proj.tradeoffSummary85).toContain("0 classes remaining in this term");
+
+    // When Est. Rem > 0 (e.g. active term with 10 remaining L and 10 remaining P),
+    // tradeoff summary ONLY mentions Lectures and Practicals (never Skills or Tutorials)
+    const activeProj = computeProjection("24EC3112", "DSP", [
+      {
+        component_type: "L",
+        weight: 100,
+        conducted: 24,
+        attended: 21,
+        autoRemaining: 10,
+        remaining: 10,
+        plannedBunks: 0,
+      },
+      {
+        component_type: "P",
+        weight: 50,
+        conducted: 24,
+        attended: 20,
+        autoRemaining: 10,
+        remaining: 10,
+        plannedBunks: 0,
+      },
+    ]);
+    expect(activeProj.tradeoffSummary85).toContain("Lecture");
+    expect(activeProj.tradeoffSummary85).toContain("Practical");
+    expect(activeProj.tradeoffSummary85).not.toContain("Skill");
+    expect(activeProj.tradeoffSummary85).not.toContain("Tutorial");
   });
 
   it("multiplies timetable weekly hours by remaining working days into non-zero Est. Rem during active term", () => {

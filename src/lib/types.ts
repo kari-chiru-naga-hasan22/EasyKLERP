@@ -406,7 +406,9 @@ export interface HallticketResponse {
 
 export interface BootstrapResponse {
   synced_at: string;
+  detected_on_date?: string;
   relogged?: boolean;
+  fallback_notice?: string | null;
   profile_summary: ProfileSummary;
   defaults: TermDefaults;
   options: TermOptionsBundle;

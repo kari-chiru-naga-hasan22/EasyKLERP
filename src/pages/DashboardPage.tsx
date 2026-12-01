@@ -6,9 +6,12 @@ import {
   BookOpen,
   CalendarClock,
   CreditCard,
+  Info,
   MapPin,
   MessageSquare,
+  X,
 } from "lucide-react";
+import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getAttendanceStatus } from "@/lib/attendanceMath";
@@ -33,6 +36,12 @@ interface DashboardPageProps {
   fees: FeesResponse | null;
   counselling: CounsellingResponse | null;
   onNavigate: (r: NavRoute) => void;
+  fallbackNotice?: string | null;
+  onDismissFallbackNotice?: () => void;
+  yearLabel?: string;
+  semLabel?: string;
+  classworkStart?: string;
+  onSwitchToPrevTerm?: () => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -45,6 +54,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   fees,
   counselling,
   onNavigate,
+  fallbackNotice,
+  onDismissFallbackNotice,
+  yearLabel = "2026-2027",
+  semLabel = "Even Sem",
+  classworkStart,
+  onSwitchToPrevTerm,
 }) => {
   const avgAttendance =
     subjects.length > 0
@@ -66,6 +81,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Smart Empty-Term Fallback Notice */}
+      {fallbackNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald/30 bg-emerald/10 px-4 py-2.5 text-xs text-ink-primary">
+          <div className="flex items-center gap-2">
+            <Info className="h-4 w-4 text-emerald shrink-0" />
+            <span>{fallbackNotice}</span>
+          </div>
+          {onDismissFallbackNotice && (
+            <button
+              type="button"
+              onClick={onDismissFallbackNotice}
+              aria-label="Dismiss notice"
+              className="rounded p-1 text-ink-muted hover:text-ink-primary hover:bg-surface-2 transition-colors"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
@@ -102,7 +137,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <ArrowUpRight className="h-3.5 w-3.5 text-emerald" />
             </div>
             <div className="mt-2 font-display text-lg font-bold text-ink-primary">
-              {riskSubjects.length > 0 ? (
+              {subjects.length === 0 ? (
+                <span className="text-ink-secondary">No subjects published yet</span>
+              ) : riskSubjects.length > 0 ? (
                 <span className="text-status-danger">
                   {riskSubjects.length} below 75% detention risk
                 </span>
@@ -216,7 +253,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {subjects.length === 0 ? (
+            <div className="mt-4">
+              <EmptyTermCard
+                yearLabel={yearLabel}
+                semLabel={semLabel}
+                classworkStart={classworkStart}
+                onSwitchToFallback={
+                  semLabel.toLowerCase().includes("odd") ? undefined : onSwitchToPrevTerm
+                }
+              />
+            </div>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             {subjects.map((subj) => {
               const m = subj.modes[tcbrMode];
               const fillColor =
@@ -283,6 +332,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               );
             })}
           </div>
+          )}
         </section>
 
         {/* Right Rail: Today's Live Class Timeline + Counselling / Detention Alert (4 Cols) */}

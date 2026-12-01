@@ -1,5 +1,5 @@
-const CACHE_PREFIX = "easyklerp_cache_v3:";
-const LEGACY_CACHE_PREFIXES = ["easyklerp_cache_v1:", "easyklerp_cache_v2:"];
+const CACHE_PREFIX = "easyklerp_cache_v4:";
+const LEGACY_CACHE_PREFIXES = ["easyklerp_cache_v1:", "easyklerp_cache_v2:", "easyklerp_cache_v3:"];
 
 export interface CachedRecord<T> {
   data: T;
