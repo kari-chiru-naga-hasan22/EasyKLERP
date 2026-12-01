@@ -216,7 +216,7 @@ export const CalculatorGuideModal: React.FC<CalculatorGuideModalProps> = ({
                   <span>Condonation (75–84%)</span>
                 </div>
                 <p className="mt-1 text-[11px] text-ink-secondary">
-                  Requires condonation fee (<span className="font-mono">₹500</span>) + approval.
+                  Requires a flat <span className="font-mono">₹500</span> condonation fee per semester (covers all subjects in 75–84%) + approval.
                 </p>
               </div>
 

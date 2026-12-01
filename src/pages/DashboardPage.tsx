@@ -508,16 +508,35 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
             <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Condonation Saved
+              Condonation Fee
             </div>
-            <div className="mt-1 font-mono text-lg font-bold text-status-safe tabular-nums">
-              <AnimatedNumber value={studentMetrics.condonationSavedInr} prefix="₹" />
-              <span className="ml-1.5 text-[11px] font-normal text-ink-muted">Saved</span>
+            <div
+              className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                studentMetrics.condonationStatus === "saved"
+                  ? "text-status-safe"
+                  : studentMetrics.condonationStatus === "at_risk"
+                  ? "text-status-warn"
+                  : studentMetrics.condonationStatus === "detention"
+                  ? "text-status-danger"
+                  : "text-ink-primary"
+              }`}
+            >
+              {studentMetrics.condonationStatus === "saved" ? (
+                <>
+                  <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
+                  <span className="ml-1.5 text-[11px] font-normal text-ink-muted">Saved</span>
+                </>
+              ) : studentMetrics.condonationStatus === "at_risk" ? (
+                <>
+                  <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
+                  <span className="ml-1.5 text-[11px] font-normal text-status-warn">At Risk</span>
+                </>
+              ) : (
+                <span>{studentMetrics.condonationHeadline}</span>
+              )}
             </div>
             <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
-              {studentMetrics.condonationAtRiskInr > 0
-                ? `₹${studentMetrics.condonationAtRiskInr.toLocaleString("en-IN")} at risk (75–84%)`
-                : `${studentMetrics.borderlineSafeCount} borderline (85–88%)`}
+              {studentMetrics.condonationSubtext}
             </div>
           </div>
 

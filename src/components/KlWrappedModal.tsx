@@ -115,6 +115,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       totalAttendedHours: metrics.totalAttendedClasses,
       totalConductedHours: metrics.totalConductedClasses,
       condonationSavedInr: metrics.condonationSavedInr,
+      condonationStatus: metrics.condonationStatus,
       safeSubjects: metrics.safeCount,
       totalSubjects: metrics.totalSubjects,
       vibeTag: deriveStudentVibeTag(

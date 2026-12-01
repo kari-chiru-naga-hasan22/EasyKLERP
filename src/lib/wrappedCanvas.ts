@@ -15,6 +15,7 @@ export interface WrappedPosterData {
   totalAttendedHours: number;
   totalConductedHours: number;
   condonationSavedInr: number;
+  condonationStatus?: "none" | "saved" | "at_risk" | "detention";
   safeSubjects: number;
   totalSubjects: number;
   vibeTag: string;
@@ -255,7 +256,7 @@ export async function renderWrappedPosterCanvas(
   ctx.font = '500 22px "JetBrains Mono", monospace';
   ctx.fillText(`OF ${data.totalConductedHours} CONDUCTED`, padX + 36, y + statH - 34);
 
-  // Card B: Condonation Saved
+  // Card B: Condonation Fee (Flat ₹500/sem)
   const cardBX = padX + colW + gap;
   drawRoundedRect(ctx, cardBX, y, colW, statH, 22);
   ctx.fillStyle = cardBg;
@@ -263,17 +264,41 @@ export async function renderWrappedPosterCanvas(
   ctx.strokeStyle = hairline;
   ctx.stroke();
 
+  const condStatus = data.condonationStatus || (data.condonationSavedInr > 0 ? "saved" : "none");
+  const condTitle =
+    condStatus === "saved"
+      ? "CONDONATION SAVED"
+      : condStatus === "at_risk"
+      ? "FLAT CONDONATION"
+      : condStatus === "detention"
+      ? "ATTENDANCE ALERT"
+      : "CONDONATION FEE";
+  const condValue =
+    condStatus === "saved" || condStatus === "at_risk"
+      ? "₹500"
+      : condStatus === "detention"
+      ? "RISK"
+      : "—";
+  const condSub =
+    condStatus === "saved"
+      ? "FLAT SEM FEE AVOIDED"
+      : condStatus === "at_risk"
+      ? "FLAT SEM FEE (75–84%)"
+      : condStatus === "detention"
+      ? "RECOVER TO ≥75% FIRST"
+      : "FLAT ₹500 / SEMESTER";
+
   ctx.fillStyle = muted;
   ctx.font = '600 20px "JetBrains Mono", monospace';
-  ctx.fillText("CONDONATION SAVED", cardBX + 36, y + 52);
+  ctx.fillText(condTitle, cardBX + 36, y + 52);
 
-  ctx.fillStyle = brass;
+  ctx.fillStyle = condStatus === "saved" ? accent : brass;
   ctx.font = `700 ${format === "story" ? 76 : 62}px "JetBrains Mono", monospace`;
-  ctx.fillText(`₹${data.condonationSavedInr}`, cardBX + 36, y + (format === "story" ? 148 : 124));
+  ctx.fillText(condValue, cardBX + 36, y + (format === "story" ? 148 : 124));
 
   ctx.fillStyle = faint;
   ctx.font = '500 22px "JetBrains Mono", monospace';
-  ctx.fillText("₹500 × SAFE SUBJECTS", cardBX + 36, y + statH - 34);
+  ctx.fillText(condSub, cardBX + 36, y + statH - 34);
 
   y += statH + (format === "story" ? 36 : 26);
 

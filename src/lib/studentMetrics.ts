@@ -3,12 +3,20 @@ import type { AttendanceSubject, TcbrMode } from "./types";
 
 const STREAK_STORAGE_KEY = "easyklerp_safe_streak_v1";
 
+export const FLAT_CONDONATION_FEE_INR = 500;
+
+export type CondonationFeeStatus = "none" | "saved" | "at_risk" | "detention";
+
 export interface StudentMetricsSummary {
   totalSubjects: number;
   safeCount: number;
   borderlineSafeCount: number;
   condonationRiskCount: number;
   detainedRiskCount: number;
+  condonationStatus: CondonationFeeStatus;
+  condonationAmountInr: number;
+  condonationHeadline: string;
+  condonationSubtext: string;
   condonationSavedInr: number;
   condonationAtRiskInr: number;
   avgBufferPct: number;
@@ -130,14 +138,57 @@ export function computeStudentMetrics(
       ? Math.ceil((totalWeightedAtt / totalWeightedCon) * 100)
       : 0;
 
+  let condonationStatus: CondonationFeeStatus = "none";
+  let condonationAmountInr = 0;
+  let condonationHeadline = "—";
+  let condonationSubtext = "No subjects published yet";
+  let condonationSavedInr = 0;
+  let condonationAtRiskInr = 0;
+
+  if (totalSubjects > 0) {
+    if (condonationRiskCount === 0 && detainedRiskCount === 0) {
+      condonationStatus = "saved";
+      condonationAmountInr = FLAT_CONDONATION_FEE_INR;
+      condonationSavedInr = FLAT_CONDONATION_FEE_INR;
+      condonationHeadline = `₹${FLAT_CONDONATION_FEE_INR} Saved`;
+      condonationSubtext =
+        borderlineSafeCount > 0
+          ? `Flat sem fee avoided · ${borderlineSafeCount} borderline (85–88%)`
+          : "Flat sem condonation fee avoided";
+    } else if (condonationRiskCount >= 1) {
+      condonationStatus = "at_risk";
+      condonationAmountInr = FLAT_CONDONATION_FEE_INR;
+      condonationAtRiskInr = FLAT_CONDONATION_FEE_INR;
+      condonationHeadline = `₹${FLAT_CONDONATION_FEE_INR} At Risk`;
+      condonationSubtext = `Flat sem fee · covers all ${condonationRiskCount} subject${
+        condonationRiskCount === 1 ? "" : "s"
+      } in 75–84%${
+        detainedRiskCount > 0
+          ? ` · ${detainedRiskCount} in <75% detention risk`
+          : ""
+      }`;
+    } else {
+      condonationStatus = "detention";
+      condonationAmountInr = 0;
+      condonationHeadline = "Detention Risk";
+      condonationSubtext = `${detainedRiskCount} subject${
+        detainedRiskCount === 1 ? "" : "s"
+      } <75% · recover to ≥75% first`;
+    }
+  }
+
   return {
     totalSubjects,
     safeCount,
     borderlineSafeCount,
     condonationRiskCount,
     detainedRiskCount,
-    condonationSavedInr: safeCount * 500,
-    condonationAtRiskInr: condonationRiskCount * 500,
+    condonationStatus,
+    condonationAmountInr,
+    condonationHeadline,
+    condonationSubtext,
+    condonationSavedInr,
+    condonationAtRiskInr,
     avgBufferPct: safeCount > 0 ? Math.round((safeBufferSum / safeCount) * 10) / 10 : 0,
     safeStreakDays,
     totalAttendedClasses,
