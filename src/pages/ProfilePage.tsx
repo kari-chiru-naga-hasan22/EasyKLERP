@@ -23,6 +23,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
     }
   }, [profile, activeTab]);
 
+  useEffect(() => {
+    setImgError(false);
+  }, [profile?.summary?.photo_url, profile?.summary?.university_id]);
+
   if (loading && !profile) {
     return (
       <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
@@ -64,6 +68,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
             <div className={`flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald/60 bg-canvas overflow-hidden ${privacyBlur ? "privacy-blur" : ""}`}>
               {s.photo_url && !imgError ? (
                 <img
+                  key={`${s.university_id}-${s.photo_url}`}
                   src={s.photo_url}
                   alt={s.name}
                   onError={() => setImgError(true)}

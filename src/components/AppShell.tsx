@@ -272,6 +272,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             >
               {profile.photo_url ? (
                 <img
+                  key={`${profile.university_id}-${profile.photo_url}`}
                   src={profile.photo_url}
                   alt={profile.name}
                   className="h-full w-full object-cover"

@@ -400,13 +400,22 @@ async def bootstrap(
     return result
 
 
+@app.get("/api/photo")
 @app.get("/api/profile/photo")
-async def api_profile_photo(request: Request, response: Response):
+async def api_profile_photo(
+    request: Request,
+    response: Response,
+    uid: str = Query(default=""),
+):
     """
-    Serve cached student profile photo as a fast, high-performance binary image asset.
-    Returns Cache-Control: private, max-age=604800 (1 week) so the browser only downloads once.
+    Serve authenticated student's profile photo with strict no-store/Vary: Cookie headers
+    so neither browser disk cache nor Vercel CDN ever leaks photos across accounts.
     """
     client = KLERPClient(request, response)
+    req_uid = uid.strip()
+    if req_uid and client.username and client.username != "student" and req_uid != client.username:
+        raise HTTPException(status_code=403, detail="Profile photo session mismatch")
+
     photo = get_user_photo(client.username)
     if not photo:
         await fetch_profile_summary_fast(client)
@@ -418,7 +427,10 @@ async def api_profile_photo(request: Request, response: Response):
             content=data,
             media_type=mime,
             headers={
-                "Cache-Control": "private, max-age=604800, immutable",
+                "Cache-Control": "private, no-store, no-cache, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "Vary": "Cookie",
             },
         )
     raise HTTPException(status_code=404, detail="Profile photo not available")

@@ -44,16 +44,37 @@ def test_profile_photo_decoupling():
     assert data == fake_png_bytes
 
 
-def test_profile_photo_endpoint():
-    fake_jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00"
-    set_user_photo("test_user_123", "image/jpeg", fake_jpeg_bytes)
+def test_profile_photo_endpoint(monkeypatch):
+    from api.scrapers.profile import get_user_photo
+    import api.index as idx_mod
+
+    fake_jpeg_a = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x01\x00`\x00`\x00\x00A"
+    set_user_photo("2400040466", "image/jpeg", fake_jpeg_a)
+
+    # Must NEVER leak User A's photo to User B via global "latest"
+    assert get_user_photo("2400099999") is None
+    assert get_user_photo("") is None
+
+    class FakeClient:
+        def __init__(self, request, response):
+            self.username = "2400040466"
+
+    monkeypatch.setattr(idx_mod, "KLERPClient", FakeClient)
 
     client = TestClient(app)
-    res = client.get("/api/profile/photo")
-    assert res.status_code == 200
-    assert res.headers["content-type"] == "image/jpeg"
-    assert "max-age=604800" in res.headers["cache-control"]
-    assert res.content == fake_jpeg_bytes
+    for path in ("/api/profile/photo?uid=2400040466&v=1", "/api/photo?uid=2400040466&v=1"):
+        res = client.get(path)
+        assert res.status_code == 200
+        assert res.headers["content-type"] == "image/jpeg"
+        assert res.headers["cache-control"] == "private, no-store, no-cache, must-revalidate"
+        assert res.headers["pragma"] == "no-cache"
+        assert res.headers["expires"] == "0"
+        assert "Cookie" in res.headers["vary"]
+        assert res.content == fake_jpeg_a
+
+    # Mismatched uid must be rejected with 403
+    mismatch = client.get("/api/profile/photo?uid=2400099999&v=1")
+    assert mismatch.status_code == 403
 
 
 def test_server_timing_and_gzip_headers():

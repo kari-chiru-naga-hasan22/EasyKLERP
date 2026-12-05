@@ -21,7 +21,9 @@ import {
   formatRelativeTime,
   getModuleTTL,
   isCacheFresh,
+  LAST_UID_KEY,
   readCache,
+  setActiveCacheUser,
   writeCache,
 } from "@/lib/cache";
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
@@ -69,6 +71,7 @@ export const App: React.FC = () => {
   const [authenticated, setAuthenticated] = useState(false);
   const [demoMode, setDemoMode] = useState(false);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [sessionNonce, setSessionNonce] = useState<number>(() => Date.now());
   const [route, setRoute] = useState<NavRoute>("dashboard");
 
   const [yearId, setYearId] = useState(DEMO_BOOTSTRAP.defaults.academic_year_id);
@@ -258,8 +261,54 @@ export const App: React.FC = () => {
     []
   );
 
+  const resetAllUserState = useCallback(() => {
+    setBootstrap(null);
+    setFallbackNotice(null);
+    setSubjects([]);
+    setTimetable(null);
+    setCourses(null);
+    setExams(null);
+    setFees(null);
+    setFeeCatalog(null);
+    setProfile(null);
+    setCgpa(null);
+    setCounselling(null);
+    setHallticket(null);
+    setLibrary(null);
+    setTodayStatus(null);
+    setAttendanceDiff(null);
+    setLastSynced(null);
+    bootedSessionRef.current = null;
+    loadedTermRef.current = null;
+  }, []);
+
   const applyBootstrapResponse = useCallback(
     (data: BootstrapResponse, savedAt: string, isDemo = false) => {
+      const newUid = (data.profile_summary?.university_id || "").trim();
+      if (!isDemo && newUid) {
+        try {
+          const prevUid = (localStorage.getItem(LAST_UID_KEY) || "").trim();
+          if (prevUid && prevUid !== newUid) {
+            clearAllCache();
+            setCourses(null);
+            setExams(null);
+            setFees(null);
+            setProfile(null);
+            setCgpa(null);
+            setCounselling(null);
+            setHallticket(null);
+            setLibrary(null);
+            setTodayStatus(null);
+            setAttendanceDiff(null);
+            setSessionNonce(Date.now());
+          }
+          localStorage.setItem(LAST_UID_KEY, newUid);
+        } catch {
+          // Ignore storage errors
+        }
+        setActiveCacheUser(newUid);
+      }
+
       setBootstrap(data);
       setFallbackNotice(data.fallback_notice || null);
       setSubjects(data.attendance.subjects || []);
@@ -804,9 +853,11 @@ export const App: React.FC = () => {
       await api.logout().catch(() => {});
     }
     clearAllCache();
+    setActiveCacheUser("");
+    resetAllUserState();
+    setSessionNonce(Date.now());
     setAuthenticated(false);
     setDemoMode(false);
-    setFeeCatalog(null);
     setRoute("dashboard");
   };
 
@@ -864,12 +915,42 @@ export const App: React.FC = () => {
     return (
       <LoginPage
         onSuccess={(isDemo) => {
+          resetAllUserState();
+          setSessionNonce(Date.now());
           setDemoMode(isDemo);
           setAuthenticated(true);
         }}
       />
     );
   }
+
+  const activeUid = (bootstrap?.profile_summary?.university_id || "").trim();
+  const buildScopedPhotoUrl = (raw?: string) => {
+    if (!raw) return "";
+    if (raw.startsWith("data:")) return raw;
+    const base = raw.split("?")[0] || "/api/profile/photo";
+    const qs = new URLSearchParams();
+    if (activeUid) qs.set("uid", activeUid);
+    qs.set("v", String(sessionNonce));
+    return `${base}?${qs.toString()}`;
+  };
+
+  const scopedProfileSummary = bootstrap?.profile_summary
+    ? {
+        ...bootstrap.profile_summary,
+        photo_url: buildScopedPhotoUrl(bootstrap.profile_summary.photo_url),
+      }
+    : null;
+
+  const scopedProfile = profile
+    ? {
+        ...profile,
+        summary: {
+          ...profile.summary,
+          photo_url: buildScopedPhotoUrl(profile.summary?.photo_url),
+        },
+      }
+    : null;
 
   return (
     <>
@@ -948,7 +1029,7 @@ export const App: React.FC = () => {
         onNavigate={handleNavigate}
         onPrefetch={handlePrefetch}
         demoMode={demoMode}
-        profile={bootstrap?.profile_summary || null}
+        profile={scopedProfileSummary}
         studyYear={studyYear}
         termOptions={termOptions}
         yearId={yearId}
@@ -1094,7 +1175,7 @@ export const App: React.FC = () => {
                 loadingCatalog={catalogLoading}
               />
             )}
-            {route === "profile" && <ProfilePage profile={profile} loading={moduleLoading} />}
+            {route === "profile" && <ProfilePage profile={scopedProfile} loading={moduleLoading} />}
             {route === "timetable" && (
               <TimetablePage
                 timetable={timetable}

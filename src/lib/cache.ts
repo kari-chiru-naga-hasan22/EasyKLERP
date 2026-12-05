@@ -1,5 +1,29 @@
 const CACHE_PREFIX = "easyklerp_cache_v4:";
 const LEGACY_CACHE_PREFIXES = ["easyklerp_cache_v1:", "easyklerp_cache_v2:", "easyklerp_cache_v3:"];
+export const LAST_UID_KEY = "easyklerp_last_uid";
+
+let _activeCacheUid = "";
+
+export function setActiveCacheUser(uid: string): void {
+  _activeCacheUid = (uid || "").trim();
+}
+
+export function getActiveCacheUser(): string {
+  if (_activeCacheUid) return _activeCacheUid;
+  try {
+    return (localStorage.getItem(LAST_UID_KEY) || "").trim();
+  } catch {
+    return "";
+  }
+}
+
+function scopedKey(key: string): string {
+  const uid = getActiveCacheUser();
+  if (!uid || key.startsWith("demo:") || key.startsWith(`${uid}:`)) {
+    return `${CACHE_PREFIX}${key}`;
+  }
+  return `${CACHE_PREFIX}${uid}:${key}`;
+}
 
 export interface CachedRecord<T> {
   data: T;
@@ -47,7 +71,7 @@ export function isCacheFresh<T>(record: CachedRecord<T> | null, ttlMs: number): 
 
 export function readCache<T>(key: string): CachedRecord<T> | null {
   try {
-    const raw = localStorage.getItem(`${CACHE_PREFIX}${key}`);
+    const raw = localStorage.getItem(scopedKey(key));
     if (!raw) return null;
     return JSON.parse(raw) as CachedRecord<T>;
   } catch {
@@ -61,12 +85,12 @@ export function writeCache<T>(key: string, data: T): CachedRecord<T> {
     savedAt: new Date().toISOString(),
   };
   try {
-    localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(record));
+    localStorage.setItem(scopedKey(key), JSON.stringify(record));
   } catch {
     // Gracefully handle storage quota by purging legacy caches
     cleanLegacyCache();
     try {
-      localStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(record));
+      localStorage.setItem(scopedKey(key), JSON.stringify(record));
     } catch {
       // Ignore
     }
@@ -90,13 +114,18 @@ export function cleanLegacyCache(): void {
 }
 
 export function clearAllCache(): void {
+  _activeCacheUid = "";
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
       if (
         k &&
-        (k.startsWith(CACHE_PREFIX) || LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p)))
+        (k.startsWith(CACHE_PREFIX) ||
+          LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p)) ||
+          k.startsWith("easyklerp_att_snapshot") ||
+          k.startsWith("easyklerp_cgpa_marks") ||
+          k === LAST_UID_KEY)
       ) {
         keys.push(k);
       }

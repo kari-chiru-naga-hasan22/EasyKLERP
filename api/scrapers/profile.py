@@ -16,17 +16,16 @@ _USER_PHOTO_CACHE: dict[str, tuple[str, bytes]] = {}
 
 
 def get_user_photo(username: str = "") -> tuple[str, bytes] | None:
-    if username and username in _USER_PHOTO_CACHE:
-        return _USER_PHOTO_CACHE[username]
-    if "latest" in _USER_PHOTO_CACHE:
-        return _USER_PHOTO_CACHE["latest"]
+    uid = (username or "").strip()
+    if uid and uid != "student" and uid in _USER_PHOTO_CACHE:
+        return _USER_PHOTO_CACHE[uid]
     return None
 
 
 def set_user_photo(username: str, mime: str, data: bytes) -> None:
-    if username:
-        _USER_PHOTO_CACHE[username] = (mime, data)
-    _USER_PHOTO_CACHE["latest"] = (mime, data)
+    uid = (username or "").strip()
+    if uid and uid != "student":
+        _USER_PHOTO_CACHE[uid] = (mime, data)
 
 
 def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any]:
