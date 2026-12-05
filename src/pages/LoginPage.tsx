@@ -307,7 +307,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. 2400040466"
                   className="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                 />
               </div>
