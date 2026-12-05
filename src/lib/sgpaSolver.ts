@@ -25,6 +25,7 @@ export interface SgpaCourseInput {
   course_name: string;
   credits: number | null;
   internalScored?: number | null;
+  filledInternalWeight?: number | null;
   internalMax?: number | null;
   externalMax?: number | null;
 }
@@ -37,8 +38,10 @@ export interface SolvedCourseTarget {
   gradePoints: number;
   internalMax: number;
   externalMax: number;
-  internalScored: number | null;
-  hasLiveInternals: boolean;
+  internalGained: number | null;
+  filledInternalWeight: number;
+  isInternalComplete: boolean;
+  isMinPassExternal: boolean;
   minInternalTarget: number;
   minExternalTarget: number;
   minExternalPass: number;
@@ -53,6 +56,10 @@ export interface SgpaSolverResult {
   gpaCredits: number;
   courses: SolvedCourseTarget[];
   reachable: boolean;
+}
+
+function roundHalf(val: number): number {
+  return Math.round(val * 2) / 2;
 }
 
 function ceilHalf(val: number): number {
@@ -81,15 +88,26 @@ export function computeCourseMarkRequirements(
   const totalTargetMarks = Math.ceil((cutoffPct / 100) * totalMax);
   const hardMinInternalIfFullExt = Math.max(0, totalTargetMarks - externalMax);
 
-  const hasLiveInternals =
-    typeof course.internalScored === "number" &&
-    !Number.isNaN(course.internalScored) &&
-    course.internalScored > 0;
+  // MIN INTERNAL is ALWAYS the constant benchmark from Target Grade cutoff T and internalMax
+  const minInternalTarget = roundHalf((cutoffPct * internalMax) / 100);
 
-  if (hasLiveInternals) {
-    const scored = course.internalScored as number;
-    const neededExt = Math.max(minExternalPass, ceilHalf(totalTargetMarks - scored));
-    const unreachable = neededExt > externalMax;
+  const internalGained =
+    typeof course.internalScored === "number" && !Number.isNaN(course.internalScored)
+      ? course.internalScored
+      : null;
+  const filledInternalWeight =
+    typeof course.filledInternalWeight === "number" && !Number.isNaN(course.filledInternalWeight)
+      ? course.filledInternalWeight
+      : 0;
+  const isInternalComplete =
+    internalGained !== null && filledInternalWeight >= internalMax - 0.01;
+
+  if (isInternalComplete) {
+    const scored = internalGained as number;
+    const rawNeeded = totalTargetMarks - scored;
+    const neededExt = Math.max(minExternalPass, ceilHalf(rawNeeded));
+    const unreachable = rawNeeded > externalMax || neededExt > externalMax;
+    const isMinPassExternal = !unreachable && rawNeeded <= minExternalPass;
     return {
       course_code: course.course_code,
       course_name: course.course_name,
@@ -98,9 +116,11 @@ export function computeCourseMarkRequirements(
       gradePoints: KL_GRADE_POINTS[grade] ?? 0,
       internalMax,
       externalMax,
-      internalScored: scored,
-      hasLiveInternals: true,
-      minInternalTarget: scored,
+      internalGained: scored,
+      filledInternalWeight,
+      isInternalComplete: true,
+      isMinPassExternal,
+      minInternalTarget,
       minExternalTarget: neededExt,
       minExternalPass,
       hardMinInternalIfFullExt,
@@ -109,11 +129,11 @@ export function computeCourseMarkRequirements(
     };
   }
 
-  const balancedExt = Math.max(
+  // Phase 1: Internals incomplete -> compute Min External strictly from Min Internal
+  const phase1Ext = Math.max(
     minExternalPass,
-    Math.min(externalMax, Math.round((cutoffPct / 100) * externalMax))
+    roundHalf(totalTargetMarks - minInternalTarget)
   );
-  const balancedInt = Math.max(0, totalTargetMarks - balancedExt);
   return {
     course_code: course.course_code,
     course_name: course.course_name,
@@ -122,14 +142,44 @@ export function computeCourseMarkRequirements(
     gradePoints: KL_GRADE_POINTS[grade] ?? 0,
     internalMax,
     externalMax,
-    internalScored: null,
-    hasLiveInternals: false,
-    minInternalTarget: balancedInt,
-    minExternalTarget: balancedExt,
+    internalGained,
+    filledInternalWeight,
+    isInternalComplete: false,
+    isMinPassExternal: false,
+    minInternalTarget,
+    minExternalTarget: phase1Ext,
     minExternalPass,
     hardMinInternalIfFullExt,
     totalTargetMarks,
-    unreachable: balancedInt > internalMax,
+    unreachable: false,
+  };
+}
+
+export function computeFilledInternalStats(
+  components: Array<{
+    weight: number;
+    total_marks: number;
+    weighted_marks: number;
+    co_breakdown?: Array<{ co: string; marks: number }>;
+  }> = []
+): { internalGained: number | null; filledInternalWeight: number } {
+  let gained = 0;
+  let filledWt = 0;
+  let hasAny = false;
+  for (const c of components) {
+    const isGraded =
+      (typeof c.weighted_marks === "number" && c.weighted_marks > 0) ||
+      (typeof c.total_marks === "number" && c.total_marks > 0) ||
+      (Array.isArray(c.co_breakdown) && c.co_breakdown.length > 0);
+    if (isGraded) {
+      hasAny = true;
+      gained += Math.max(0, c.weighted_marks || 0);
+      filledWt += Math.max(0, c.weight || 0);
+    }
+  }
+  return {
+    internalGained: hasAny ? Math.round(gained * 100) / 100 : null,
+    filledInternalWeight: Math.round(filledWt * 100) / 100,
   };
 }
 

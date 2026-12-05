@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { detectCompletedTerm, solveGradesForTargetSgpa } from "../sgpaSolver";
+import { KL_GRADE_POINTS } from "../cgpaMath";
+import {
+  GRADE_CUTOFFS_PCT,
+  computeCourseMarkRequirements,
+  detectCompletedTerm,
+  solveGradesForTargetSgpa,
+} from "../sgpaSolver";
 
 describe("sgpaSolver & completed term detection", () => {
   it("detects completed terms from published courses or trend", () => {
@@ -35,12 +41,12 @@ describe("sgpaSolver & completed term detection", () => {
     }
   });
 
-  it("reallocates grade bumps when live internals make O unreachable on one course", () => {
+  it("reallocates grade bumps when finalized internals make O unreachable on one course", () => {
     const courses = [
-      // 45 internal -> O (90) needs 45/40 external (unreachable!), max reachable is A+ (85 -> 40/40)
-      { course_code: "C1", course_name: "Hard", credits: 4, internalScored: 45 },
-      // 54 internal -> O (90) needs 36/40 external (reachable!)
-      { course_code: "C2", course_name: "Strong", credits: 4, internalScored: 54 },
+      // Finalized 60/60 with 45 internal -> O (90) needs 45/40 external (unreachable!), max reachable is A+ (85 -> 40/40)
+      { course_code: "C1", course_name: "Hard", credits: 4, internalScored: 45, filledInternalWeight: 60 },
+      // Finalized 60/60 with 54 internal -> O (90) needs 36/40 external (reachable!)
+      { course_code: "C2", course_name: "Strong", credits: 4, internalScored: 54, filledInternalWeight: 60 },
     ];
     const res = solveGradesForTargetSgpa(courses, 9.5, { internalMax: 60, externalMax: 40 });
     const byCode = Object.fromEntries(res.courses.map((c) => [c.course_code, c]));
@@ -49,5 +55,61 @@ describe("sgpaSolver & completed term detection", () => {
     expect(byCode.C2.grade).toBe("O");
     expect(byCode.C2.minExternalTarget).toBe(36);
     expect(res.achievedSgpa).toBe(9.5);
+  });
+
+  it("keeps Min Internal constant and switches Min External & Unreachable strictly at 60/60 filled", () => {
+    // Phase 1: Incomplete internals (46/60 filled, 39.1 gained)
+    const partial = computeCourseMarkRequirements(
+      { course_code: "24EC3112", course_name: "DTSP", credits: 4, internalScored: 39.1, filledInternalWeight: 46 },
+      "A+",
+      { internalMax: 60, externalMax: 40 }
+    );
+    expect(partial.isInternalComplete).toBe(false);
+    expect(partial.minInternalTarget).toBe(51);
+    expect(partial.minExternalTarget).toBe(34);
+    expect(partial.unreachable).toBe(false);
+
+    // Phase 2: Complete internals (60/60 filled, 40.6 gained)
+    const finalizedAPlus = computeCourseMarkRequirements(
+      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+      "A+",
+      { internalMax: 60, externalMax: 40 }
+    );
+    expect(finalizedAPlus.isInternalComplete).toBe(true);
+    expect(finalizedAPlus.minInternalTarget).toBe(51); // NEVER overwritten by 40.6
+    expect(finalizedAPlus.unreachable).toBe(true); // 85 - 40.6 = 44.4 > 40
+
+    const finalizedA = computeCourseMarkRequirements(
+      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+      "A",
+      { internalMax: 60, externalMax: 40 }
+    );
+    expect(finalizedA.minInternalTarget).toBe(48);
+    expect(finalizedA.minExternalTarget).toBe(39.5); // ceilHalf(80 - 40.6) = 39.5
+    expect(finalizedA.unreachable).toBe(false);
+
+    // Solver caps OOP at A and shifts upgrades to other courses, and achievedSgpa matches exact sum(C_i*G_i)/sum(C_i)
+    const res = solveGradesForTargetSgpa(
+      [
+        { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+        { course_code: "24EC3112", course_name: "DTSP", credits: 4, internalScored: 39.1, filledInternalWeight: 46 },
+      ],
+      8.5,
+      { internalMax: 60, externalMax: 40 }
+    );
+    const byCode = Object.fromEntries(res.courses.map((c) => [c.course_code, c]));
+    expect(byCode["24SC2006"].grade).toBe("A");
+    // 4.5*8 + 4*9 = 72 < 72.25 (8.5*8.5), so solver upgrades 24EC3112 to O (10) -> 76/8.5 = 8.94
+    expect(byCode["24EC3112"].grade).toBe("O");
+    expect(res.achievedSgpa).toBe(8.94);
+
+    const manualSum = res.courses.reduce(
+      (acc, c) => acc + (c.credits ?? 0) * KL_GRADE_POINTS[c.grade],
+      0
+    );
+    expect(res.achievedSgpa).toBe(Math.round((manualSum / res.gpaCredits) * 100) / 100);
+    for (const c of res.courses) {
+      expect(c.totalTargetMarks).toBe(GRADE_CUTOFFS_PCT[c.grade]);
+    }
   });
 });

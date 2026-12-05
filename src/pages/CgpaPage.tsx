@@ -29,6 +29,7 @@ import {
   type WhatIfCourseItem,
 } from "@/lib/cgpaMath";
 import {
+  computeFilledInternalStats,
   detectCompletedTerm,
   solveGradesForTargetSgpa,
   type SgpaCourseInput,
@@ -258,9 +259,61 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const effectiveBaseCgpa = rawBase.totalCredits > 0 ? rawBase.gpa : cgpa.overall_cgpa;
   const effectiveBaseCredits = rawBase.totalCredits > 0 ? rawBase.totalCredits : cgpa.total_credits;
 
+  const splitCfg =
+    defaultSplit === "50/50"
+      ? { internalMax: 50, externalMax: 50 }
+      : { internalMax: 60, externalMax: 40 };
+
+  const activeCourseByCode = new Map<string, CourseItem>();
+  for (const ac of activeCourses) {
+    activeCourseByCode.set(ac.course_code.trim().toUpperCase(), ac);
+  }
+
+  const solverInputs: SgpaCourseInput[] = whatIfCourses.map((wc) => {
+    const ac = activeCourseByCode.get(wc.course_code.trim().toUpperCase());
+    const stats = computeFilledInternalStats(ac?.components);
+    const liveInternalGained =
+      stats.internalGained !== null
+        ? stats.internalGained
+        : ac && ac.total_weighted > 0
+          ? ac.total_weighted
+          : null;
+    return {
+      course_code: wc.course_code,
+      course_name: wc.course_name,
+      credits: wc.credits,
+      internalScored: liveInternalGained,
+      filledInternalWeight: stats.filledInternalWeight,
+      internalMax: ac?.evaluation_plan?.internal_max || null,
+      externalMax: ac?.evaluation_plan?.external_max || null,
+    };
+  });
+
+  const solverResult = solveGradesForTargetSgpa(
+    solverInputs,
+    targetSemSgpa,
+    splitCfg,
+    Object.keys(manualGrades).length > 0 ? manualGrades : undefined
+  );
+  const solvedByCode = new Map(
+    solverResult.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc])
+  );
+
+  // Single source of truth: sync projection directly from solverResult grades
+  const effectiveWhatIfCourses: WhatIfCourseItem[] = whatIfCourses.map((wc) => {
+    if (wc.credits === 0) {
+      return { ...wc, grade: "P" };
+    }
+    const solved = solvedByCode.get(wc.course_code.trim().toUpperCase());
+    return {
+      ...wc,
+      grade: solved?.grade || wc.grade,
+    };
+  });
+
   const whatIfProj = computeWhatIfProjection(
     cgpa.courses || [],
-    whatIfCourses,
+    effectiveWhatIfCourses,
     cgpa.overall_cgpa,
     cgpa.total_credits
   );
@@ -293,38 +346,6 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
     selectedSemLabel,
     cgpa.courses || [],
     cgpa.trend || []
-  );
-
-  const splitCfg =
-    defaultSplit === "50/50"
-      ? { internalMax: 50, externalMax: 50 }
-      : { internalMax: 60, externalMax: 40 };
-
-  const activeCourseByCode = new Map<string, CourseItem>();
-  for (const ac of activeCourses) {
-    activeCourseByCode.set(ac.course_code.trim().toUpperCase(), ac);
-  }
-
-  const solverInputs: SgpaCourseInput[] = whatIfCourses.map((wc) => {
-    const ac = activeCourseByCode.get(wc.course_code.trim().toUpperCase());
-    return {
-      course_code: wc.course_code,
-      course_name: wc.course_name,
-      credits: wc.credits,
-      internalScored: ac && ac.total_weighted > 0 ? ac.total_weighted : null,
-      internalMax: ac?.evaluation_plan?.internal_max || null,
-      externalMax: ac?.evaluation_plan?.external_max || null,
-    };
-  });
-
-  const solverResult = solveGradesForTargetSgpa(
-    solverInputs,
-    targetSemSgpa,
-    splitCfg,
-    Object.keys(manualGrades).length > 0 ? manualGrades : undefined
-  );
-  const solvedByCode = new Map(
-    solverResult.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc])
   );
 
   const addCustomWhatIfCourse = (e: React.FormEvent) => {
@@ -775,106 +796,132 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
           </div>
         </div>
 
-        {/* Target SGPA Slider & Presets */}
-        <div className="rounded-xl border border-hairline bg-canvas p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex-1 space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-mono text-xs font-semibold text-ink-primary">
-                Target Semester SGPA
-              </span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="number"
-                  min={4}
-                  max={10}
-                  step={0.05}
-                  value={targetSemSgpa}
-                  onChange={(e) => {
-                    const val = Math.min(10, Math.max(4, Number(e.target.value) || 4));
-                    setTargetSemSgpa(val);
-                    setManualGrades({});
-                    const solved = solveGradesForTargetSgpa(solverInputs, val, splitCfg);
-                    const map = new Map(
-                      solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
-                    );
-                    setWhatIfCourses((prev) =>
-                      prev.map((wc) => ({
-                        ...wc,
-                        grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
-                      }))
-                    );
-                  }}
-                  className="w-20 rounded border border-hairline bg-surface-1 px-2 py-1 text-right font-mono text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
-                />
-                <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                  Achieved: <strong className="text-emerald">{solverResult.achievedSgpa.toFixed(2)}</strong>
+        {/* Full-Width Top Summary Grid: Target SGPA Slider + Projected Sem SGPA & New Overall CGPA */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          <div className="lg:col-span-7 rounded-xl border border-hairline bg-canvas p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <span className="font-mono text-xs font-semibold text-ink-primary">
+                  Target Semester SGPA
                 </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={4}
+                    max={10}
+                    step={0.05}
+                    value={targetSemSgpa}
+                    onChange={(e) => {
+                      const val = Math.min(10, Math.max(4, Number(e.target.value) || 4));
+                      setTargetSemSgpa(val);
+                      setManualGrades({});
+                    }}
+                    className="w-20 rounded border border-hairline bg-surface-1 px-2 py-1 text-right font-mono text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
+                  />
+                  <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                    Achieved: <strong className="text-emerald">{whatIfProj.semSgpa.toFixed(2)}</strong>
+                  </span>
+                </div>
+              </div>
+              <input
+                type="range"
+                min={4}
+                max={10}
+                step={0.05}
+                value={targetSemSgpa}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setTargetSemSgpa(val);
+                  setManualGrades({});
+                }}
+                className="w-full accent-emerald"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[7.5, 8.0, 8.5, 9.0, 9.5].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setTargetSemSgpa(preset);
+                    setManualGrades({});
+                  }}
+                  className={`rounded-md border px-2.5 py-1 font-mono text-xs transition-colors tabular-nums ${
+                    Math.abs(targetSemSgpa - preset) < 0.03
+                      ? "border-emerald bg-emerald text-canvas font-bold"
+                      : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  {preset.toFixed(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 rounded-xl border border-emerald/40 bg-emerald/10 p-4 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between border-b border-emerald/20 pb-2.5">
+              <div>
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                  Projected Sem SGPA
+                </div>
+                <div className="font-mono text-2xl font-bold text-brass tabular-nums mt-0.5">
+                  {whatIfProj.semSgpa.toFixed(2)}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                  Sem Credits
+                </div>
+                <div className="font-mono text-lg font-bold text-ink-primary tabular-nums mt-0.5">
+                  {formatCredits(whatIfProj.semCredits)}
+                </div>
               </div>
             </div>
-            <input
-              type="range"
-              min={4}
-              max={10}
-              step={0.05}
-              value={targetSemSgpa}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                setTargetSemSgpa(val);
-                setManualGrades({});
-                const solved = solveGradesForTargetSgpa(solverInputs, val, splitCfg);
-                const map = new Map(
-                  solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
-                );
-                setWhatIfCourses((prev) =>
-                  prev.map((wc) => ({
-                    ...wc,
-                    grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
-                  }))
-                );
-              }}
-              className="w-full accent-emerald"
-            />
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {[7.5, 8.0, 8.5, 9.0, 9.5].map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => {
-                  setTargetSemSgpa(preset);
-                  setManualGrades({});
-                  const solved = solveGradesForTargetSgpa(solverInputs, preset, splitCfg);
-                  const map = new Map(
-                    solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
-                  );
-                  setWhatIfCourses((prev) =>
-                    prev.map((wc) => ({
-                      ...wc,
-                      grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
-                    }))
-                  );
-                }}
-                className={`rounded-md border px-2.5 py-1 font-mono text-xs transition-colors tabular-nums ${
-                  Math.abs(targetSemSgpa - preset) < 0.03
-                    ? "border-emerald bg-emerald text-canvas font-bold"
-                    : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
-                {preset.toFixed(1)}
-              </button>
-            ))}
+
+            <div>
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                    New Overall CGPA
+                  </div>
+                  <div className="font-mono text-3xl font-extrabold text-emerald tabular-nums">
+                    {whatIfProj.newCgpa.toFixed(2)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <span
+                    className={`inline-block rounded px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+                      whatIfProj.delta >= 0
+                        ? "bg-status-safe/20 text-status-safe"
+                        : "bg-status-danger/20 text-status-danger"
+                    }`}
+                  >
+                    {whatIfProj.delta >= 0 ? "+" : ""}
+                    {whatIfProj.delta.toFixed(2)}
+                  </span>
+                  <div className="mt-1 text-[11px] font-medium text-emerald">
+                    {whatIfProj.classification}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-1.5 font-mono text-[11px] text-ink-secondary tabular-nums">
+                Equivalent %: <strong className="text-ink-primary">{whatIfProj.equivalentPct.toFixed(2)}%</strong> ·{" "}
+                {formatCredits(whatIfProj.baseCredits + whatIfProj.semCredits)} total cr
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Courses Grid + Summary */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          <div className="xl:col-span-8 space-y-2.5">
-            {whatIfCourses.length === 0 ? (
-              <div className="rounded-lg border border-hairline bg-canvas p-6 text-center text-xs text-ink-muted">
-                No active semester courses loaded yet. Add a custom course below to simulate your SGPA &amp; CGPA.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
+        {/* Full-Width 7-Column Course Table */}
+        <div className="space-y-3">
+          {effectiveWhatIfCourses.length === 0 ? (
+            <div className="rounded-lg border border-hairline bg-canvas p-6 text-center text-xs text-ink-muted">
+              No active semester courses loaded yet. Add a custom course below to simulate your SGPA &amp; CGPA.
+            </div>
+          ) : (
+            <>
+              {/* Desktop 7-Column Table */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-hairline font-mono text-[10px] uppercase text-ink-muted">
@@ -882,19 +929,21 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                       <th className="py-2 px-2 font-medium text-center">Credits</th>
                       <th className="py-2 px-2 font-medium text-center">Target Grade</th>
                       <th className="py-2 px-2 font-medium text-right">Min Internal</th>
+                      <th className="py-2 px-2 font-medium text-right">Internal Gained</th>
                       <th className="py-2 px-2 font-medium text-right">Min External</th>
                       <th className="py-2 px-2 font-medium text-right">Total Target</th>
                       <th className="py-2 pl-2 font-medium text-right"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline font-mono tabular-nums">
-                    {whatIfCourses.map((wc, idx) => {
-                      const denom = whatIfProj.baseCredits + whatIfProj.semCredits;
+                    {effectiveWhatIfCourses.map((wc, idx) => {
+                      const code = wc.course_code.trim().toUpperCase();
                       const crNum = wc.credits ?? 0;
-                      const impactPerGrade = denom > 0 && crNum > 0 ? crNum / denom : 0;
                       const isHighLeverage = crNum >= 4;
                       const isZeroCredit = wc.credits === 0;
                       const isEditable = unlockCredits || Boolean(wc.isCustom) || wc.credits === null;
+                      const req = solvedByCode.get(code);
+                      const displayGrade: KlGrade = isZeroCredit ? "P" : (req?.grade ?? wc.grade);
 
                       return (
                         <tr key={`${wc.course_code}-${idx}`} className="hover:bg-surface-2/40">
@@ -912,7 +961,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="font-sans text-[11px] text-ink-secondary truncate max-w-[260px]">
+                            <div className="font-sans text-[11px] text-ink-secondary truncate max-w-[240px]">
                               {wc.course_name}
                             </div>
                           </td>
@@ -954,69 +1003,96 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                             )}
                           </td>
                           <td className="py-2.5 px-2 text-center">
-                            <select
-                              value={wc.grade}
-                              disabled={isZeroCredit}
-                              onChange={(e) => {
-                                const g = e.target.value as KlGrade;
-                                setManualGrades((prev) => ({
-                                  ...prev,
-                                  [wc.course_code.trim().toUpperCase()]: g,
-                                }));
-                                setWhatIfCourses((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
-                                );
-                              }}
-                              className={`rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold focus:border-emerald focus:outline-none ${
-                                isZeroCredit
-                                  ? "text-ink-muted opacity-60 cursor-not-allowed"
-                                  : "text-emerald cursor-pointer"
-                              }`}
-                            >
-                              {SELECTABLE_GRADES.map((g) => (
-                                <option key={g} value={g} className="bg-surface-1 text-ink-primary">
-                                  {g}
-                                </option>
-                              ))}
-                            </select>
+                            {isZeroCredit ? (
+                              <span className="inline-block rounded border border-hairline bg-surface-2 px-2 py-1 text-[10px] text-ink-muted">
+                                Pass (40/100)
+                              </span>
+                            ) : (
+                              <select
+                                value={displayGrade}
+                                onChange={(e) => {
+                                  const g = e.target.value as KlGrade;
+                                  const nextManual: Record<string, KlGrade> = {};
+                                  for (const item of effectiveWhatIfCourses) {
+                                    const cKey = item.course_code.trim().toUpperCase();
+                                    nextManual[cKey] = cKey === code ? g : item.grade;
+                                  }
+                                  setManualGrades(nextManual);
+                                  setWhatIfCourses((prev) =>
+                                    prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
+                                  );
+                                }}
+                                className="rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold text-emerald cursor-pointer focus:border-emerald focus:outline-none"
+                              >
+                                {SELECTABLE_GRADES.map((g) => (
+                                  <option key={g} value={g} className="bg-surface-1 text-ink-primary">
+                                    {g}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </td>
                           {(() => {
-                            const req = solvedByCode.get(wc.course_code.trim().toUpperCase());
                             if (isZeroCredit || !req) {
                               return (
                                 <>
                                   <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
                                   <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
-                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">Non-GPA</td>
+                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">40/100 · Non-GPA</td>
                                 </>
                               );
                             }
                             return (
                               <>
+                                {/* MIN INTERNAL — Constant benchmark */}
                                 <td
                                   className="py-2.5 px-2 text-right text-[11px] text-ink-primary"
-                                  title={`Min Internal needed (if scoring full ${req.externalMax}/${req.externalMax} ext): ${req.hardMinInternalIfFullExt}`}
+                                  title={`Constant internal benchmark for ${displayGrade} (${req.totalTargetMarks}/${req.internalMax + req.externalMax})`}
                                 >
-                                  {req.hasLiveInternals ? (
-                                    <span className="text-emerald font-semibold">
-                                      {req.minInternalTarget.toFixed(1)}/{req.internalMax}
-                                    </span>
+                                  {req.minInternalTarget}/{req.internalMax}
+                                </td>
+                                {/* INTERNAL GAINED — Live KLERP progress */}
+                                <td className="py-2.5 px-2 text-right text-[11px]">
+                                  {req.internalGained !== null ? (
+                                    <div>
+                                      <span className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary font-semibold"}>
+                                        {req.internalGained.toFixed(1)}/{req.internalMax}
+                                      </span>
+                                      <div className={`text-[9px] ${req.isInternalComplete ? "text-emerald" : "text-ink-muted"}`}>
+                                        {req.isInternalComplete ? "● All filled" : `${req.filledInternalWeight}/${req.internalMax} filled`}
+                                      </div>
+                                    </div>
                                   ) : (
-                                    <span>
-                                      {req.minInternalTarget}/{req.internalMax}
-                                    </span>
+                                    <div>
+                                      <span className="text-ink-muted">—/{req.internalMax}</span>
+                                      <div className="text-[9px] text-ink-muted">Not uploaded</div>
+                                    </div>
                                   )}
                                 </td>
+                                {/* MIN EXTERNAL — Two-phase */}
                                 <td
                                   className={`py-2.5 px-2 text-right text-[11px] font-semibold ${
-                                    req.unreachable ? "text-status-danger" : "text-brass"
+                                    req.unreachable
+                                      ? "text-status-danger"
+                                      : req.isMinPassExternal
+                                        ? "text-emerald"
+                                        : "text-brass"
                                   }`}
                                   title={`Min External pass floor: ≥${req.minExternalPass}/${req.externalMax}`}
                                 >
-                                  {req.unreachable
-                                    ? `>${req.externalMax} (Unreachable)`
-                                    : `${req.minExternalTarget}/${req.externalMax}`}
+                                  {req.unreachable ? (
+                                    `>${req.externalMax} (Unreachable)`
+                                  ) : req.isMinPassExternal ? (
+                                    <span>
+                                      {req.minExternalTarget}/{req.externalMax}{" "}
+                                      <span className="text-[9px] font-normal">Min Pass</span>
+                                    </span>
+                                  ) : (
+                                    `${req.minExternalTarget}/${req.externalMax}`
+                                  )}
                                 </td>
+                                {/* TOTAL TARGET */}
                                 <td className="py-2.5 px-2 text-right text-[11px] text-ink-secondary">
                                   {req.totalTargetMarks}/{req.internalMax + req.externalMax}
                                 </td>
@@ -1041,100 +1117,126 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                   </tbody>
                 </table>
               </div>
-            )}
 
-            {/* + Add Custom Course */}
-            <form
-              onSubmit={addCustomWhatIfCourse}
-              className="flex flex-wrap items-center gap-2 pt-2 border-t border-hairline text-xs"
+              {/* Mobile Cards (<md) */}
+              <div className="md:hidden space-y-2.5 font-mono tabular-nums">
+                {effectiveWhatIfCourses.map((wc, idx) => {
+                  const code = wc.course_code.trim().toUpperCase();
+                  const isZeroCredit = wc.credits === 0;
+                  const req = solvedByCode.get(code);
+                  const displayGrade: KlGrade = isZeroCredit ? "P" : (req?.grade ?? wc.grade);
+                  return (
+                    <div key={`${wc.course_code}-m-${idx}`} className="rounded-lg border border-hairline bg-canvas p-3 space-y-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-brass">{wc.course_code}</span>
+                            <span className="text-[10px] text-emerald">
+                              {isZeroCredit ? "0 cr · Non-GPA" : `${formatCredits(wc.credits)} cr`}
+                            </span>
+                          </div>
+                          <div className="font-sans text-[11px] text-ink-secondary truncate">{wc.course_name}</div>
+                        </div>
+                        {isZeroCredit ? (
+                          <span className="rounded border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted shrink-0">
+                            Pass (40/100)
+                          </span>
+                        ) : (
+                          <select
+                            value={displayGrade}
+                            onChange={(e) => {
+                              const g = e.target.value as KlGrade;
+                              const nextManual: Record<string, KlGrade> = {};
+                              for (const item of effectiveWhatIfCourses) {
+                                const cKey = item.course_code.trim().toUpperCase();
+                                nextManual[cKey] = cKey === code ? g : item.grade;
+                              }
+                              setManualGrades(nextManual);
+                              setWhatIfCourses((prev) =>
+                                prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
+                              );
+                            }}
+                            className="rounded border border-hairline bg-surface-1 px-2 py-1 text-xs font-bold text-emerald shrink-0"
+                          >
+                            {SELECTABLE_GRADES.map((g) => (
+                              <option key={g} value={g}>{g}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      {!isZeroCredit && req && (
+                        <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-hairline text-[11px]">
+                          <div>
+                            <div className="text-[9px] uppercase text-ink-muted">Min Internal</div>
+                            <div className="text-ink-primary">{req.minInternalTarget}/{req.internalMax}</div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase text-ink-muted">Internal Gained</div>
+                            <div className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary"}>
+                              {req.internalGained !== null ? `${req.internalGained.toFixed(1)}/${req.internalMax}` : `—/${req.internalMax}`}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase text-ink-muted">Min External</div>
+                            <div className={req.unreachable ? "text-status-danger font-semibold" : "text-brass font-semibold"}>
+                              {req.unreachable ? `>${req.externalMax} (Unreachable)` : `${req.minExternalTarget}/${req.externalMax}`}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[9px] uppercase text-ink-muted">Total Target</div>
+                            <div className="text-ink-secondary">{req.totalTargetMarks}/{req.internalMax + req.externalMax}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* + Add Custom Course */}
+          <form
+            onSubmit={addCustomWhatIfCourse}
+            className="flex flex-wrap items-center gap-2 pt-2 border-t border-hairline text-xs"
+          >
+            <input
+              type="text"
+              value={newCourseCode}
+              onChange={(e) => setNewCourseCode(e.target.value)}
+              placeholder="Code (e.g. 24CS01)"
+              className="w-32 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary focus:border-emerald focus:outline-none"
+              required
+            />
+            <input
+              type="text"
+              value={newCourseName}
+              onChange={(e) => setNewCourseName(e.target.value)}
+              placeholder="Course name (optional)"
+              className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-primary focus:border-emerald focus:outline-none"
+            />
+            <input
+              type="number"
+              min={1}
+              max={10}
+              step={0.5}
+              value={newCourseCredits}
+              onChange={(e) => setNewCourseCredits(Number(e.target.value) || 3)}
+              className="w-16 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-center text-ink-primary focus:border-emerald focus:outline-none"
+              title="Credits"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald px-3 py-1.5 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90 transition-colors"
             >
-              <input
-                type="text"
-                value={newCourseCode}
-                onChange={(e) => setNewCourseCode(e.target.value)}
-                placeholder="Code (e.g. 24CS01)"
-                className="w-32 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary focus:border-emerald focus:outline-none"
-                required
-              />
-              <input
-                type="text"
-                value={newCourseName}
-                onChange={(e) => setNewCourseName(e.target.value)}
-                placeholder="Course name (optional)"
-                className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-primary focus:border-emerald focus:outline-none"
-              />
-              <input
-                type="number"
-                min={1}
-                max={10}
-                step={0.5}
-                value={newCourseCredits}
-                onChange={(e) => setNewCourseCredits(Number(e.target.value) || 3)}
-                className="w-16 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-center text-ink-primary focus:border-emerald focus:outline-none"
-                title="Credits"
-              />
-              <button
-                type="submit"
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald px-3 py-1.5 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90 transition-colors"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Add Course</span>
-              </button>
-            </form>
-          </div>
-
-          {/* Right: Live Projected Readout Card */}
-          <div className="xl:col-span-4 rounded-xl border border-emerald/40 bg-emerald/10 p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-emerald/20 pb-3">
-              <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
-                  Projected Sem SGPA
-                </div>
-                <div className="font-mono text-2xl font-bold text-brass tabular-nums mt-0.5">
-                  {whatIfProj.semSgpa.toFixed(2)}
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
-                  Sem Credits
-                </div>
-                <div className="font-mono text-lg font-bold text-ink-primary tabular-nums mt-0.5">
-                  {whatIfProj.semCredits}
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
-                New Overall CGPA
-              </div>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="font-mono text-4xl font-extrabold text-emerald tabular-nums">
-                  {whatIfProj.newCgpa.toFixed(2)}
-                </span>
-                <span
-                  className={`rounded px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
-                    whatIfProj.delta >= 0
-                      ? "bg-status-safe/20 text-status-safe"
-                      : "bg-status-danger/20 text-status-danger"
-                  }`}
-                >
-                  {whatIfProj.delta >= 0 ? "+" : ""}
-                  {whatIfProj.delta.toFixed(2)}
-                </span>
-              </div>
-              <div className="mt-2 font-mono text-[11px] text-ink-secondary tabular-nums">
-                Equivalent %: <strong className="text-ink-primary">{whatIfProj.equivalentPct.toFixed(2)}%</strong> ·{" "}
-                {whatIfProj.baseCredits + whatIfProj.semCredits} total cr
-              </div>
-              <div className="mt-1 text-xs font-medium text-emerald">
-                {whatIfProj.classification}
-              </div>
-            </div>
-          </div>
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add Course</span>
+            </button>
+          </form>
         </div>
-        <p className="text-[11px] text-ink-muted pt-1 border-t border-hairline/60">
-          Based on standard absolute cutoffs (<span className="font-mono">O≥90, A+≥85, A≥80, B+≥70, B≥60, C≥50, P≥40</span>) and min 40% external pass (<span className="font-mono">16/40</span> or <span className="font-mono">20/50</span>). Final grades may vary slightly under relative grading.
+
+        <p className="text-[11px] text-ink-muted pt-2 border-t border-hairline/60 leading-relaxed">
+          <strong className="text-ink-secondary">Min External</strong> uses <strong className="text-ink-secondary">Min Internal</strong> until all 60/60 internal components are uploaded; once all internals are filled, <strong className="text-ink-secondary">Min External</strong> &amp; reachability automatically lock onto <strong className="text-ink-secondary">Internal Gained</strong>. Standard cutoffs: <span className="font-mono">O≥90, A+≥85, A≥80, B+≥70, B≥60, C≥50, P≥40</span> with min 40% external pass (<span className="font-mono">16/40</span> or <span className="font-mono">20/50</span>).
         </p>
         </>
         )}
