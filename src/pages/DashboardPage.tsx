@@ -15,6 +15,7 @@ import {
   MapPin,
   MessageSquare,
   Radio,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Ticket,
@@ -43,6 +44,7 @@ import type {
   NavRoute,
   TcbrMode,
   TimetableSlot,
+  TodayAttendanceStatusResponse,
 } from "@/lib/types";
 
 interface DashboardPageProps {
@@ -69,6 +71,9 @@ interface DashboardPageProps {
   onOpenWrapped?: () => void;
   examModeOverride?: boolean | null;
   onToggleExamMode?: () => void;
+  todayStatus?: TodayAttendanceStatusResponse | null;
+  checkingTodayStatus?: boolean;
+  onRecheckTodayStatus?: () => void;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -95,6 +100,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onOpenWrapped,
   examModeOverride,
   onToggleExamMode,
+  todayStatus,
+  checkingTodayStatus = false,
+  onRecheckTodayStatus,
 }) => {
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -381,8 +389,57 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 </div>
               </div>
             </div>
-            <div className="font-mono text-xs text-emerald font-semibold tabular-nums shrink-0">
-              Ends in {liveStatus.minutesRemaining} min{liveStatus.minutesRemaining === 1 ? "" : "s"} ({liveStatus.startTime}–{liveStatus.endTime})
+            <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+              {(() => {
+                const slot = liveStatus.slot!;
+                const ltps = (
+                  slot.ltps ||
+                  slot.label.match(/\(([LTPS])\)/i)?.[1] ||
+                  "L"
+                ).toUpperCase();
+                const key = `${slot.course_code.trim().toUpperCase()}:${ltps}`;
+                const entries = (todayStatus?.statuses?.[key] || []).filter(
+                  (e) => e.hour >= slot.period_start && e.hour <= Math.max(slot.period_start, slot.period_end)
+                );
+                if (entries.length > 0) {
+                  const hasAbsent = entries.some((e) => e.status.toUpperCase() === "A");
+                  const hoursTxt = entries.map((e) => `H${e.hour} ${e.status}`).join(" · ");
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                        hasAbsent
+                          ? "border-status-danger/40 bg-status-danger/15 text-status-danger"
+                          : "border-status-safe/40 bg-status-safe/15 text-status-safe"
+                      }`}
+                    >
+                      <span>{hasAbsent ? "Posted · Absent" : "Posted · Present"}</span>
+                      <span className="opacity-80">({hoursTxt})</span>
+                    </span>
+                  );
+                }
+                return (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-brass/35 bg-brass/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-brass">
+                    <span>Not Posted Yet</span>
+                    {onRecheckTodayStatus && (
+                      <button
+                        type="button"
+                        onClick={onRecheckTodayStatus}
+                        disabled={checkingTodayStatus}
+                        title="Re-check KLERP Register for today's attendance"
+                        aria-label="Re-check attendance posting status"
+                        className="ml-0.5 rounded p-0.5 hover:bg-brass/20 disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          className={`h-3 w-3 ${checkingTodayStatus ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    )}
+                  </span>
+                );
+              })()}
+              <div className="font-mono text-xs text-emerald font-semibold tabular-nums">
+                Ends in {liveStatus.minutesRemaining} min{liveStatus.minutesRemaining === 1 ? "" : "s"} ({liveStatus.startTime}–{liveStatus.endTime})
+              </div>
             </div>
           </>
         ) : liveStatus.state === "upcoming" && liveStatus.slot ? (
@@ -674,6 +731,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         weekly={effectiveWeekly}
         subjects={subjects}
         tcbrMode={tcbrMode}
+        todayStatuses={todayStatus?.statuses}
         collapsedByDefault={isExamModeActive}
       />
 

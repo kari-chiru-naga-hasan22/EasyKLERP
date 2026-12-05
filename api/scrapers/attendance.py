@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import math
+import re
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
@@ -315,3 +318,125 @@ async def fetch_attendance_register_detail(client, register_url: str) -> dict[st
                     }
                 )
     return {"entries": entries}
+
+
+_REGISTER_HEADER_RE = re.compile(
+    r"(\d{1,2})[/\-](\d{1,2})[/\-](\d{2,4})\s+H\s*(\d{1,2})",
+    re.IGNORECASE,
+)
+
+
+def parse_course_register_html(html: str) -> list[dict[str, Any]]:
+    """
+    Parse KLERP 'Course Attendance register' modal HTML where columns are formatted
+    like '08/08/26 H 10' and body cells contain 'P', 'A', '-', 'OD', etc.
+    Returns [{ "date": "YYYY-MM-DD", "hour": int, "status": str }, ...].
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    entries: list[dict[str, Any]] = []
+
+    for table in soup.find_all("table"):
+        headers: list[str] = []
+        thead = table.find("thead")
+        if thead:
+            tr = thead.find("tr")
+            if tr:
+                headers = [clean_text(c.get_text()) for c in tr.find_all(["th", "td"])]
+        if not headers:
+            first_tr = table.find("tr")
+            if first_tr:
+                headers = [clean_text(c.get_text()) for c in first_tr.find_all(["th", "td"])]
+
+        col_meta: dict[int, tuple[str, int]] = {}
+        for idx, h in enumerate(headers):
+            m = _REGISTER_HEADER_RE.search(h)
+            if m:
+                day = int(m.group(1))
+                month = int(m.group(2))
+                yr_raw = int(m.group(3))
+                year = 2000 + yr_raw if yr_raw < 100 else yr_raw
+                hour = int(m.group(4))
+                iso_date = f"{year:04d}-{month:02d}-{day:02d}"
+                col_meta[idx] = (iso_date, hour)
+
+        if not col_meta:
+            continue
+
+        tbody = table.find("tbody") or table
+        rows = tbody.find_all("tr")
+        for tr in rows:
+            if tr.find("th") and not tr.find("td"):
+                continue
+            tds = tr.find_all("td")
+            if not tds:
+                continue
+            for idx, (iso_date, hour) in col_meta.items():
+                if idx < len(tds):
+                    raw_val = clean_text(tds[idx].get_text()).upper()
+                    status = raw_val if raw_val else "-"
+                    entries.append({"date": iso_date, "hour": hour, "status": status})
+
+    return entries
+
+
+def _is_safe_klerp_register_url(url: str) -> bool:
+    raw = (url or "").strip()
+    if not raw or raw == "#":
+        return False
+    if raw.startswith("index.php") or raw.startswith("/index.php"):
+        return True
+    parsed = urlparse(raw)
+    return parsed.scheme in ("http", "https") and parsed.netloc.lower() == "newerp.kluniversity.in"
+
+
+async def fetch_today_attendance_status(
+    client,
+    components: list[dict[str, str]],
+    target_date: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """
+    Concurrently fetch only the requested Register popup URLs and return
+    per-hour statuses matching `target_date` (YYYY-MM-DD).
+    """
+    unique_urls: dict[str, list[str]] = {}
+    for comp in components:
+        key = (comp.get("key") or "").strip()
+        url = (comp.get("register_url") or "").strip()
+        if not key or not _is_safe_klerp_register_url(url):
+            continue
+        unique_urls.setdefault(url, []).append(key)
+
+    statuses: dict[str, list[dict[str, Any]]] = {
+        (comp.get("key") or "").strip(): []
+        for comp in components
+        if (comp.get("key") or "").strip()
+    }
+
+    if not unique_urls:
+        return statuses
+
+    sem = asyncio.Semaphore(6)
+
+    async def _fetch_one(url: str):
+        async with sem:
+            try:
+                res = await client.get(url)
+                if getattr(res, "status_code", 200) == 200:
+                    parsed = parse_course_register_html(res.text)
+                    day_entries = [
+                        {"hour": e["hour"], "status": e["status"]}
+                        for e in parsed
+                        if e["date"] == target_date and e["status"] not in ("-", "")
+                    ]
+                    day_entries.sort(key=lambda x: x["hour"])
+                    return url, day_entries
+            except Exception:
+                pass
+            return url, []
+
+    results = await asyncio.gather(*[_fetch_one(u) for u in unique_urls])
+    for url, day_entries in results:
+        for key in unique_urls.get(url, []):
+            statuses[key] = day_entries
+
+    return statuses

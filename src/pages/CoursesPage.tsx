@@ -22,6 +22,7 @@ const SEGMENT_TONES = [
 export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) => {
   const { privacyBlur } = usePrivacy();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [evalPlanOpen, setEvalPlanOpen] = useState<Record<string, boolean>>({});
   const [activeHandout, setActiveHandout] = useState<CourseItem | null>(null);
   const [handoutDetail, setHandoutDetail] = useState<HandoutDetail | null>(null);
   const [handoutLoading, setHandoutLoading] = useState<boolean>(false);
@@ -99,11 +100,16 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {courses.map((course) => {
+            const officialIntMax =
+              course.evaluation_plan?.internal_max && course.evaluation_plan.internal_max > 0
+                ? course.evaluation_plan.internal_max
+                : course.max_weighted;
             const pct =
-              course.max_weighted > 0
-                ? Math.round((course.total_weighted / course.max_weighted) * 100)
+              officialIntMax > 0
+                ? Math.round((course.total_weighted / officialIntMax) * 100)
                 : 0;
             const isOpen = !!expanded[course.course_code];
+            const isPlanOpen = !!evalPlanOpen[course.course_code];
 
             return (
               <div
@@ -141,15 +147,15 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                         Summed Internals
                       </span>
                       <span className={`font-mono font-semibold text-ink-primary tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
-                        {course.total_weighted.toFixed(1)} / {course.max_weighted.toFixed(0)}{" "}
+                        {course.total_weighted.toFixed(1)} / {officialIntMax.toFixed(0)}{" "}
                         <span className="text-emerald">({pct}%)</span>
                       </span>
                     </div>
 
                     <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-surface-2 gap-0.5">
-                      {course.max_weighted > 0 && course.components.length > 0 ? (
+                      {officialIntMax > 0 && course.components.length > 0 ? (
                         course.components.map((comp, idx) => {
-                          const share = (comp.weighted_marks / course.max_weighted) * 100;
+                          const share = (comp.weighted_marks / officialIntMax) * 100;
                           if (share <= 0) return null;
                           return (
                             <div
@@ -209,8 +215,27 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                                 {comp.weighted_marks.toFixed(2)} / {comp.weight} wt
                               </span>
                             </div>
-                            <div className="mt-1 font-mono text-[11px] text-ink-muted tabular-nums">
-                              Raw: {comp.total_marks} / {comp.max_marks}
+                            <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] text-ink-muted tabular-nums">
+                              <span>
+                                Raw: {comp.total_marks} / {comp.max_marks}
+                              </span>
+                              {(comp.max_marks_source === "handout" || comp.weightage_source === "handout" || comp.source === "handout") ? (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] text-emerald"
+                                  title="Max marks & weightage resolved from Course Handout"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                                  From Handout
+                                </span>
+                              ) : (comp.max_marks_source === "inferred" || comp.source === "inferred") ? (
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10px] text-brass"
+                                  title="Max marks inferred from CO scores (no handout available)"
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-brass" />
+                                  Inferred
+                                </span>
+                              ) : null}
                             </div>
                             {comp.co_breakdown && comp.co_breakdown.length > 0 && (
                               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -226,6 +251,72 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                             )}
                           </div>
                         ))
+                      )}
+                    </div>
+                  )}
+
+                  {/* Collapsible Handout Evaluation Plan */}
+                  {course.evaluation_plan && course.evaluation_plan.components.length > 0 && (
+                    <div className="mt-3 border-t border-hairline pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEvalPlanOpen((p) => ({
+                            ...p,
+                            [course.course_code]: !p[course.course_code],
+                          }))
+                        }
+                        className="flex w-full items-center justify-between text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                      >
+                        <span className="font-mono text-[11px]">
+                          Evaluation Plan ({course.evaluation_plan.internal_max} Int /{" "}
+                          {course.evaluation_plan.external_max} Ext)
+                        </span>
+                        {isPlanOpen ? (
+                          <ChevronUp className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                      {isPlanOpen && (
+                        <div className="mt-2 overflow-x-auto rounded-lg border border-hairline bg-canvas">
+                          <table className="w-full text-left text-[11px] font-mono tabular-nums">
+                            <thead>
+                              <tr className="border-b border-hairline text-ink-muted text-[10px] uppercase">
+                                <th className="px-2.5 py-1.5 font-medium">Component</th>
+                                <th className="px-2.5 py-1.5 font-medium">Type</th>
+                                <th className="px-2.5 py-1.5 font-medium text-right">Weight</th>
+                                <th className="px-2.5 py-1.5 font-medium text-right">Max</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-hairline">
+                              {course.evaluation_plan.components.map((ep, eIdx) => (
+                                <tr key={`${ep.name}-${eIdx}`}>
+                                  <td className="px-2.5 py-1.5 text-ink-primary font-sans">
+                                    {ep.name}
+                                  </td>
+                                  <td className="px-2.5 py-1.5">
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[9px] uppercase ${
+                                        ep.category === "external"
+                                          ? "bg-brass/15 text-brass"
+                                          : "bg-emerald/15 text-emerald"
+                                      }`}
+                                    >
+                                      {ep.category}
+                                    </span>
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right text-ink-primary">
+                                    {ep.weightage}%
+                                  </td>
+                                  <td className="px-2.5 py-1.5 text-right text-ink-secondary">
+                                    {ep.max_marks}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       )}
                     </div>
                   )}

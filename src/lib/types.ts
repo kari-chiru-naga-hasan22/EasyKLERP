@@ -75,6 +75,17 @@ export interface AttendanceResponse {
   options: TermOptionsBundle;
 }
 
+export interface TodayHourStatus {
+  hour: number;
+  status: string;
+}
+
+export interface TodayAttendanceStatusResponse {
+  date: string;
+  checked_at: string;
+  statuses: Record<string, TodayHourStatus[]>;
+}
+
 export interface CoMark {
   co: string;
   marks: number;
@@ -87,6 +98,23 @@ export interface InternalComponent {
   total_marks: number;
   weighted_marks: number;
   co_breakdown: CoMark[];
+  source?: "erp" | "handout" | "inferred" | "estimated";
+  max_marks_source?: "erp" | "handout" | "inferred" | "estimated";
+  weightage_source?: "erp" | "handout" | "inferred" | "estimated";
+}
+
+export interface HandoutEvalComponent {
+  name: string;
+  category: "internal" | "external";
+  weightage: number;
+  max_marks: number;
+  co_max?: Record<string, number>;
+}
+
+export interface HandoutEvaluationPlan {
+  internal_max: number;
+  external_max: number;
+  components: HandoutEvalComponent[];
 }
 
 export interface CourseOutcome {
@@ -116,6 +144,7 @@ export interface CourseItem {
   handout_summary?: string[];
   handout_detail?: HandoutDetail;
   components: InternalComponent[];
+  evaluation_plan?: HandoutEvaluationPlan;
   total_weighted: number;
   max_weighted: number;
 }

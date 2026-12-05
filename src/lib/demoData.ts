@@ -1261,3 +1261,40 @@ export const DEMO_LIBRARY: import("./types").LibraryResponse = {
     { department: "Examination Cell", status: "Cleared", remarks: "Eligible for End-Sem", dues_inr: 0 },
   ],
 };
+
+export function getDemoTodayStatus(
+  weekly: Record<string, import("./types").TimetableSlot[]> | undefined,
+  dateIso: string
+): import("./types").TodayAttendanceStatusResponse {
+  const istNow = new Date(Date.now() + 5.5 * 3600000);
+  const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+  const dayKey = days[istNow.getUTCDay()] || "MON";
+  const slots = weekly?.[dayKey] || [];
+  const statuses: Record<string, import("./types").TodayHourStatus[]> = {};
+
+  slots.forEach((slot, idx) => {
+    const ltps = (slot.ltps || slot.label.match(/\(([LTPS])\)/i)?.[1] || "L").toUpperCase();
+    const key = `${slot.course_code.toUpperCase()}:${ltps}`;
+    const start = slot.period_start || 1;
+    const end = Math.max(start, slot.period_end || start);
+    if (idx === 0) {
+      statuses[key] = Array.from({ length: end - start + 1 }, (_, i) => ({
+        hour: start + i,
+        status: "P",
+      }));
+    } else if (idx === 1) {
+      statuses[key] = Array.from({ length: end - start + 1 }, (_, i) => ({
+        hour: start + i,
+        status: i === 0 ? "P" : "A",
+      }));
+    } else {
+      statuses[key] = [];
+    }
+  });
+
+  return {
+    date: dateIso,
+    checked_at: new Date().toISOString(),
+    statuses,
+  };
+}

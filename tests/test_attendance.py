@@ -1,7 +1,12 @@
+import asyncio
+from types import SimpleNamespace
+
 from api.scrapers.attendance import (
     calculate_bunk_and_recovery,
     calculate_subject_mode_metrics,
+    fetch_today_attendance_status,
     parse_attendance_table,
+    parse_course_register_html,
 )
 
 
@@ -115,3 +120,66 @@ def test_parse_attendance_html_fixture():
     assert subj["modes"]["official"]["percentage"] == 87
     assert subj["modes"]["all_tcbr"]["percentage"] == 95
     assert parsed["options"]["academic_years"][0]["id"] == "16"
+
+
+def test_parse_course_register_html_and_today_status():
+    html = """
+    <html><body>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>08/08/26 H 10</th>
+            <th>04/12/26 H 8</th>
+            <th>04/12/26 H 9</th>
+            <th>04/12/26 H 10</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td>
+            <td>P</td>
+            <td>P</td>
+            <td>A</td>
+            <td>-</td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>
+    """
+    entries = parse_course_register_html(html)
+    assert len(entries) == 4
+    assert entries[0] == {"date": "2026-08-08", "hour": 10, "status": "P"}
+    assert entries[1] == {"date": "2026-12-04", "hour": 8, "status": "P"}
+    assert entries[2] == {"date": "2026-12-04", "hour": 9, "status": "A"}
+    assert entries[3] == {"date": "2026-12-04", "hour": 10, "status": "-"}
+
+    class FakeClient:
+        async def get(self, url: str):
+            return SimpleNamespace(status_code=200, text=html)
+
+    statuses = asyncio.run(
+        fetch_today_attendance_status(
+            FakeClient(),
+            [
+                {"key": "24EC2229F:P", "register_url": "index.php?r=reg&id=1"},
+                {"key": "24CS101:L", "register_url": ""},
+            ],
+            "2026-12-04",
+        )
+    )
+    assert statuses["24EC2229F:P"] == [
+        {"hour": 8, "status": "P"},
+        {"hour": 9, "status": "A"},
+    ]
+    assert statuses["24CS101:L"] == []
+
+    # Empty date returns [] cleanly
+    empty_statuses = asyncio.run(
+        fetch_today_attendance_status(
+            FakeClient(),
+            [{"key": "24EC2229F:P", "register_url": "index.php?r=reg&id=1"}],
+            "2026-12-25",
+        )
+    )
+    assert empty_statuses["24EC2229F:P"] == []

@@ -1,0 +1,298 @@
+import {
+  KL_GRADE_POINTS,
+  computeCreditWeightedGpa,
+  type GradeCourseInput,
+  type KlGrade,
+} from "./cgpaMath";
+
+export const GRADE_CUTOFFS_PCT: Record<KlGrade, number> = {
+  O: 90,
+  "A+": 85,
+  A: 80,
+  "B+": 70,
+  B: 60,
+  C: 50,
+  P: 40,
+  F: 0,
+  AB: 0,
+  DT: 0,
+};
+
+const ASC_PASS_GRADES: KlGrade[] = ["P", "C", "B", "B+", "A", "A+", "O"];
+
+export interface SgpaCourseInput {
+  course_code: string;
+  course_name: string;
+  credits: number | null;
+  internalScored?: number | null;
+  internalMax?: number | null;
+  externalMax?: number | null;
+}
+
+export interface SolvedCourseTarget {
+  course_code: string;
+  course_name: string;
+  credits: number | null;
+  grade: KlGrade;
+  gradePoints: number;
+  internalMax: number;
+  externalMax: number;
+  internalScored: number | null;
+  hasLiveInternals: boolean;
+  minInternalTarget: number;
+  minExternalTarget: number;
+  minExternalPass: number;
+  hardMinInternalIfFullExt: number;
+  totalTargetMarks: number;
+  unreachable: boolean;
+}
+
+export interface SgpaSolverResult {
+  targetSgpa: number;
+  achievedSgpa: number;
+  gpaCredits: number;
+  courses: SolvedCourseTarget[];
+  reachable: boolean;
+}
+
+function ceilHalf(val: number): number {
+  return Math.ceil(val * 2) / 2;
+}
+
+export function computeCourseMarkRequirements(
+  course: SgpaCourseInput,
+  grade: KlGrade,
+  defaultSplit: { internalMax: number; externalMax: number } = {
+    internalMax: 60,
+    externalMax: 40,
+  }
+): SolvedCourseTarget {
+  const internalMax =
+    course.internalMax && course.internalMax > 0
+      ? course.internalMax
+      : defaultSplit.internalMax;
+  const externalMax =
+    course.externalMax && course.externalMax > 0
+      ? course.externalMax
+      : defaultSplit.externalMax;
+  const totalMax = internalMax + externalMax;
+  const minExternalPass = Math.ceil(0.4 * externalMax);
+  const cutoffPct = GRADE_CUTOFFS_PCT[grade] ?? 40;
+  const totalTargetMarks = Math.ceil((cutoffPct / 100) * totalMax);
+  const hardMinInternalIfFullExt = Math.max(0, totalTargetMarks - externalMax);
+
+  const hasLiveInternals =
+    typeof course.internalScored === "number" &&
+    !Number.isNaN(course.internalScored) &&
+    course.internalScored > 0;
+
+  if (hasLiveInternals) {
+    const scored = course.internalScored as number;
+    const neededExt = Math.max(minExternalPass, ceilHalf(totalTargetMarks - scored));
+    const unreachable = neededExt > externalMax;
+    return {
+      course_code: course.course_code,
+      course_name: course.course_name,
+      credits: course.credits,
+      grade,
+      gradePoints: KL_GRADE_POINTS[grade] ?? 0,
+      internalMax,
+      externalMax,
+      internalScored: scored,
+      hasLiveInternals: true,
+      minInternalTarget: scored,
+      minExternalTarget: neededExt,
+      minExternalPass,
+      hardMinInternalIfFullExt,
+      totalTargetMarks,
+      unreachable,
+    };
+  }
+
+  const balancedExt = Math.max(
+    minExternalPass,
+    Math.min(externalMax, Math.round((cutoffPct / 100) * externalMax))
+  );
+  const balancedInt = Math.max(0, totalTargetMarks - balancedExt);
+  return {
+    course_code: course.course_code,
+    course_name: course.course_name,
+    credits: course.credits,
+    grade,
+    gradePoints: KL_GRADE_POINTS[grade] ?? 0,
+    internalMax,
+    externalMax,
+    internalScored: null,
+    hasLiveInternals: false,
+    minInternalTarget: balancedInt,
+    minExternalTarget: balancedExt,
+    minExternalPass,
+    hardMinInternalIfFullExt,
+    totalTargetMarks,
+    unreachable: balancedInt > internalMax,
+  };
+}
+
+export function isGradeReachableForCourse(
+  course: SgpaCourseInput,
+  grade: KlGrade,
+  defaultSplit: { internalMax: number; externalMax: number }
+): boolean {
+  const req = computeCourseMarkRequirements(course, grade, defaultSplit);
+  return !req.unreachable;
+}
+
+export function solveGradesForTargetSgpa(
+  courses: SgpaCourseInput[],
+  targetSgpa: number,
+  defaultSplit: { internalMax: number; externalMax: number } = {
+    internalMax: 60,
+    externalMax: 40,
+  },
+  manualOverrides?: Record<string, KlGrade>
+): SgpaSolverResult {
+  const clampedTarget = Math.min(10, Math.max(4, targetSgpa));
+  const gpaBearing = courses.filter((c) => (c.credits ?? 0) > 0);
+  const gpaCredits = gpaBearing.reduce((acc, c) => acc + (c.credits ?? 0), 0);
+
+  if (gpaCredits <= 0) {
+    return {
+      targetSgpa: clampedTarget,
+      achievedSgpa: 0,
+      gpaCredits: 0,
+      courses: courses.map((c) => computeCourseMarkRequirements(c, "A+", defaultSplit)),
+      reachable: true,
+    };
+  }
+
+  const floorPt = Math.min(10, Math.max(4, Math.floor(clampedTarget)));
+  const floorGrade =
+    ASC_PASS_GRADES.find((g) => KL_GRADE_POINTS[g] >= floorPt) || "P";
+
+  const assigned: Record<string, KlGrade> = {};
+  for (const c of courses) {
+    const code = c.course_code.trim().toUpperCase();
+    if (manualOverrides && manualOverrides[code]) {
+      assigned[code] = manualOverrides[code];
+      continue;
+    }
+    if ((c.credits ?? 0) <= 0) {
+      assigned[code] = "P";
+      continue;
+    }
+    // Start at floorGrade, but cap down if live internals make floorGrade unreachable
+    let g: KlGrade = floorGrade;
+    if (!isGradeReachableForCourse(c, g, defaultSplit)) {
+      const idx = ASC_PASS_GRADES.indexOf(g);
+      for (let i = idx - 1; i >= 0; i -= 1) {
+        if (isGradeReachableForCourse(c, ASC_PASS_GRADES[i], defaultSplit)) {
+          g = ASC_PASS_GRADES[i];
+          break;
+        }
+      }
+    }
+    assigned[code] = g;
+  }
+
+  const calcPoints = () =>
+    gpaBearing.reduce((sum, c) => {
+      const g = assigned[c.course_code.trim().toUpperCase()] || "P";
+      return sum + (c.credits ?? 0) * (KL_GRADE_POINTS[g] ?? 0);
+    }, 0);
+
+  const requiredCreditPoints = clampedTarget * gpaCredits;
+
+  // Upgrade courses by 1 step, prioritizing higher-credit courses first and stronger internals
+  if (!manualOverrides || Object.keys(manualOverrides).length === 0) {
+    const prioritized = [...gpaBearing].sort((a, b) => {
+      const crDiff = (b.credits ?? 0) - (a.credits ?? 0);
+      if (crDiff !== 0) return crDiff;
+      return (b.internalScored ?? 0) - (a.internalScored ?? 0);
+    });
+
+    let guard = 0;
+    while (calcPoints() + 0.0001 < requiredCreditPoints && guard < 200) {
+      guard += 1;
+      let upgraded = false;
+      for (const c of prioritized) {
+        const code = c.course_code.trim().toUpperCase();
+        const curIdx = ASC_PASS_GRADES.indexOf(assigned[code]);
+        if (curIdx >= 0 && curIdx < ASC_PASS_GRADES.length - 1) {
+          const nextGrade = ASC_PASS_GRADES[curIdx + 1];
+          if (isGradeReachableForCourse(c, nextGrade, defaultSplit)) {
+            assigned[code] = nextGrade;
+            upgraded = true;
+            if (calcPoints() + 0.0001 >= requiredCreditPoints) break;
+          }
+        }
+      }
+      if (!upgraded) break;
+    }
+  }
+
+  const totalPts = calcPoints();
+  const achievedSgpa = Math.round((totalPts / gpaCredits) * 100) / 100;
+  const solvedCourses = courses.map((c) => {
+    const code = c.course_code.trim().toUpperCase();
+    return computeCourseMarkRequirements(c, assigned[code] || "P", defaultSplit);
+  });
+
+  return {
+    targetSgpa: clampedTarget,
+    achievedSgpa,
+    gpaCredits,
+    courses: solvedCourses,
+    reachable: achievedSgpa + 0.0001 >= clampedTarget,
+  };
+}
+
+export interface CompletedTermMatch {
+  isCompleted: boolean;
+  earnedSgpa: number | null;
+  earnedCredits: number;
+  termLabel: string;
+}
+
+export function detectCompletedTerm(
+  yearLabel: string | undefined,
+  semLabel: string | undefined,
+  completedCourses: GradeCourseInput[],
+  trend: Array<{ term: string; credits: number; sgpa: number; cgpa: number }> = []
+): CompletedTermMatch {
+  const y = (yearLabel || "").trim().toLowerCase();
+  const s = (semLabel || "").trim().toLowerCase();
+  if (!y || !s) {
+    return { isCompleted: false, earnedSgpa: null, earnedCredits: 0, termLabel: "" };
+  }
+
+  const matchingCourses = completedCourses.filter((c) => {
+    const t = (c.term || "").toLowerCase();
+    return t.includes(y) && t.includes(s);
+  });
+
+  if (matchingCourses.length > 0) {
+    const stats = computeCreditWeightedGpa(matchingCourses);
+    return {
+      isCompleted: true,
+      earnedSgpa: stats.gpa,
+      earnedCredits: stats.totalCredits,
+      termLabel: `${yearLabel} ${semLabel}`,
+    };
+  }
+
+  const matchingTrend = trend.find((tr) => {
+    const t = (tr.term || "").toLowerCase();
+    return t.includes(y) && t.includes(s);
+  });
+
+  if (matchingTrend) {
+    return {
+      isCompleted: true,
+      earnedSgpa: matchingTrend.sgpa,
+      earnedCredits: matchingTrend.credits,
+      termLabel: matchingTrend.term,
+    };
+  }
+
+  return { isCompleted: false, earnedSgpa: null, earnedCredits: 0, termLabel: "" };
+}

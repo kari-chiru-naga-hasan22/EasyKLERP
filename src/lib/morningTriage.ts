@@ -5,9 +5,11 @@ import type {
   AttendanceSubject,
   TcbrMode,
   TimetableSlot,
+  TodayHourStatus,
 } from "./types";
 
 export type TriageVerdict = "safe" | "condoned" | "must_attend" | "unmatched";
+export type SlotPostingState = "present" | "absent" | "not_posted" | null;
 
 export interface TriageSlotItem {
   id: string;
@@ -27,6 +29,8 @@ export interface TriageSlotItem {
   ifSkippedPct: number;
   deltaPct: number;
   verdict: TriageVerdict;
+  postingState?: SlotPostingState;
+  postingHoursLabel?: string;
 }
 
 export interface TriageDayPlan {
@@ -80,11 +84,46 @@ export function classifyTriageVerdict(
   return "must_attend";
 }
 
+export function resolveSlotPostingState(
+  slot: TimetableSlot,
+  courseCode: string,
+  ltps: string,
+  todayStatuses?: Record<string, TodayHourStatus[]>,
+  isTodayAndStartedOrEnded = false
+): { postingState: SlotPostingState; postingHoursLabel: string } {
+  if (!todayStatuses) {
+    return { postingState: null, postingHoursLabel: "" };
+  }
+  const key = `${courseCode.trim().toUpperCase()}:${ltps.trim().toUpperCase()}`;
+  const entries = todayStatuses[key] || [];
+  const start = slot.period_start || 1;
+  const end = Math.max(start, slot.period_end || start);
+  const matching = entries.filter((e) => e.hour >= start && e.hour <= end);
+
+  if (matching.length === 0) {
+    return {
+      postingState: isTodayAndStartedOrEnded ? "not_posted" : null,
+      postingHoursLabel: "",
+    };
+  }
+
+  const label = matching.map((m) => `H${m.hour} ${m.status}`).join(" · ");
+  const hasAbsent = matching.some((m) => m.status.toUpperCase() === "A");
+  return {
+    postingState: hasAbsent ? "absent" : "present",
+    postingHoursLabel: label,
+  };
+}
+
 export function buildMorningTriagePlan(
   weekly: Record<string, TimetableSlot[]> | undefined | null,
   subjects: AttendanceSubject[],
   tcbrMode: TcbrMode,
-  options: { now?: Date; forceTomorrow?: boolean } = {}
+  options: {
+    now?: Date;
+    forceTomorrow?: boolean;
+    todayStatuses?: Record<string, TodayHourStatus[]>;
+  } = {}
 ): TriageDayPlan {
   const now = options.now ?? new Date();
   const { dayKey, dayIndex, minutesOfDay } = getIstDateParts(now);
@@ -135,6 +174,16 @@ export function buildMorningTriagePlan(
     const isLive =
       !useTomorrow && startMin >= 0 && endMin >= 0 && minutesOfDay >= startMin && minutesOfDay < endMin;
 
+    const { postingState, postingHoursLabel } = !useTomorrow
+      ? resolveSlotPostingState(
+          slot,
+          code,
+          ltps,
+          options.todayStatuses,
+          isEnded || isLive
+        )
+      : { postingState: null, postingHoursLabel: "" };
+
     const subject = subjectMap.get(code);
     if (!subject) {
       return {
@@ -155,6 +204,8 @@ export function buildMorningTriagePlan(
         ifSkippedPct: 0,
         deltaPct: 0,
         verdict: "unmatched",
+        postingState,
+        postingHoursLabel,
       };
     }
 
@@ -184,6 +235,8 @@ export function buildMorningTriagePlan(
       ifSkippedPct,
       deltaPct: ifSkippedPct - currentPct,
       verdict,
+      postingState,
+      postingHoursLabel,
     };
   });
 

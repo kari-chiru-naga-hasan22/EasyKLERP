@@ -50,6 +50,7 @@ import type {
   TcbrMode,
   TermOptionsBundle,
   TimetableResponse,
+  TodayAttendanceStatusResponse,
 } from "@/lib/types";
 import { AttendancePage } from "@/pages/AttendancePage";
 import { CgpaPage } from "@/pages/CgpaPage";
@@ -118,6 +119,9 @@ export const App: React.FC = () => {
   const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
   const [examModeOverride, setExamModeOverride] = useState<boolean | null>(null);
   const [attendanceDiff, setAttendanceDiff] = useState<AttendanceDiffRecord | null>(null);
+  const [todayStatus, setTodayStatus] = useState<TodayAttendanceStatusResponse | null>(null);
+  const [checkingTodayStatus, setCheckingTodayStatus] = useState(false);
+  const todayStatusCacheRef = useRef<{ key: string; fetchedAt: number; data: TodayAttendanceStatusResponse } | null>(null);
   const { togglePrivacyBlur } = usePrivacy();
 
   useEffect(() => {
@@ -132,6 +136,63 @@ export const App: React.FC = () => {
   }, [theme, accentId]);
 
   const diffScopeKey = getDiffScopeKey(demoMode ? "demo" : "live", yearId, semId, tcbrMode);
+
+  const fetchTodayStatus = useCallback(
+    async (force = false) => {
+      if (!authenticated || subjects.length === 0 || !timetable) return;
+      const istNow = new Date(Date.now() + 5.5 * 3600000);
+      const dateIso = istNow.toISOString().slice(0, 10);
+      const days = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+      const dayKey = days[istNow.getUTCDay()] || timetable.today_day || "MON";
+      const slots = timetable.weekly?.[dayKey] || timetable.today || [];
+      if (slots.length === 0) return;
+
+      const compMap = new Map<string, { key: string; register_url: string }>();
+      for (const slot of slots) {
+        const ltps = (
+          slot.ltps ||
+          slot.label.match(/\(([LTPS])\)/i)?.[1] ||
+          "L"
+        ).toUpperCase();
+        const code = slot.course_code.trim().toUpperCase();
+        const key = `${code}:${ltps}`;
+        if (compMap.has(key)) continue;
+        const subj = subjects.find((s) => s.course_code.trim().toUpperCase() === code);
+        const comp = subj?.components.find((c) => c.ltps.trim().toUpperCase() === ltps);
+        if (comp?.register_url || demoMode) {
+          compMap.set(key, { key, register_url: comp?.register_url || "" });
+        }
+      }
+
+      const comps = Array.from(compMap.values());
+      if (comps.length === 0 && !demoMode) return;
+
+      const cacheKey = `${demoMode ? "demo" : "live"}:${yearId}:${semId}:${dateIso}`;
+      const cached = todayStatusCacheRef.current;
+      if (!force && cached && cached.key === cacheKey && Date.now() - cached.fetchedAt < 3 * 60 * 1000) {
+        setTodayStatus(cached.data);
+        return;
+      }
+
+      setCheckingTodayStatus(true);
+      try {
+        const res = await api.attendanceTodayStatus(demoMode, dateIso, comps);
+        todayStatusCacheRef.current = { key: cacheKey, fetchedAt: Date.now(), data: res };
+        setTodayStatus(res);
+      } catch {
+        // Non-blocking background check
+      } finally {
+        setCheckingTodayStatus(false);
+      }
+    },
+    [authenticated, demoMode, subjects, timetable, yearId, semId]
+  );
+
+  useEffect(() => {
+    if (authenticated && subjects.length > 0 && timetable) {
+      void fetchTodayStatus(false);
+    }
+  }, [authenticated, subjects, timetable, fetchTodayStatus]);
 
   useEffect(() => {
     if (!authenticated || subjects.length === 0) {
@@ -191,7 +252,7 @@ export const App: React.FC = () => {
       const cachedExams = readCache<ExamsResponse>(`${prefix}:exams_v2:${yId}:${sId}:`);
       if (cachedExams?.data) setExams(cachedExams.data);
 
-      const cachedCourses = readCache<CoursesResponse>(`${prefix}:courses_v2:${yId}:${sId}:`);
+      const cachedCourses = readCache<CoursesResponse>(`${prefix}:courses_v3:${yId}:${sId}:`);
       if (cachedCourses?.data) setCourses(cachedCourses.data);
     },
     []
@@ -439,7 +500,7 @@ export const App: React.FC = () => {
         targetRoute === "exams"
           ? "exams_v2"
           : targetRoute === "courses"
-          ? "courses_v2"
+          ? "courses_v3"
           : targetRoute;
       const cacheKey = isTermScoped
         ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yearId}:${semId}:${
@@ -557,7 +618,7 @@ export const App: React.FC = () => {
         targetRoute === "exams"
           ? "exams_v2"
           : targetRoute === "courses"
-          ? "courses_v2"
+          ? "courses_v3"
           : targetRoute;
       const cacheKey = isTermScoped
         ? `${demoMode ? "demo" : "live"}:${cacheModuleKey}:${yId}:${sId}:${
@@ -635,7 +696,7 @@ export const App: React.FC = () => {
           ensureFeeCatalog();
         }
         if (targetRoute === "cgpa" && !courses) {
-          const cKey = `${demoMode ? "demo" : "live"}:courses_v2:${yId}:${sId}:`;
+          const cKey = `${demoMode ? "demo" : "live"}:courses_v3:${yId}:${sId}:`;
           const cTtl = getModuleTTL("courses", isPast);
           setLoadingModules((prev) => ({ ...prev, courses: true }));
           void fetchModule(
@@ -983,6 +1044,9 @@ export const App: React.FC = () => {
                 onToggleExamMode={() =>
                   setExamModeOverride((prev) => (prev === null ? true : !prev))
                 }
+                todayStatus={todayStatus}
+                checkingTodayStatus={checkingTodayStatus}
+                onRecheckTodayStatus={() => void fetchTodayStatus(true)}
               />
             )}
             {route === "attendance" && (
@@ -1057,6 +1121,19 @@ export const App: React.FC = () => {
                 activeCourses={courses?.courses || []}
                 coursesLoading={loadingModules.courses}
                 studyYear={studyYear}
+                selectedYearLabel={
+                  termOptions.academic_years.find((y) => y.id === yearId)?.label ||
+                  bootstrap?.defaults?.academic_year_label
+                }
+                selectedSemLabel={
+                  termOptions.semesters.find((s) => s.id === semId)?.label ||
+                  bootstrap?.defaults?.semester_label
+                }
+                onSwitchToActiveTerm={
+                  activeTerm && (activeTerm.yearId !== yearId || activeTerm.semId !== semId)
+                    ? () => handleTermChange(activeTerm.yearId, activeTerm.semId)
+                    : undefined
+                }
                 onOpenWrapped={() => setWrappedOpen(true)}
               />
             )}

@@ -4,7 +4,7 @@ import asyncio
 import io
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote, unquote
 
 logger = logging.getLogger(__name__)
@@ -16,7 +16,11 @@ from pydantic import BaseModel
 
 from api.auth import KLERPClient, router as auth_router
 from api.cache import get_cached, invalidate_user_cache, set_cached
-from api.scrapers.attendance import fetch_attendance, fetch_attendance_register_detail
+from api.scrapers.attendance import (
+    fetch_attendance,
+    fetch_attendance_register_detail,
+    fetch_today_attendance_status,
+)
 from api.scrapers.cgpa import fetch_cgpa
 from api.scrapers.counselling import fetch_counselling
 from api.scrapers.courses import fetch_courses_and_internals, fetch_handout_content
@@ -459,6 +463,39 @@ async def api_attendance_register(
     result = {"synced_at": _now_iso(), **data}
     set_cached(cache_key, result)
     return result
+
+
+class TodayStatusComponentItem(BaseModel):
+    key: str
+    register_url: str
+
+
+class TodayStatusRequest(BaseModel):
+    date: str = ""
+    components: list[TodayStatusComponentItem] = []
+
+
+@app.post("/api/attendance/today-status")
+async def api_attendance_today_status(
+    request: Request,
+    response: Response,
+    body: TodayStatusRequest,
+):
+    client = KLERPClient(request, response)
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(ist_tz)
+    target_date = (body.date or "").strip() or now_ist.strftime("%Y-%m-%d")
+
+    statuses = await fetch_today_attendance_status(
+        client,
+        [{"key": c.key, "register_url": c.register_url} for c in body.components],
+        target_date,
+    )
+    return {
+        "date": target_date,
+        "checked_at": now_ist.isoformat(timespec="seconds"),
+        "statuses": statuses,
+    }
 
 
 @app.get("/api/courses")

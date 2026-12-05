@@ -15,10 +15,18 @@ export const CourseMarksPredictor: React.FC<CourseMarksPredictorProps> = ({ cour
   const [isOpen, setIsOpen] = useState(false);
   const [showCutoffs, setShowCutoffs] = useState(false);
 
-  const initialIntMax = course.max_weighted > 0 ? Math.round(course.max_weighted) : 60;
+  const planIntMax = course.evaluation_plan?.internal_max;
+  const planExtMax = course.evaluation_plan?.external_max;
+  const initialIntMax =
+    planIntMax && planIntMax > 0
+      ? Math.round(planIntMax)
+      : course.max_weighted > 0
+      ? Math.round(course.max_weighted)
+      : 60;
   const initialIntScored =
     course.max_weighted > 0 ? Math.round(course.total_weighted * 10) / 10 : 0;
-  const initialExtMax = initialIntMax === 50 ? 50 : 40;
+  const initialExtMax =
+    planExtMax && planExtMax > 0 ? Math.round(planExtMax) : initialIntMax === 50 ? 50 : 40;
 
   const [internalScored, setInternalScored] = useState<number>(initialIntScored);
   const [internalMax, setInternalMax] = useState<number>(initialIntMax);

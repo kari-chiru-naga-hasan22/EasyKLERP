@@ -28,6 +28,11 @@ import {
   type KlGrade,
   type WhatIfCourseItem,
 } from "@/lib/cgpaMath";
+import {
+  detectCompletedTerm,
+  solveGradesForTargetSgpa,
+  type SgpaCourseInput,
+} from "@/lib/sgpaSolver";
 
 interface CgpaPageProps {
   cgpa: CgpaResponse | null;
@@ -37,6 +42,9 @@ interface CgpaPageProps {
   activeCourses?: CourseItem[];
   coursesLoading?: boolean;
   studyYear?: number;
+  selectedYearLabel?: string;
+  selectedSemLabel?: string;
+  onSwitchToActiveTerm?: () => void;
   onOpenWrapped?: () => void;
 }
 
@@ -50,11 +58,18 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   activeCourses = [],
   coursesLoading = false,
   studyYear = 3,
+  selectedYearLabel,
+  selectedSemLabel,
+  onSwitchToActiveTerm,
   onOpenWrapped,
 }) => {
   const { privacyBlur } = usePrivacy();
   const [copiedWa, setCopiedWa] = useState(false);
   const [unlockCredits, setUnlockCredits] = useState(false);
+  const [targetSemSgpa, setTargetSemSgpa] = useState<number>(8.5);
+  const [defaultSplit, setDefaultSplit] = useState<"60/40" | "50/50">("60/40");
+  const [manualGrades, setManualGrades] = useState<Record<string, KlGrade>>({});
+  const [simulateCompletedAnyway, setSimulateCompletedAnyway] = useState(false);
   const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
   const prevProjRef = useRef<number | null>(null);
   // Target CGPA Solver states
@@ -272,6 +287,45 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
   const eqPct = getEquivalentPercentage(effectiveBaseCgpa);
   const degreeClass = getDegreeClassification(effectiveBaseCgpa);
+
+  const completedTerm = detectCompletedTerm(
+    selectedYearLabel,
+    selectedSemLabel,
+    cgpa.courses || [],
+    cgpa.trend || []
+  );
+
+  const splitCfg =
+    defaultSplit === "50/50"
+      ? { internalMax: 50, externalMax: 50 }
+      : { internalMax: 60, externalMax: 40 };
+
+  const activeCourseByCode = new Map<string, CourseItem>();
+  for (const ac of activeCourses) {
+    activeCourseByCode.set(ac.course_code.trim().toUpperCase(), ac);
+  }
+
+  const solverInputs: SgpaCourseInput[] = whatIfCourses.map((wc) => {
+    const ac = activeCourseByCode.get(wc.course_code.trim().toUpperCase());
+    return {
+      course_code: wc.course_code,
+      course_name: wc.course_name,
+      credits: wc.credits,
+      internalScored: ac && ac.total_weighted > 0 ? ac.total_weighted : null,
+      internalMax: ac?.evaluation_plan?.internal_max || null,
+      externalMax: ac?.evaluation_plan?.external_max || null,
+    };
+  });
+
+  const solverResult = solveGradesForTargetSgpa(
+    solverInputs,
+    targetSemSgpa,
+    splitCfg,
+    Object.keys(manualGrades).length > 0 ? manualGrades : undefined
+  );
+  const solvedByCode = new Map(
+    solverResult.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc])
+  );
 
   const addCustomWhatIfCourse = (e: React.FormEvent) => {
     e.preventDefault();
@@ -546,8 +600,67 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
         </section>
       </div>
 
-      {/* Course-Level Current Semester "What-If" Grade Planner */}
+      {/* Course-Level Current Semester "What-If" & Target SGPA Grade Planner */}
       <section className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
+        {completedTerm.isCompleted && !simulateCompletedAnyway ? (
+          <div className="rounded-xl border border-emerald/35 bg-emerald/10 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="rounded-md bg-emerald px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-canvas">
+                  Term Already Completed
+                </span>
+                <span className="font-mono text-xs text-ink-secondary">
+                  {completedTerm.termLabel}
+                </span>
+              </div>
+              <div className="font-display text-lg font-bold text-ink-primary">
+                Official Earned SGPA:{" "}
+                <span className={`font-mono text-emerald tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+                  {completedTerm.earnedSgpa !== null ? completedTerm.earnedSgpa.toFixed(2) : "—"}
+                </span>{" "}
+                <span className="font-mono text-xs font-normal text-ink-secondary tabular-nums">
+                  ({formatCredits(completedTerm.earnedCredits)} credits · Updated CGPA {effectiveBaseCgpa.toFixed(2)})
+                </span>
+              </div>
+              <p className="text-xs text-ink-secondary">
+                End-semester grades for this term are already published in your CGPA transcript.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onSwitchToActiveTerm && (
+                <button
+                  type="button"
+                  onClick={onSwitchToActiveTerm}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3.5 py-2 font-mono text-xs font-bold text-canvas hover:opacity-90 active:scale-95 transition-all"
+                >
+                  <Target className="h-3.5 w-3.5" />
+                  <span>Plan Next / Active Semester</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSimulateCompletedAnyway(true)}
+                className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 font-mono text-xs text-ink-secondary hover:text-ink-primary"
+              >
+                Simulate hypotheticals anyway
+              </button>
+            </div>
+          </div>
+        ) : (
+        <>
+        {completedTerm.isCompleted && simulateCompletedAnyway && (
+          <div className="flex items-center justify-between rounded-lg border border-brass/35 bg-brass/10 px-3.5 py-2 text-xs font-mono text-brass">
+            <span>Simulating hypotheticals on completed term ({completedTerm.termLabel}).</span>
+            <button
+              type="button"
+              onClick={() => setSimulateCompletedAnyway(false)}
+              className="underline hover:text-ink-primary"
+            >
+              Hide Planner
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -560,11 +673,58 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-ink-secondary mt-0.5">
-              Uses exact KLERP assigned credits (<span className="font-mono">0</span>-credit courses excluded from GPA). Pick grades (<span className="font-mono">O</span> to <span className="font-mono">F</span>) to project SGPA &amp; CGPA.
+              Pick a Target SGPA to auto-balance grades &amp; compute minimum Internal/External marks, or override individual grades manually.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* 60/40 vs 50/50 Split Toggle */}
+            <div className="inline-flex rounded-md border border-hairline bg-surface-2 p-0.5 font-mono text-[10px]">
+              {(["60/40", "50/50"] as const).map((sp) => (
+                <button
+                  key={sp}
+                  type="button"
+                  onClick={() => setDefaultSplit(sp)}
+                  className={`rounded px-2 py-1 transition-colors ${
+                    defaultSplit === sp
+                      ? "bg-emerald text-canvas font-bold"
+                      : "text-ink-secondary hover:text-ink-primary"
+                  }`}
+                >
+                  {sp}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setManualGrades({});
+                const nextCourses = buildOfficialWhatIfList([]);
+                const nextSolved = solveGradesForTargetSgpa(
+                  nextCourses.map((wc) => ({
+                    course_code: wc.course_code,
+                    course_name: wc.course_name,
+                    credits: wc.credits,
+                  })),
+                  targetSemSgpa,
+                  splitCfg
+                );
+                const map = new Map(
+                  nextSolved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
+                );
+                setWhatIfCourses(
+                  nextCourses.map((wc) => ({
+                    ...wc,
+                    grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
+                  }))
+                );
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald/40 bg-emerald/10 px-2 py-1 font-mono text-[10px] font-semibold text-emerald hover:bg-emerald/20 active:scale-95 transition-all"
+              title="Re-auto-balance grades to hit Target SGPA"
+            >
+              <Target className="h-3 w-3" />
+              <span>Re-Auto-Balance</span>
+            </button>
             <button
               type="button"
               onClick={() => setUnlockCredits((u) => !u)}
@@ -582,6 +742,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               type="button"
               onClick={() => {
                 setUnlockCredits(false);
+                setManualGrades({});
                 setWhatIfCourses(buildOfficialWhatIfList([]));
               }}
               className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary"
@@ -614,6 +775,97 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
           </div>
         </div>
 
+        {/* Target SGPA Slider & Presets */}
+        <div className="rounded-xl border border-hairline bg-canvas p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex-1 space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-mono text-xs font-semibold text-ink-primary">
+                Target Semester SGPA
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={4}
+                  max={10}
+                  step={0.05}
+                  value={targetSemSgpa}
+                  onChange={(e) => {
+                    const val = Math.min(10, Math.max(4, Number(e.target.value) || 4));
+                    setTargetSemSgpa(val);
+                    setManualGrades({});
+                    const solved = solveGradesForTargetSgpa(solverInputs, val, splitCfg);
+                    const map = new Map(
+                      solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
+                    );
+                    setWhatIfCourses((prev) =>
+                      prev.map((wc) => ({
+                        ...wc,
+                        grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
+                      }))
+                    );
+                  }}
+                  className="w-20 rounded border border-hairline bg-surface-1 px-2 py-1 text-right font-mono text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
+                />
+                <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                  Achieved: <strong className="text-emerald">{solverResult.achievedSgpa.toFixed(2)}</strong>
+                </span>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={4}
+              max={10}
+              step={0.05}
+              value={targetSemSgpa}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setTargetSemSgpa(val);
+                setManualGrades({});
+                const solved = solveGradesForTargetSgpa(solverInputs, val, splitCfg);
+                const map = new Map(
+                  solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
+                );
+                setWhatIfCourses((prev) =>
+                  prev.map((wc) => ({
+                    ...wc,
+                    grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
+                  }))
+                );
+              }}
+              className="w-full accent-emerald"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {[7.5, 8.0, 8.5, 9.0, 9.5].map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  setTargetSemSgpa(preset);
+                  setManualGrades({});
+                  const solved = solveGradesForTargetSgpa(solverInputs, preset, splitCfg);
+                  const map = new Map(
+                    solved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
+                  );
+                  setWhatIfCourses((prev) =>
+                    prev.map((wc) => ({
+                      ...wc,
+                      grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
+                    }))
+                  );
+                }}
+                className={`rounded-md border px-2.5 py-1 font-mono text-xs transition-colors tabular-nums ${
+                  Math.abs(targetSemSgpa - preset) < 0.03
+                    ? "border-emerald bg-emerald text-canvas font-bold"
+                    : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
+                }`}
+              >
+                {preset.toFixed(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* Courses Grid + Summary */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <div className="xl:col-span-8 space-y-2.5">
@@ -628,8 +880,10 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                     <tr className="border-b border-hairline font-mono text-[10px] uppercase text-ink-muted">
                       <th className="py-2 pr-2 font-medium">Course</th>
                       <th className="py-2 px-2 font-medium text-center">Credits</th>
-                      <th className="py-2 px-2 font-medium text-center">Expected Grade</th>
-                      <th className="py-2 px-2 font-medium text-right">Impact / Grade</th>
+                      <th className="py-2 px-2 font-medium text-center">Target Grade</th>
+                      <th className="py-2 px-2 font-medium text-right">Min Internal</th>
+                      <th className="py-2 px-2 font-medium text-right">Min External</th>
+                      <th className="py-2 px-2 font-medium text-right">Total Target</th>
                       <th className="py-2 pl-2 font-medium text-right"></th>
                     </tr>
                   </thead>
@@ -705,6 +959,10 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                               disabled={isZeroCredit}
                               onChange={(e) => {
                                 const g = e.target.value as KlGrade;
+                                setManualGrades((prev) => ({
+                                  ...prev,
+                                  [wc.course_code.trim().toUpperCase()]: g,
+                                }));
                                 setWhatIfCourses((prev) =>
                                   prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
                                 );
@@ -722,9 +980,49 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                               ))}
                             </select>
                           </td>
-                          <td className="py-2.5 px-2 text-right text-[11px] text-ink-secondary">
-                            {isZeroCredit ? "Non-GPA" : `+${impactPerGrade.toFixed(2)} CGPA`}
-                          </td>
+                          {(() => {
+                            const req = solvedByCode.get(wc.course_code.trim().toUpperCase());
+                            if (isZeroCredit || !req) {
+                              return (
+                                <>
+                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">Non-GPA</td>
+                                </>
+                              );
+                            }
+                            return (
+                              <>
+                                <td
+                                  className="py-2.5 px-2 text-right text-[11px] text-ink-primary"
+                                  title={`Min Internal needed (if scoring full ${req.externalMax}/${req.externalMax} ext): ${req.hardMinInternalIfFullExt}`}
+                                >
+                                  {req.hasLiveInternals ? (
+                                    <span className="text-emerald font-semibold">
+                                      {req.minInternalTarget.toFixed(1)}/{req.internalMax}
+                                    </span>
+                                  ) : (
+                                    <span>
+                                      {req.minInternalTarget}/{req.internalMax}
+                                    </span>
+                                  )}
+                                </td>
+                                <td
+                                  className={`py-2.5 px-2 text-right text-[11px] font-semibold ${
+                                    req.unreachable ? "text-status-danger" : "text-brass"
+                                  }`}
+                                  title={`Min External pass floor: ≥${req.minExternalPass}/${req.externalMax}`}
+                                >
+                                  {req.unreachable
+                                    ? `>${req.externalMax} (Unreachable)`
+                                    : `${req.minExternalTarget}/${req.externalMax}`}
+                                </td>
+                                <td className="py-2.5 px-2 text-right text-[11px] text-ink-secondary">
+                                  {req.totalTargetMarks}/{req.internalMax + req.externalMax}
+                                </td>
+                              </>
+                            );
+                          })()}
                           <td className="py-2.5 pl-2 text-right">
                             <button
                               type="button"
@@ -835,6 +1133,11 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
             </div>
           </div>
         </div>
+        <p className="text-[11px] text-ink-muted pt-1 border-t border-hairline/60">
+          Based on standard absolute cutoffs (<span className="font-mono">O≥90, A+≥85, A≥80, B+≥70, B≥60, C≥50, P≥40</span>) and min 40% external pass (<span className="font-mono">16/40</span> or <span className="font-mono">20/50</span>). Final grades may vary slightly under relative grading.
+        </p>
+        </>
+        )}
       </section>
 
       {/* Completed Course Grades Table with Internal & External Marks */}

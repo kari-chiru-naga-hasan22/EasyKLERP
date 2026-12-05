@@ -16,9 +16,11 @@ import {
   DEMO_QP_PAPER,
   DEMO_SUBJECTS_CURRENT,
   DEMO_TIMETABLE,
+  getDemoTodayStatus,
 } from "./demoData";
 import type {
   AttendanceResponse,
+  TodayAttendanceStatusResponse,
   BookletResponse,
   BootstrapResponse,
   CgpaMarksResponse,
@@ -117,6 +119,20 @@ export const api = {
     if (refresh) params.refresh = "true";
     const qs = new URLSearchParams(params);
     return fetchJson<AttendanceResponse>(`/api/attendance?${qs.toString()}`);
+  },
+
+  attendanceTodayStatus: async (
+    demo: boolean,
+    date: string,
+    components: Array<{ key: string; register_url: string }>
+  ): Promise<TodayAttendanceStatusResponse> => {
+    if (demo) {
+      return getDemoTodayStatus(DEMO_TIMETABLE.weekly, date);
+    }
+    return fetchJson<TodayAttendanceStatusResponse>("/api/attendance/today-status", {
+      method: "POST",
+      body: JSON.stringify({ date, components }),
+    });
   },
 
   courses: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<CoursesResponse> => {

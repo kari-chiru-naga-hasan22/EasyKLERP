@@ -5,12 +5,18 @@ import {
   simulateSelectedSlotsImpact,
   type TriageVerdict,
 } from "@/lib/morningTriage";
-import type { AttendanceSubject, TcbrMode, TimetableSlot } from "@/lib/types";
+import type {
+  AttendanceSubject,
+  TcbrMode,
+  TimetableSlot,
+  TodayHourStatus,
+} from "@/lib/types";
 
 interface MorningTriageCardProps {
   weekly: Record<string, TimetableSlot[]> | undefined | null;
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
+  todayStatuses?: Record<string, TodayHourStatus[]>;
   collapsedByDefault?: boolean;
 }
 
@@ -40,6 +46,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
   weekly,
   subjects,
   tcbrMode,
+  todayStatuses,
   collapsedByDefault = false,
 }) => {
   const [forceTomorrow, setForceTomorrow] = useState(false);
@@ -50,14 +57,21 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
     () =>
       buildMorningTriagePlan(weekly, subjects, tcbrMode, {
         forceTomorrow,
+        todayStatuses,
       }),
-    [weekly, subjects, tcbrMode, forceTomorrow]
+    [weekly, subjects, tcbrMode, forceTomorrow, todayStatuses]
   );
 
   const selectableIds = useMemo(
     () =>
       plan.slots
-        .filter((s) => s.matched && (plan.isTomorrowPreview || !s.isEnded))
+        .filter(
+          (s) =>
+            s.matched &&
+            (plan.isTomorrowPreview || !s.isEnded) &&
+            s.postingState !== "present" &&
+            s.postingState !== "absent"
+        )
         .map((s) => s.id),
     [plan]
   );
@@ -179,12 +193,20 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
               {plan.slots.map((item) => {
                 const badge = VERDICT_BADGE[item.verdict];
                 const checked = selectedIds.has(item.id);
-                const disabled = !item.matched || (!plan.isTomorrowPreview && item.isEnded);
+                const isAlreadyPosted =
+                  item.postingState === "present" || item.postingState === "absent";
+                const disabled =
+                  !item.matched || (!plan.isTomorrowPreview && item.isEnded) || isAlreadyPosted;
 
                 return (
                   <div
                     key={item.id}
                     onClick={() => !disabled && toggleSlot(item.id)}
+                    title={
+                      isAlreadyPosted
+                        ? `Already posted as ${item.postingState === "present" ? "Present" : "Absent"} on KLERP`
+                        : undefined
+                    }
                     className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 transition-colors ${
                       disabled
                         ? "opacity-55 bg-surface-2/30 cursor-default"
@@ -239,8 +261,8 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-3 pl-7 sm:pl-0 shrink-0">
-                      {item.matched && (
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 pl-7 sm:pl-0 shrink-0 flex-wrap">
+                      {item.matched && !isAlreadyPosted && (
                         <div className="font-mono text-xs tabular-nums flex items-center gap-1.5">
                           <span className="text-ink-secondary">{item.currentPct}%</span>
                           <span className="text-ink-muted">→</span>
@@ -257,11 +279,31 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
                           </span>
                         </div>
                       )}
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
-                      >
-                        {badge.label}
-                      </span>
+                      {item.postingState === "present" ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-status-safe/40 bg-status-safe/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-status-safe"
+                          title={item.postingHoursLabel || "Marked Present on KLERP"}
+                        >
+                          Present
+                        </span>
+                      ) : item.postingState === "absent" ? (
+                        <span
+                          className="inline-flex items-center rounded-full border border-status-danger/40 bg-status-danger/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-status-danger"
+                          title={item.postingHoursLabel || "Marked Absent on KLERP"}
+                        >
+                          Absent
+                        </span>
+                      ) : item.postingState === "not_posted" ? (
+                        <span className="inline-flex items-center rounded-full border border-hairline bg-surface-2 px-2.5 py-0.5 font-mono text-[10px] text-ink-muted">
+                          Not Posted
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-semibold ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
