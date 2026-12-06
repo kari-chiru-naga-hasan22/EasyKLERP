@@ -69,3 +69,22 @@ def test_parse_timetable_html_colspan_and_merge():
     assert tue[1]["course_code"] == "24CS03EF"
     assert tue[1]["ltps"] == "S"
     assert tue[1]["periods"] == 1
+
+
+def test_canonical_period_timings_p1_to_p11():
+    from api.scrapers.timetable import KL_PERIOD_TIMES
+
+    expected = {
+        1: ("07:10", "08:00"),
+        2: ("08:00", "08:50"),
+        3: ("09:20", "10:10"),
+        4: ("10:10", "11:00"),
+        5: ("11:10", "12:00"),
+        6: ("12:00", "12:50"),
+        7: ("13:00", "13:50"),
+        8: ("13:50", "14:40"),
+        9: ("14:40", "15:30"),
+        10: ("15:50", "16:40"),
+        11: ("16:40", "17:30"),
+    }
+    assert KL_PERIOD_TIMES == expected

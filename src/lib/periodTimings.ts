@@ -7,14 +7,21 @@ export const KL_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
   4: { start: "10:10", end: "11:00" },
   5: { start: "11:10", end: "12:00" },
   6: { start: "12:00", end: "12:50" },
-  7: { start: "13:45", end: "14:35" },
-  8: { start: "14:35", end: "15:25" },
-  9: { start: "15:40", end: "16:30" },
-  10: { start: "16:30", end: "17:20" },
-  11: { start: "17:20", end: "18:10" },
-  12: { start: "18:10", end: "19:00" },
-  13: { start: "19:00", end: "19:50" },
+  7: { start: "13:00", end: "13:50" },
+  8: { start: "13:50", end: "14:40" },
+  9: { start: "14:40", end: "15:30" },
+  10: { start: "15:50", end: "16:40" },
+  11: { start: "16:40", end: "17:30" },
 };
+
+export function getPeriodTimeRange(
+  startPeriod: number,
+  endPeriod: number = startPeriod
+): { start: string; end: string } {
+  const s = KL_PERIOD_TIMES[startPeriod]?.start || "09:20";
+  const e = KL_PERIOD_TIMES[endPeriod]?.end || KL_PERIOD_TIMES[startPeriod]?.end || "10:10";
+  return { start: s, end: e };
+}
 
 const DAY_KEYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
 

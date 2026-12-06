@@ -25,7 +25,6 @@ import {
   getDegreeClassification,
   getEquivalentPercentage,
   SELECTABLE_GRADES,
-  solveTargetCgpa,
   type KlGrade,
   type WhatIfCourseItem,
 } from "@/lib/cgpaMath";
@@ -111,10 +110,6 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const [simulateCompletedAnyway, setSimulateCompletedAnyway] = useState(false);
   const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
   const prevProjRef = useRef<number | null>(null);
-  // Target CGPA Solver states
-  const defaultRemCredits = Math.max(20, (4 - Math.min(4, Math.max(1, studyYear))) * 40 + 20);
-  const [targetCgpa, setTargetCgpa] = useState<number>(8.5);
-  const [remainingCredits, setRemainingCredits] = useState<number>(defaultRemCredits);
 
   const buildOfficialWhatIfList = (prevList: WhatIfCourseItem[] = []): WhatIfCourseItem[] => {
     const prevByCode = new Map<string, WhatIfCourseItem>();
@@ -211,15 +206,24 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
     }
   });
   const [hydratingTerms, setHydratingTerms] = useState<Set<string>>(new Set());
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
-  // Distinct terms from course grades list
+  // Distinct terms from course grades list, sorted newest-first by term_sort_key
   const availableTerms = useMemo(() => {
     if (!cgpa?.courses) return [];
-    const terms = new Set<string>();
+    const termKeyMap = new Map<string, number>();
     cgpa.courses.forEach((c) => {
-      if (c.term) terms.add(c.term);
+      const label = c.term_label || c.term;
+      if (label) {
+        const key = c.term_sort_key ?? 0;
+        if (!termKeyMap.has(label) || key > (termKeyMap.get(label) ?? 0)) {
+          termKeyMap.set(label, key);
+        }
+      }
     });
-    return Array.from(terms);
+    return Array.from(termKeyMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([label]) => label);
   }, [cgpa?.courses]);
 
   // Progressive Hydration: Fetch internal/external marks per semester in background
@@ -400,13 +404,6 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   }
   prevProjRef.current = projVal;
 
-  const targetSolver = solveTargetCgpa(
-    effectiveBaseCgpa,
-    effectiveBaseCredits,
-    targetCgpa,
-    remainingCredits
-  );
-
   const eqPct = getEquivalentPercentage(effectiveBaseCgpa);
   const degreeClass = getDegreeClassification(effectiveBaseCgpa);
 
@@ -438,7 +435,8 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
   // Filtered courses based on selected term & search
   const filteredCourses = (cgpa.courses || []).filter((c) => {
-    if (selectedTerm !== "ALL" && c.term !== selectedTerm) return false;
+    const label = c.term_label || c.term;
+    if (selectedTerm !== "ALL" && label !== selectedTerm) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       const code = (c.course_code || "").toLowerCase();
@@ -448,6 +446,47 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
     }
     return true;
   });
+
+  // Group filtered courses chronologically (newest-first) with precomputed or derived SGPA
+  const semesterGroups = useMemo(() => {
+    const summaryByLabel = new Map(
+      (cgpa.semester_summaries || []).map((s) => [s.term_label, s])
+    );
+    const map = new Map<string, { sortKey: number; items: typeof filteredCourses }>();
+    for (const c of filteredCourses) {
+      const label = c.term_label || c.term || "Other / Unmapped";
+      const existing = map.get(label);
+      const sortKey = c.term_sort_key ?? 0;
+      if (existing) {
+        existing.items.push(c);
+        if (sortKey > existing.sortKey) existing.sortKey = sortKey;
+      } else {
+        map.set(label, { sortKey, items: [c] });
+      }
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => b[1].sortKey - a[1].sortKey)
+      .map(([termLabel, { sortKey, items }]) => {
+        const pre = summaryByLabel.get(termLabel);
+        const totalCr = items.reduce((acc, i) => acc + (i.credits || 0), 0);
+        const weighted = items.reduce((acc, i) => acc + (i.credits || 0) * (i.grade_points || 0), 0);
+        const sgpa = pre ? pre.sgpa : totalCr > 0 ? Math.round((weighted / totalCr) * 100) / 100 : 0;
+        return {
+          termLabel,
+          sortKey,
+          items,
+          courseCount: items.length,
+          credits: pre && !searchQuery.trim() ? pre.credits : Math.round(totalCr * 10) / 10,
+          sgpa,
+        };
+      });
+  }, [filteredCourses, cgpa.semester_summaries, searchQuery]);
+
+  const allGroupsExpanded =
+    semesterGroups.length > 0 &&
+    semesterGroups.every((g, idx) =>
+      expandedGroups[g.termLabel] !== undefined ? expandedGroups[g.termLabel] : idx === 0
+    );
 
   return (
     <div className="space-y-6">
@@ -507,9 +546,8 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
         </div>
       </div>
 
-      {/* Chart + Target CGPA Solver Split */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        <section className="xl:col-span-7 rounded-xl border border-hairline bg-surface-1 p-5">
+      {/* SGPA vs Cumulative CGPA Trend */}
+      <section className="rounded-xl border border-hairline bg-surface-1 p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-display text-base font-semibold text-ink-primary">
               SGPA vs Cumulative CGPA Trend
@@ -574,121 +612,6 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
             </ResponsiveContainer>
           </div>
         </section>
-
-        {/* Target CGPA Solver */}
-        <section className="xl:col-span-5 rounded-xl border border-hairline bg-surface-1 p-5 flex flex-col justify-between space-y-4">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Target className="h-4 w-4 text-emerald" />
-                <h2 className="font-display text-base font-semibold text-ink-primary">
-                  Target CGPA Solver
-                </h2>
-              </div>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Goal Planning
-              </span>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="text-ink-secondary">Target Overall CGPA</span>
-                  <input
-                    type="number"
-                    min={5}
-                    max={10}
-                    step={0.05}
-                    value={targetCgpa}
-                    onChange={(e) => setTargetCgpa(Math.min(10, Math.max(5, Number(e.target.value) || 5)))}
-                    className="w-20 rounded border border-hairline bg-canvas px-2 py-1 text-right font-mono text-xs font-bold text-emerald focus:border-emerald focus:outline-none tabular-nums"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {[7.5, 8.0, 8.5, 9.0].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setTargetCgpa(preset)}
-                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors ${
-                        targetCgpa === preset
-                          ? "border-emerald bg-emerald text-canvas font-semibold"
-                          : "border-hairline bg-canvas text-ink-secondary hover:text-ink-primary"
-                      }`}
-                    >
-                      {preset.toFixed(1)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="text-ink-secondary">Remaining Credits (to Graduate)</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={160}
-                    value={remainingCredits}
-                    onChange={(e) => setRemainingCredits(Math.max(1, Number(e.target.value) || 1))}
-                    className="w-20 rounded border border-hairline bg-canvas px-2 py-1 text-right font-mono text-xs font-bold text-ink-primary focus:border-emerald focus:outline-none tabular-nums"
-                  />
-                </div>
-                <input
-                  type="range"
-                  min={10}
-                  max={140}
-                  step={1}
-                  value={remainingCredits}
-                  onChange={(e) => setRemainingCredits(Number(e.target.value))}
-                  className="w-full accent-emerald"
-                />
-              </div>
-            </div>
-          </div>
-
-          <div
-            className={`rounded-xl border p-4 ${
-              !targetSolver.reachable
-                ? "border-status-danger/40 bg-status-danger/10"
-                : "border-emerald/40 bg-emerald/10"
-            }`}
-          >
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
-              Required Avg SGPA Across {remainingCredits} Credits
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span
-                className={`font-mono text-3xl font-bold tabular-nums ${
-                  !targetSolver.reachable ? "text-status-danger" : "text-emerald"
-                }`}
-              >
-                {targetSolver.alreadyAchieved
-                  ? "Achieved"
-                  : targetSolver.requiredSgpa.toFixed(2)}
-              </span>
-              <span
-                className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
-                  !targetSolver.reachable
-                    ? "bg-status-danger/20 text-status-danger"
-                    : "bg-status-safe/20 text-status-safe"
-                }`}
-              >
-                {!targetSolver.reachable
-                  ? "Unreachable (>10.0)"
-                  : targetSolver.alreadyAchieved
-                    ? `Already ≥ ${targetCgpa.toFixed(2)}`
-                    : "Reachable"}
-              </span>
-            </div>
-            <p className="mt-1.5 text-[11px] text-ink-secondary leading-relaxed">
-              {!targetSolver.reachable
-                ? `Even a 10.00 SGPA across ${remainingCredits} credits would not reach ${targetCgpa.toFixed(2)}. Try more credits or a lower target.`
-                : `Maintain an average SGPA of ${Math.max(0, targetSolver.requiredSgpa).toFixed(2)} across your remaining ${remainingCredits} credits to finish at ${targetCgpa.toFixed(2)}.`}
-            </p>
-          </div>
-        </section>
-      </div>
 
       {/* Course-Level Current Semester "What-If" & Target SGPA Grade Planner */}
       <section className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
@@ -1552,195 +1475,343 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
         {/* Quick Term Filter Pill Bar */}
         {availableTerms.length > 0 && (
-          <div className="px-4 py-2.5 border-b border-hairline bg-surface-1 flex items-center gap-1.5 overflow-x-auto text-xs">
-            <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted shrink-0 flex items-center gap-1 mr-1">
-              <Filter className="h-3 w-3" />
-              <span>Term:</span>
-            </span>
-            <button
-              onClick={() => setSelectedTerm("ALL")}
-              className={`rounded-lg px-2.5 py-1 font-mono text-xs font-medium border transition-colors shrink-0 ${
-                selectedTerm === "ALL"
-                  ? "bg-emerald text-canvas border-emerald font-bold"
-                  : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
-              }`}
-            >
-              All Terms ({cgpa.courses.length})
-            </button>
-            {availableTerms.map((t) => {
-              const count = cgpa.courses.filter((c) => c.term === t).length;
-              const isSelected = selectedTerm === t;
-              const isHydrating = hydratingTerms.has(t);
+          <div className="px-4 py-2.5 border-b border-hairline bg-surface-1 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs min-w-0">
+              <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted shrink-0 flex items-center gap-1 mr-1">
+                <Filter className="h-3 w-3" />
+                <span className="hidden sm:inline">Term:</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedTerm("ALL")}
+                className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 font-mono text-xs font-medium border transition-colors shrink-0 ${
+                  selectedTerm === "ALL"
+                    ? "bg-emerald text-canvas border-emerald font-bold"
+                    : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
+                }`}
+              >
+                All ({cgpa.courses.length})
+              </button>
+              {availableTerms.map((t) => {
+                const count = cgpa.courses.filter((c) => (c.term_label || c.term) === t).length;
+                const isSelected = selectedTerm === t;
+                const isHydrating = hydratingTerms.has(t);
+                const shortLabel = t.replace(/\s+(Sem|Term)$/i, "");
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setSelectedTerm(t)}
+                    className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 font-mono text-xs font-medium border transition-colors shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
+                      isSelected
+                        ? "bg-emerald text-canvas border-emerald font-bold"
+                        : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
+                    }`}
+                  >
+                    <span>{shortLabel}</span>
+                    <span className={`text-[10px] ${isSelected ? "text-canvas/80" : "text-ink-muted"}`}>
+                      ({count})
+                    </span>
+                    {isHydrating && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-brass animate-pulse" title="Hydrating marks..." />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {selectedTerm === "ALL" && semesterGroups.length > 1 && !searchQuery.trim() && (
+              <button
+                type="button"
+                onClick={() => {
+                  const nextState = !allGroupsExpanded;
+                  const next: Record<string, boolean> = {};
+                  semesterGroups.forEach((g) => {
+                    next[g.termLabel] = nextState;
+                  });
+                  setExpandedGroups(next);
+                }}
+                className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary transition-colors"
+              >
+                {allGroupsExpanded ? "Collapse All" : "Expand All"}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Grouped Collapsible Semester Sections */}
+        {semesterGroups.length === 0 ? (
+          <div className="px-4 py-8 text-center text-xs text-ink-muted">
+            No courses match the current filter.
+          </div>
+        ) : (
+          <div className="divide-y divide-hairline">
+            {semesterGroups.map((group, gIdx) => {
+              const isSearching = Boolean(searchQuery.trim());
+              const isDirectTerm = selectedTerm !== "ALL";
+              const isOpen =
+                isSearching ||
+                isDirectTerm ||
+                (expandedGroups[group.termLabel] !== undefined
+                  ? expandedGroups[group.termLabel]
+                  : gIdx === 0);
+
               return (
-                <button
-                  key={t}
-                  onClick={() => setSelectedTerm(t)}
-                  className={`rounded-lg px-2.5 py-1 font-mono text-xs font-medium border transition-colors shrink-0 flex items-center gap-1.5 ${
-                    isSelected
-                      ? "bg-emerald text-canvas border-emerald font-bold"
-                      : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
-                  }`}
-                >
-                  <span>{t}</span>
-                  <span className={`text-[10px] ${isSelected ? "text-canvas/80" : "text-ink-muted"}`}>
-                    ({count})
-                  </span>
-                  {isHydrating && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-brass animate-pulse" title="Hydrating marks..." />
+                <div key={group.termLabel} className="bg-surface-1">
+                  {!isDirectTerm && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedGroups((prev) => ({
+                          ...prev,
+                          [group.termLabel]: !isOpen,
+                        }))
+                      }
+                      aria-expanded={isOpen}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 min-h-[48px] text-left hover:bg-surface-2/50 transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                        <span className="font-display text-sm font-bold text-ink-primary">
+                          {group.termLabel}
+                        </span>
+                        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                          {group.courseCount} {group.courseCount === 1 ? "course" : "courses"} · {formatCredits(group.credits)} cr
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="rounded-md border border-emerald/40 bg-emerald/10 px-2 py-0.5 font-mono text-xs font-bold text-emerald tabular-nums">
+                          SGPA {group.sgpa.toFixed(2)}
+                        </span>
+                        {isOpen ? (
+                          <ChevronUp className="h-4 w-4 text-ink-secondary" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-ink-secondary" />
+                        )}
+                      </div>
+                    </button>
                   )}
-                </button>
+
+                  {isOpen && (
+                    <>
+                      {/* Desktop Table (>= 768px) */}
+                      <div className="hidden md:block overflow-x-auto border-t border-hairline/60">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-hairline bg-surface-2/40 text-ink-muted font-mono uppercase text-[10px]">
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap">Code</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap min-w-[200px]">Course Name</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Internal</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">External</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Total</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Credits</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-center">Grade</th>
+                              <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Points</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                            {group.items.map((c, idx) => {
+                              const cachedMarks = marksCache[c.course_code] || {};
+                              const internal =
+                                c.internal_marks !== undefined && c.internal_marks !== null
+                                  ? c.internal_marks
+                                  : cachedMarks.internal_marks;
+                              const external =
+                                c.external_marks !== undefined && c.external_marks !== null
+                                  ? c.external_marks
+                                  : cachedMarks.external_marks;
+                              const total =
+                                c.total_marks !== undefined && c.total_marks !== null
+                                  ? c.total_marks
+                                  : cachedMarks.total_marks;
+                              const theoryMarks =
+                                c.external_theory_marks !== undefined && c.external_theory_marks !== null
+                                  ? c.external_theory_marks
+                                  : cachedMarks.external_theory_marks;
+                              const theoryStatus =
+                                c.external_theory_status || cachedMarks.external_theory_status || "";
+                              const labMarks =
+                                c.external_labs_marks !== undefined && c.external_labs_marks !== null
+                                  ? c.external_labs_marks
+                                  : cachedMarks.external_labs_marks;
+                              const labStatus =
+                                c.external_labs_status || cachedMarks.external_labs_status || "";
+
+                              const isHydrating = hydratingTerms.has(c.term_label || c.term);
+                              const hasSplit =
+                                (theoryMarks !== null && theoryMarks !== undefined) ||
+                                (labMarks !== null && labMarks !== undefined);
+
+                              const isOutstanding = c.grade === "O";
+                              const isA = c.grade.startsWith("A");
+                              const isB = c.grade.startsWith("B");
+                              const isFail = c.grade === "F" || c.grade === "FAIL";
+
+                              return (
+                                <tr key={`${c.course_code}-${idx}`} className="hover:bg-surface-2/60 transition-colors">
+                                  <td className="px-4 py-3">
+                                    <span className="font-semibold text-brass px-2 py-0.5 rounded bg-surface-2 border border-hairline">
+                                      {c.course_code}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 font-sans text-ink-primary font-medium text-xs leading-snug">
+                                    {c.course_name}
+                                  </td>
+                                  <td className="px-4 py-3 text-right font-bold text-ink-primary">
+                                    {internal !== undefined && internal !== null ? (
+                                      internal
+                                    ) : isHydrating ? (
+                                      <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
+                                    ) : (
+                                      <span className="text-ink-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <div className="flex flex-col items-end">
+                                      <span className="font-bold text-ink-primary">
+                                        {external !== undefined && external !== null ? (
+                                          external
+                                        ) : isHydrating ? (
+                                          <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
+                                        ) : (
+                                          <span className="text-ink-muted">—</span>
+                                        )}
+                                      </span>
+                                      {hasSplit && (
+                                        <div
+                                          className="text-[10px] font-mono text-ink-muted flex items-center gap-1 mt-0.5"
+                                          title={`Theory: ${theoryMarks ?? "—"} (${theoryStatus || "—"}), Lab: ${labMarks ?? "—"} (${labStatus || "—"})`}
+                                        >
+                                          {theoryMarks !== null && theoryMarks !== undefined && (
+                                            <span>{theoryMarks}T</span>
+                                          )}
+                                          {theoryMarks !== null && labMarks !== null && <span>+</span>}
+                                          {labMarks !== null && labMarks !== undefined && (
+                                            <span>{labMarks}L</span>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="px-4 py-3 text-right font-bold">
+                                    {total !== undefined && total !== null ? (
+                                      <span className="text-emerald">{total}</span>
+                                    ) : isHydrating ? (
+                                      <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
+                                    ) : (
+                                      <span className="text-ink-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3 text-right text-ink-primary">{c.credits}</td>
+                                  <td className="px-4 py-3 text-center">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${
+                                        isOutstanding
+                                          ? "bg-emerald/20 text-emerald border-emerald/50"
+                                          : isA
+                                          ? "bg-emerald/15 text-emerald border-emerald/40"
+                                          : isB
+                                          ? "bg-brass/20 text-brass border-brass/50"
+                                          : isFail
+                                          ? "bg-red-500/15 text-red-500 border-red-500/40"
+                                          : "bg-surface-2 text-ink-primary border-hairline"
+                                      }`}
+                                    >
+                                      {c.grade}
+                                    </span>
+                                  </td>
+                                  <td className="px-4 py-3 text-right text-ink-primary font-bold">
+                                    {c.grade_points}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      {/* Mobile Cards (< 768px) */}
+                      <div className="md:hidden space-y-2 p-3 border-t border-hairline/60 bg-canvas/40 font-mono tabular-nums">
+                        {group.items.map((c, idx) => {
+                          const cachedMarks = marksCache[c.course_code] || {};
+                          const internal =
+                            c.internal_marks !== undefined && c.internal_marks !== null
+                              ? c.internal_marks
+                              : cachedMarks.internal_marks;
+                          const external =
+                            c.external_marks !== undefined && c.external_marks !== null
+                              ? c.external_marks
+                              : cachedMarks.external_marks;
+                          const total =
+                            c.total_marks !== undefined && c.total_marks !== null
+                              ? c.total_marks
+                              : cachedMarks.total_marks;
+                          const isOutstanding = c.grade === "O";
+                          const isA = c.grade.startsWith("A");
+                          const isB = c.grade.startsWith("B");
+                          const isFail = c.grade === "F" || c.grade === "FAIL";
+
+                          return (
+                            <div
+                              key={`${c.course_code}-mob-${idx}`}
+                              className="rounded-xl border border-hairline bg-surface-1 p-3 space-y-2 text-xs"
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="font-bold text-brass">{c.course_code}</span>
+                                  <div className="font-sans text-xs font-medium text-ink-primary truncate mt-0.5">
+                                    {c.course_name}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border shrink-0 ${
+                                    isOutstanding
+                                      ? "bg-emerald/20 text-emerald border-emerald/50"
+                                      : isA
+                                      ? "bg-emerald/15 text-emerald border-emerald/40"
+                                      : isB
+                                      ? "bg-brass/20 text-brass border-brass/50"
+                                      : isFail
+                                      ? "bg-red-500/15 text-red-500 border-red-500/40"
+                                      : "bg-surface-2 text-ink-primary border-hairline"
+                                  }`}
+                                >
+                                  {c.grade} ({c.grade_points})
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-4 gap-2 pt-1.5 border-t border-hairline/70 text-[11px]">
+                                <div>
+                                  <div className="text-[9px] uppercase text-ink-muted">Int</div>
+                                  <div className="font-semibold text-ink-primary">
+                                    {internal !== undefined && internal !== null ? internal : "—"}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[9px] uppercase text-ink-muted">Ext</div>
+                                  <div className="font-semibold text-ink-primary">
+                                    {external !== undefined && external !== null ? external : "—"}
+                                  </div>
+                                </div>
+                                <div>
+                                  <div className="text-[9px] uppercase text-ink-muted">Total</div>
+                                  <div className="font-semibold text-emerald">
+                                    {total !== undefined && total !== null ? total : "—"}
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="text-[9px] uppercase text-ink-muted">Cr</div>
+                                  <div className="font-semibold text-ink-primary">{c.credits}</div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+                </div>
               );
             })}
           </div>
         )}
-
-        {/* Course Grades Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-hairline bg-surface-2/40 text-ink-muted font-mono uppercase text-[10px]">
-                <th className="px-4 py-3 font-medium whitespace-nowrap">Code</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap min-w-[200px]">Course Name</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Internal</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-right">External</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Total</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap">Term</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Credits</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-center">Grade</th>
-                <th className="px-4 py-3 font-medium whitespace-nowrap text-right">Points</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-hairline font-mono tabular-nums">
-              {filteredCourses.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-xs text-ink-muted font-sans">
-                    No courses match the current filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredCourses.map((c, idx) => {
-                  const cachedMarks = marksCache[c.course_code] || {};
-                  const internal =
-                    c.internal_marks !== undefined && c.internal_marks !== null
-                      ? c.internal_marks
-                      : cachedMarks.internal_marks;
-                  const external =
-                    c.external_marks !== undefined && c.external_marks !== null
-                      ? c.external_marks
-                      : cachedMarks.external_marks;
-                  const total =
-                    c.total_marks !== undefined && c.total_marks !== null
-                      ? c.total_marks
-                      : cachedMarks.total_marks;
-                  const theoryMarks =
-                    c.external_theory_marks !== undefined && c.external_theory_marks !== null
-                      ? c.external_theory_marks
-                      : cachedMarks.external_theory_marks;
-                  const theoryStatus =
-                    c.external_theory_status || cachedMarks.external_theory_status || "";
-                  const labMarks =
-                    c.external_labs_marks !== undefined && c.external_labs_marks !== null
-                      ? c.external_labs_marks
-                      : cachedMarks.external_labs_marks;
-                  const labStatus =
-                    c.external_labs_status || cachedMarks.external_labs_status || "";
-
-                  const isHydrating = hydratingTerms.has(c.term);
-                  const hasSplit =
-                    (theoryMarks !== null && theoryMarks !== undefined) ||
-                    (labMarks !== null && labMarks !== undefined);
-
-                  const isOutstanding = c.grade === "O";
-                  const isA = c.grade.startsWith("A");
-                  const isB = c.grade.startsWith("B");
-                  const isFail = c.grade === "F" || c.grade === "FAIL";
-
-                  return (
-                    <tr key={`${c.course_code}-${idx}`} className="hover:bg-surface-2/60 transition-colors">
-                      <td className="px-4 py-3">
-                        <span className="font-semibold text-brass px-2 py-0.5 rounded bg-surface-2 border border-hairline">
-                          {c.course_code}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 font-sans text-ink-primary font-medium text-xs leading-snug">
-                        {c.course_name}
-                      </td>
-                      <td className="px-4 py-3 text-right font-bold text-ink-primary">
-                        {internal !== undefined && internal !== null ? (
-                          internal
-                        ) : isHydrating ? (
-                          <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
-                        ) : (
-                          <span className="text-ink-muted">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex flex-col items-end">
-                          <span className="font-bold text-ink-primary">
-                            {external !== undefined && external !== null ? (
-                              external
-                            ) : isHydrating ? (
-                              <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
-                            ) : (
-                              <span className="text-ink-muted">—</span>
-                            )}
-                          </span>
-                          {hasSplit && (
-                            <div
-                              className="text-[10px] font-mono text-ink-muted flex items-center gap-1 mt-0.5"
-                              title={`Theory: ${theoryMarks ?? "—"} (${theoryStatus || "—"}), Lab: ${labMarks ?? "—"} (${labStatus || "—"})`}
-                            >
-                              {theoryMarks !== null && theoryMarks !== undefined && (
-                                <span>{theoryMarks}T</span>
-                              )}
-                              {theoryMarks !== null && labMarks !== null && <span>+</span>}
-                              {labMarks !== null && labMarks !== undefined && (
-                                <span>{labMarks}L</span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-right font-bold">
-                        {total !== undefined && total !== null ? (
-                          <span className="text-emerald">{total}</span>
-                        ) : isHydrating ? (
-                          <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
-                        ) : (
-                          <span className="text-ink-muted">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary text-[11px] whitespace-nowrap">
-                        {c.term}
-                      </td>
-                      <td className="px-4 py-3 text-right text-ink-primary">{c.credits}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${
-                            isOutstanding
-                              ? "bg-emerald/20 text-emerald border-emerald/50"
-                              : isA
-                              ? "bg-emerald/15 text-emerald border-emerald/40"
-                              : isB
-                              ? "bg-brass/20 text-brass border-brass/50"
-                              : isFail
-                              ? "bg-red-500/15 text-red-500 border-red-500/40"
-                              : "bg-surface-2 text-ink-primary border-hairline"
-                          }`}
-                        >
-                          {c.grade}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right text-ink-primary font-bold">
-                        {c.grade_points}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
       </div>
       <GradePlannerGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>

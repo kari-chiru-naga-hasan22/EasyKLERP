@@ -400,10 +400,24 @@ export interface CgpaCourseRow extends ConsolidateMarks {
   course_code: string;
   course_name: string;
   term: string;
+  term_label?: string;
+  academic_year?: string;
+  sem_type?: "Odd" | "Even" | "Summer" | "Other";
+  term_sort_key?: number;
   credits: number;
   grade: string;
   grade_points: number;
   detail_url?: string | null;
+}
+
+export interface CgpaSemesterSummary {
+  term_label: string;
+  academic_year: string;
+  sem_type: "Odd" | "Even" | "Summer" | "Other";
+  term_sort_key: number;
+  course_count: number;
+  credits: number;
+  sgpa: number;
 }
 
 export interface CgpaResponse {
@@ -411,6 +425,7 @@ export interface CgpaResponse {
   overall_cgpa: number;
   total_credits: number;
   trend: CgpaTrendPoint[];
+  semester_summaries?: CgpaSemesterSummary[];
   courses: CgpaCourseRow[];
 }
 
