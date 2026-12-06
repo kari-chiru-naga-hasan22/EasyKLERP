@@ -10,8 +10,9 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw } from "lucide-react";
+import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw, BookOpen, ChevronDown, ChevronUp, HelpCircle } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
+import { GradePlannerGuideModal } from "@/components/GradePlannerGuideModal";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { launchSubtleConfetti } from "@/lib/confetti";
 import { copyToClipboard, formatResultsCgpaWhatsApp } from "@/lib/whatsappCopy";
@@ -29,6 +30,7 @@ import {
   type WhatIfCourseItem,
 } from "@/lib/cgpaMath";
 import {
+  GRADE_CUTOFFS_PCT,
   computeFilledInternalStats,
   detectCompletedTerm,
   solveGradesForTargetSgpa,
@@ -51,6 +53,38 @@ interface CgpaPageProps {
 
 const CGPA_MARKS_STORAGE_KEY = "easyklerp:cgpa_marks:v2";
 
+const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, align = "left" }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="relative inline-flex items-center align-middle ml-1">
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onBlur={() => setOpen(false)}
+        aria-label={text}
+        className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-ink-muted hover:text-emerald focus:outline-none focus:text-emerald"
+      >
+        <HelpCircle className="h-3 w-3" />
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className={`absolute bottom-full mb-1.5 z-30 w-52 max-w-[75vw] rounded-lg border border-hairline-strong bg-surface-1 px-2.5 py-2 text-[10px] font-sans font-normal normal-case tracking-normal text-ink-secondary shadow-xl leading-relaxed pointer-events-none ${
+            align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"
+          }`}
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
+};
+
 export const CgpaPage: React.FC<CgpaPageProps> = ({
   cgpa,
   loading,
@@ -70,6 +104,9 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const [targetSemSgpa, setTargetSemSgpa] = useState<number>(8.5);
   const [defaultSplit, setDefaultSplit] = useState<"60/40" | "50/50">("60/40");
   const [manualGrades, setManualGrades] = useState<Record<string, KlGrade>>({});
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [capBreakdownOpen, setCapBreakdownOpen] = useState(false);
+  const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [simulateCompletedAnyway, setSimulateCompletedAnyway] = useState(false);
   const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
   const prevProjRef = useRef<number | null>(null);
@@ -298,6 +335,37 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const solvedByCode = new Map(
     solverResult.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc])
   );
+
+  // Compute max mathematically reachable SGPA ceiling (Target = 10.00, no manual overrides)
+  const maxReachableResult = solveGradesForTargetSgpa(solverInputs, 10, splitCfg);
+  const maxReachableSgpa = maxReachableResult.achievedSgpa;
+  const isSgpaCapped =
+    maxReachableResult.gpaCredits > 0 && targetSemSgpa > maxReachableSgpa + 0.005;
+
+  const NEXT_HIGHER_GRADE: Partial<Record<KlGrade, KlGrade>> = {
+    P: "C",
+    C: "B",
+    B: "B+",
+    "B+": "A",
+    A: "A+",
+    "A+": "O",
+  };
+  const cappedSubjects = maxReachableResult.courses
+    .filter((c) => (c.credits ?? 0) > 0 && c.isInternalComplete && c.grade !== "O")
+    .map((c) => {
+      const gained = c.internalGained ?? 0;
+      const maxTotal = Math.round((gained + c.externalMax) * 10) / 10;
+      const nextG = NEXT_HIGHER_GRADE[c.grade] || "O";
+      const nextCutoff = GRADE_CUTOFFS_PCT[nextG] ?? 90;
+      const shortBy = Math.max(0, Math.round((nextCutoff - maxTotal) * 10) / 10);
+      return {
+        ...c,
+        gained,
+        maxTotal,
+        nextG,
+        shortBy,
+      };
+    });
 
   // Single source of truth: sync projection directly from solverResult grades
   const effectiveWhatIfCourses: WhatIfCourseItem[] = whatIfCourses.map((wc) => {
@@ -773,9 +841,23 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               <span>Reset</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="inline-flex items-center gap-1 rounded-md border border-brass/50 bg-brass/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-brass hover:bg-brass/25 active:scale-95 transition-all"
+              title="Open complete guide for Target SGPA & Grade Planner"
+            >
+              <BookOpen className="h-3 w-3" />
+              <span>How It Works</span>
+            </button>
+
             {/* Placement Cutoff Badges */}
             <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
-            <span className="text-ink-muted mr-1">Cutoffs:</span>
+            <span className="text-ink-muted mr-1 inline-flex items-center">
+              Cutoffs
+              <InfoTip text="Live milestone checks showing which cumulative CGPA thresholds your New Overall CGPA clears." />
+              :
+            </span>
             {[7.5, 8.0, 8.5, 9.0].map((cutoff) => {
               const met = whatIfProj.newCgpa >= cutoff;
               return (
@@ -818,8 +900,12 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                     }}
                     className="w-20 rounded border border-hairline bg-surface-1 px-2 py-1 text-right font-mono text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
                   />
-                  <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                    Achieved: <strong className="text-emerald">{whatIfProj.semSgpa.toFixed(2)}</strong>
+                  <span className="font-mono text-[11px] text-ink-muted tabular-nums inline-flex items-center">
+                    Achieved: <strong className="text-emerald ml-1">{whatIfProj.semSgpa.toFixed(2)}</strong>
+                    <InfoTip
+                      align="right"
+                      text="Exact credit-weighted SGPA of the grades currently shown in the table. May sit slightly above Target (whole integer grade points) or below Target if filled internals cap subjects."
+                    />
                   </span>
                 </div>
               </div>
@@ -856,6 +942,63 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                 </button>
               ))}
             </div>
+
+            {isSgpaCapped && (
+              <div className="rounded-lg border border-brass/45 bg-brass/10 p-3 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-brass">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Capped at {maxReachableSgpa.toFixed(2)} SGPA — max possible with your filled internals
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-ink-secondary leading-relaxed">
+                      Even scoring full {splitCfg.externalMax}/{splitCfg.externalMax} in Externals, subjects with
+                      &ldquo;All filled&rdquo; internals below{" "}
+                      {Math.round(0.9 * (splitCfg.internalMax + splitCfg.externalMax) - splitCfg.externalMax)}/
+                      {splitCfg.internalMax} cannot reach an O (90%) under absolute cutoffs.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+                  {cappedSubjects.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCapBreakdownOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 text-brass hover:underline font-semibold"
+                    >
+                      {capBreakdownOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                      <span>See why (per-subject cap)</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen(true)}
+                    className="inline-flex items-center gap-1 text-emerald hover:underline font-semibold"
+                  >
+                    <span>How It Works →</span>
+                  </button>
+                </div>
+                {capBreakdownOpen && cappedSubjects.length > 0 && (
+                  <div className="mt-1.5 space-y-1.5 border-t border-brass/25 pt-2 font-mono text-[11px] tabular-nums">
+                    {cappedSubjects.map((cs) => (
+                      <div key={cs.course_code} className="text-ink-primary leading-relaxed">
+                        <span className="font-bold text-brass">{cs.course_code}</span> ({formatCredits(cs.credits)} cr) ·{" "}
+                        {cs.gained.toFixed(1)}/{cs.internalMax} filled + {cs.externalMax} max ext ={" "}
+                        <span className="font-semibold">{cs.maxTotal.toFixed(1)}/{cs.internalMax + cs.externalMax}</span>{" "}
+                        → <span className="text-emerald font-bold">Max {cs.grade} ({cs.gradePoints})</span> · short of{" "}
+                        {cs.nextG} by {cs.shortBy.toFixed(1)} marks
+                      </div>
+                    ))}
+                    <p className="font-sans text-[10px] text-ink-muted pt-1">
+                      Note: This uses standard absolute cutoffs (O≥90, A+≥85, A≥80). If relative grading lowers a
+                      subject&apos;s cutoff after End-Sems, your actual grade can still be higher.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-5 rounded-xl border border-emerald/40 bg-emerald/10 p-4 flex flex-col justify-between gap-3">
@@ -925,13 +1068,37 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-hairline font-mono text-[10px] uppercase text-ink-muted">
-                      <th className="py-2 pr-2 font-medium">Course</th>
-                      <th className="py-2 px-2 font-medium text-center">Credits</th>
+                      <th className="py-2 pr-2 font-medium">
+                        Course
+                        <InfoTip text="HIGH LEVERAGE highlights ≥4-credit courses where a +1 grade jump moves your SGPA fastest." />
+                      </th>
+                      <th className="py-2 px-2 font-medium text-center">
+                        Credits
+                        <InfoTip text="Exact credits assigned in KLERP (including .5). 0 cr Non-GPA courses only need Pass (40/100) and are excluded from SGPA." />
+                      </th>
                       <th className="py-2 px-2 font-medium text-center">Target Grade</th>
-                      <th className="py-2 px-2 font-medium text-right">Min Internal</th>
-                      <th className="py-2 px-2 font-medium text-right">Internal Gained</th>
-                      <th className="py-2 px-2 font-medium text-right">Min External</th>
-                      <th className="py-2 px-2 font-medium text-right">Total Target</th>
+                      <th className="py-2 px-2 font-medium text-right">
+                        Min Internal
+                        <InfoTip text="Constant target benchmark for the selected grade (Target % × Internal Max). Never overwritten by live marks." />
+                      </th>
+                      <th className="py-2 px-2 font-medium text-right">
+                        Internal Gained
+                        <InfoTip text="Live internal marks from KLERP. '• All filled' means 60/60 (or 50/50) components are graded." />
+                      </th>
+                      <th className="py-2 px-2 font-medium text-right">
+                        Min External
+                        <InfoTip
+                          align="right"
+                          text="Uses Min Internal until 60/60 filled, then switches to Internal Gained. Always enforces ≥40% external pass (16/40 or 20/50)."
+                        />
+                      </th>
+                      <th className="py-2 px-2 font-medium text-right">
+                        Total Target
+                        <InfoTip
+                          align="right"
+                          text="Overall marks out of 100 required for the selected Target Grade under standard absolute cutoffs."
+                        />
+                      </th>
                       <th className="py-2 pl-2 font-medium text-right"></th>
                     </tr>
                   </thead>
@@ -1235,9 +1402,42 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
           </form>
         </div>
 
-        <p className="text-[11px] text-ink-muted pt-2 border-t border-hairline/60 leading-relaxed">
-          <strong className="text-ink-secondary">Min External</strong> uses <strong className="text-ink-secondary">Min Internal</strong> until all 60/60 internal components are uploaded; once all internals are filled, <strong className="text-ink-secondary">Min External</strong> &amp; reachability automatically lock onto <strong className="text-ink-secondary">Internal Gained</strong>. Standard cutoffs: <span className="font-mono">O≥90, A+≥85, A≥80, B+≥70, B≥60, C≥50, P≥40</span> with min 40% external pass (<span className="font-mono">16/40</span> or <span className="font-mono">20/50</span>).
-        </p>
+        {/* Compact Collapsible Quick Guide Strip */}
+        <div className="rounded-lg border border-hairline bg-canvas/80 px-3.5 py-2.5 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setQuickGuideOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink-primary transition-colors"
+            >
+              {quickGuideOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              <span>Quick Guide: Why SGPA caps, Two-Phase Min External &amp; Formulas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="font-mono text-[11px] font-semibold text-emerald hover:underline"
+            >
+              Open Full Guide →
+            </button>
+          </div>
+          {quickGuideOpen && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-hairline text-[11px] text-ink-secondary leading-relaxed">
+              <div>
+                <strong className="text-ink-primary font-mono">Why SGPA Caps:</strong> Once 60/60 internals are filled, max total is{" "}
+                <span className="font-mono">Internal Gained + 40</span>. An <span className="font-mono">O (90)</span> requires ≥50/60 internals.
+              </div>
+              <div>
+                <strong className="text-ink-primary font-mono">Two-Phase Min External:</strong> Uses <span className="font-mono">Min Internal</span> until 60/60 filled, then locks onto <span className="font-mono">Internal Gained</span> (with ≥16/40 external pass floor).
+              </div>
+              <div>
+                <strong className="text-ink-primary font-mono">Formulas:</strong>{" "}
+                <span className="font-mono">SGPA = Σ(Cr×GP)÷ΣCr</span> ·{" "}
+                <span className="font-mono">Eq% = (10×CGPA)−7.5</span>. Standard cutoffs (<span className="font-mono">O≥90, A+≥85, A≥80...</span>).
+              </div>
+            </div>
+          )}
+        </div>
         </>
         )}
       </section>
@@ -1460,6 +1660,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
           </table>
         </div>
       </div>
+      <GradePlannerGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 };
