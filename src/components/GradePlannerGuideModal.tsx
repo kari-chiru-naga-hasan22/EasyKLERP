@@ -138,12 +138,12 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
         </div>
 
         <div className="p-5 sm:p-6 space-y-6 text-xs leading-relaxed">
-          {/* Section 1: Featured Callout — 10.00 vs 8.26 */}
+          {/* Section 1: Featured Callout — 10.00 vs 8.42 */}
           <section className="rounded-xl border border-brass/40 bg-brass/10 p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center gap-2">
               <Target className="h-4 w-4 text-brass shrink-0" />
               <h3 className="font-display text-sm sm:text-base font-bold text-ink-primary">
-                Why Can One Student&apos;s SGPA Reach 10.00 While Mine Caps at 8.26?
+                Why Can One Student&apos;s SGPA Reach 10.00 While Mine Caps at 8.42?
               </h3>
             </div>
 
@@ -204,7 +204,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
                   Dragging the slider to <span className="font-mono">9.5</span> or <span className="font-mono">10.0</span>{" "}
                   holds <strong className="text-ink-primary">Achieved</strong> &amp;{" "}
                   <strong className="text-ink-primary">Projected Sem SGPA</strong> at your exact maximum reachable SGPA
-                  (e.g. <span className="font-mono text-emerald">8.26</span>).
+                  (e.g. <span className="font-mono text-emerald">8.42</span>).
                 </p>
                 <p className="text-ink-secondary">
                   You can still change any row&apos;s <span className="font-mono">TARGET GRADE</span> dropdown manually
