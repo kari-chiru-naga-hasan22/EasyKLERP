@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowRight, Info, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, Info, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 
@@ -389,31 +389,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 <span>Remember encrypted session for silent auto-relogin</span>
               </label>
 
-              {error && isCaptchaOrTimeoutError(error) ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-status-danger/45 bg-status-danger/10 px-3 py-2.5 text-xs text-status-danger space-y-2"
-                >
-                  <p className="leading-relaxed">
-                    KLERP CAPTCHA verification failed. Please refresh the page and try signing in again.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => window.location.reload()}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-brass/50 bg-brass/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-brass hover:bg-brass/25 transition-colors"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    <span>Refresh Page</span>
-                  </button>
-                </div>
-              ) : error ? (
+              {error && !isCaptchaOrTimeoutError(error) && (
                 <div
                   role="alert"
                   className="rounded-lg border border-status-danger/40 bg-status-danger/10 px-3 py-2 text-xs text-status-danger"
                 >
                   {error}
                 </div>
-              ) : null}
+              )}
 
               <button
                 type="submit"
@@ -424,12 +407,41 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 <ArrowRight className="h-4 w-4" />
               </button>
 
-              <div className="rounded-lg border border-hairline bg-surface-2/60 px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-ink-secondary">
-                <Info className="h-3.5 w-3.5 text-brass shrink-0 mt-0.5" />
-                <span>
-                  CAPTCHA is solved automatically against KLERP. If CAPTCHA verification fails or sign-in gets stuck, refresh the page and try again.
-                </span>
-              </div>
+              {error && isCaptchaOrTimeoutError(error) ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-brass bg-brass/15 p-5 space-y-3 shadow-lg transition-all duration-200 scale-[1.01]"
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brass/25 text-brass">
+                      <AlertTriangle className="h-6 w-6" />
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-ink-primary leading-tight">
+                        CAPTCHA Verification Failed
+                      </h3>
+                      <p className="text-sm text-ink-secondary leading-relaxed">
+                        KLERP rejected the automated CAPTCHA check. Please refresh the page and sign in again.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => window.location.reload()}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 py-3 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.99] transition-all"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>Refresh Page &amp; Try Again</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-lg border border-hairline bg-surface-2/60 px-3 py-2 flex items-start gap-2 text-[11px] leading-relaxed text-ink-secondary">
+                  <Info className="h-3.5 w-3.5 text-brass shrink-0 mt-0.5" />
+                  <span>
+                    CAPTCHA is solved automatically against KLERP. If verification fails, refresh the page and try again.
+                  </span>
+                </div>
+              )}
             </form>
           </div>
 

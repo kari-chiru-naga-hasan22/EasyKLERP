@@ -34,6 +34,7 @@ export const TTL = {
   PERMANENT: Infinity,
   PROFILE_OR_CATALOG: 7 * 24 * 60 * 60 * 1000, // 7 days (student profile rarely changes)
   CATALOG: 24 * 60 * 60 * 1000,                // 24 hours
+  COURSES: 3 * 60 * 60 * 1000,                 // 3 hours (handouts & internals rarely change minute-to-minute)
   STANDARD_MODULE: 30 * 60 * 1000,              // 30 minutes
   CURRENT_TERM_FAST: 10 * 60 * 1000,            // 10 minutes (attendance, timetable)
 } as const;
@@ -50,8 +51,9 @@ export function getModuleTTL(moduleName: string, isPastTerm = false): number {
     case "attendance":
     case "timetable":
       return TTL.CURRENT_TERM_FAST;
-    case "cgpa":
     case "courses":
+      return TTL.COURSES;
+    case "cgpa":
     case "exams":
     case "fees":
     case "counselling":

@@ -242,8 +242,8 @@ async def bootstrap(
             profile_summary = results[2]
         else:
             profile_summary = {
-                "name": "KARI CHIRU NAGA HASAN",
-                "university_id": client.username or "2400040466",
+                "name": client.username or "Student",
+                "university_id": client.username or "",
                 "photo_url": "/api/profile/photo",
             }
 
@@ -400,6 +400,35 @@ async def bootstrap(
     return result
 
 
+def _compress_profile_photo(data: bytes, mime: str) -> tuple[bytes, str]:
+    """Resize and JPEG-compress student profile photo to max 256x256 (<25 kB) on the fly."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return data, mime
+
+    try:
+        img = Image.open(io.BytesIO(data))
+        if img.mode in ("RGBA", "LA", "P"):
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            if img.mode == "P":
+                img = img.convert("RGBA")
+            bg.paste(img, mask=img.split()[-1] if "A" in img.mode else None)
+            img = bg
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+
+        img.thumbnail((256, 256), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=80, optimize=True)
+        compressed = out.getvalue()
+        if compressed and len(compressed) < len(data):
+            return compressed, "image/jpeg"
+        return data, mime
+    except Exception:
+        return data, mime
+
+
 @app.get("/api/photo")
 @app.get("/api/profile/photo")
 async def api_profile_photo(
@@ -408,8 +437,9 @@ async def api_profile_photo(
     uid: str = Query(default=""),
 ):
     """
-    Serve authenticated student's profile photo with strict no-store/Vary: Cookie headers
-    so neither browser disk cache nor Vercel CDN ever leaks photos across accounts.
+    Serve authenticated student's compressed profile photo (<25 kB) with strict
+    no-store/Vary: Cookie headers so neither browser disk cache nor Vercel CDN ever
+    leaks photos across accounts.
     """
     client = KLERPClient(request, response)
     req_uid = uid.strip()
@@ -423,9 +453,10 @@ async def api_profile_photo(
 
     if photo:
         mime, data = photo
+        out_bytes, out_mime = _compress_profile_photo(data, mime)
         return Response(
-            content=data,
-            media_type=mime,
+            content=out_bytes,
+            media_type=out_mime,
             headers={
                 "Cache-Control": "private, no-store, no-cache, must-revalidate",
                 "Pragma": "no-cache",

@@ -14,6 +14,10 @@ import {
   saveAcademicCalendarConfig,
   type AcademicCalendarConfig,
 } from "@/lib/academicCalendar";
+import {
+  deriveDynamicSemesterBoundaries,
+  forecastSemesterAttendance,
+} from "@/lib/semesterEngine";
 import type { AttendanceSubject, TcbrMode, TimetableResponse, TermDefaults } from "@/lib/types";
 
 interface AttendancePageProps {
@@ -187,6 +191,39 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     (s) => s.modes.all_tcbr.percentage > s.modes.official.percentage
   ).length;
 
+  const [customLastWorkingDay, setCustomLastWorkingDay] = useState<string>("");
+  const [extraHolidaysCount, setExtraHolidaysCount] = useState<number>(0);
+  const [showForecastAdjust, setShowForecastAdjust] = useState(false);
+
+  const dynamicBoundaries = useMemo(
+    () =>
+      deriveDynamicSemesterBoundaries({
+        yearLabel: selectedYearLabel || calendarConfig.academicYear || "",
+        semLabel: selectedSemLabel || calendarConfig.semesterLabel || "",
+        calendarConfig,
+      }),
+    [selectedYearLabel, selectedSemLabel, calendarConfig]
+  );
+
+  const semesterForecast = useMemo(
+    () =>
+      forecastSemesterAttendance({
+        subjects: displaySubjects,
+        weeklyTimetable: timetable?.weekly,
+        boundaries: dynamicBoundaries,
+        holidays: calendarConfig.holidays || [],
+        tcbrMode,
+        customLastWorkingDay: customLastWorkingDay || undefined,
+        extraHolidaysCount,
+      }),
+    [displaySubjects, timetable?.weekly, dynamicBoundaries, calendarConfig.holidays, tcbrMode, customLastWorkingDay, extraHolidaysCount]
+  );
+
+  const forecastByCode = useMemo(
+    () => new Map(semesterForecast.subjects.map((f) => [f.course_code.trim().toUpperCase(), f])),
+    [semesterForecast.subjects]
+  );
+
   return (
     <div className="space-y-6">
       {/* Recent Attendance Updates (Live Diff) */}
@@ -336,6 +373,83 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
         </div>
       </div>
 
+      {/* Auto-Derived Semester Forecast Strip */}
+      {displaySubjects.length > 0 && (
+        <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald">
+                <Calendar className="h-3.5 w-3.5" />
+                <span>Auto Semester Forecast</span>
+              </span>
+              <span className="text-ink-secondary">
+                Working Days Left:{" "}
+                <strong className="text-ink-primary">{semesterForecast.estimatedRemainingWorkingDays}</strong>
+              </span>
+              <span className="text-ink-secondary">
+                Est. Holidays:{" "}
+                <strong className="text-brass">{semesterForecast.estimatedHolidaysLeft}</strong>
+              </span>
+              <span className="text-ink-secondary">
+                Factor:{" "}
+                <strong className="text-ink-primary">
+                  {Math.round(semesterForecast.empiricalWorkingFactor * 100)}%
+                </strong>
+              </span>
+              <span className="text-ink-secondary">
+                Last Day:{" "}
+                <strong className="text-ink-primary">
+                  {formatShortDate(customLastWorkingDay || dynamicBoundaries.lastWorkingDay)}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowForecastAdjust((v) => !v)}
+              className="rounded-md border border-hairline bg-surface-2 px-2.5 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary transition-colors"
+            >
+              {showForecastAdjust ? "Hide Adjust" : "Adjust Last Day / Holidays"}
+            </button>
+          </div>
+          {showForecastAdjust && (
+            <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-hairline text-xs font-mono">
+              <label className="flex items-center gap-1.5 text-ink-secondary">
+                <span>Last Working Day:</span>
+                <input
+                  type="date"
+                  value={customLastWorkingDay || dynamicBoundaries.lastWorkingDay}
+                  onChange={(e) => setCustomLastWorkingDay(e.target.value)}
+                  className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink-primary"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-ink-secondary">
+                <span>Extra Holidays:</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30}
+                  value={extraHolidaysCount}
+                  onChange={(e) => setExtraHolidaysCount(Math.max(0, Number(e.target.value) || 0))}
+                  className="w-16 rounded border border-hairline bg-canvas px-2 py-1 text-center text-xs text-ink-primary"
+                />
+              </label>
+              {(customLastWorkingDay || extraHolidaysCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomLastWorkingDay("");
+                    setExtraHolidaysCount(0);
+                  }}
+                  className="text-[11px] text-brass underline"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Subject Master-Detail Inspector List */}
       <div className="space-y-3">
         {displaySubjects.map((subj) => {
@@ -416,6 +530,18 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                     <span>Raw: {m.raw_percentage.toFixed(2)}%</span>
                     <span>·</span>
                     <span>TCBR: {m.tcbr}h</span>
+                    {(() => {
+                      const fc = forecastByCode.get(subj.course_code.trim().toUpperCase());
+                      if (!fc || fc.estimatedRemainingWeightedDenom <= 0) return null;
+                      return (
+                        <>
+                          <span>·</span>
+                          <span className="text-emerald">
+                            Max Final: {fc.maxPossibleFinalPct}% · {fc.maxSafeBunks85} Safe Bunks
+                          </span>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 

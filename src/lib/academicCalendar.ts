@@ -8,6 +8,12 @@
  * Plus Summer Term for all tracks.
  */
 
+import {
+  deriveDynamicSemesterBoundaries,
+  generateRecurringHolidays,
+  parseAcademicYearSpan,
+} from "./semesterEngine";
+
 export interface HolidayItem {
   id: string;
   date: string; // YYYY-MM-DD
@@ -719,13 +725,18 @@ export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
 const STORAGE_PREFIX = "easyklerp_academic_calendar_v2:";
 
 export function getAcademicCalendarConfig(
-  termKey = "2026-2027|Even Sem",
+  termKey = "",
   trackId = "ug_sem_y3_y4"
 ): AcademicCalendarConfig {
-  const compositeKey = `${trackId}:${termKey}`;
+  const [y1, y2] = parseAcademicYearSpan(termKey);
+  const ayLabel = `${y1}-${y2}`;
+  const semPart = termKey.includes("|") ? termKey.split("|").slice(-1)[0].trim() : "";
+  const effectiveKey = termKey || `${ayLabel}|Even Sem`;
+
+  const compositeKey = `${trackId}:${effectiveKey}`;
   try {
     const raw = localStorage.getItem(`${STORAGE_PREFIX}${compositeKey}`) ||
-      localStorage.getItem(`${STORAGE_PREFIX}${termKey}`);
+      localStorage.getItem(`${STORAGE_PREFIX}${effectiveKey}`);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.classworkStart && parsed.lastInstructionDay) {
@@ -733,48 +744,67 @@ export function getAcademicCalendarConfig(
       }
     }
   } catch {
-    // Fall back to built-in track definition
+    // Fall back to built-in track or dynamic derivation
   }
 
   const track = TRACK_REGISTRY[trackId] || TRACK_REGISTRY.ug_sem_y3_y4;
   const terms = track.terms;
 
-  // Find matching term in registry
+  // Find matching term in registry ONLY when the requested academic year matches
   let matchedTerm = null;
-  const targetClean = termKey.toLowerCase();
-  for (const [tName, tVal] of Object.entries(terms)) {
-    if (
-      targetClean.includes(tName.toLowerCase()) ||
-      tVal.termKey.toLowerCase() === targetClean ||
-      (targetClean.includes("even") && tName === "Even Sem") ||
-      (targetClean.includes("odd") && tName === "Odd Sem") ||
-      (targetClean.includes("summer") && tName === "Summer Term") ||
-      (targetClean.includes("t5") && tName === "Trimester-5") ||
-      (targetClean.includes("t2") && tName === "Trimester-2")
-    ) {
-      matchedTerm = tVal;
-      break;
+  if (ayLabel === "2026-2027") {
+    const targetClean = effectiveKey.toLowerCase();
+    for (const [tName, tVal] of Object.entries(terms)) {
+      if (
+        targetClean.includes(tName.toLowerCase()) ||
+        tVal.termKey.toLowerCase() === targetClean ||
+        (targetClean.includes("even") && tName === "Even Sem") ||
+        (targetClean.includes("odd") && tName === "Odd Sem") ||
+        (targetClean.includes("summer") && tName === "Summer Term") ||
+        (targetClean.includes("t5") && tName === "Trimester-5") ||
+        (targetClean.includes("t2") && tName === "Trimester-2")
+      ) {
+        matchedTerm = tVal;
+        break;
+      }
     }
   }
 
-  if (!matchedTerm) {
-    matchedTerm = terms["Even Sem"] || terms["Trimester-5"] || terms["Trimester-2"] || Object.values(terms)[0];
+  if (matchedTerm) {
+    return {
+      termKey: matchedTerm.termKey,
+      trackId: track.trackId,
+      trackLabel: track.trackLabel,
+      shortLabel: track.shortLabel,
+      academicYear: ayLabel,
+      semesterLabel: matchedTerm.semesterLabel,
+      classworkStart: matchedTerm.classworkStart,
+      lastInstructionDay: matchedTerm.lastInstructionDay,
+      detentionDate: matchedTerm.detentionDate,
+      endExamsStart: matchedTerm.endExamsStart,
+      endExamsEnd: matchedTerm.endExamsEnd,
+      exclusions: JSON.parse(JSON.stringify(matchedTerm.exclusions)),
+      holidays: JSON.parse(JSON.stringify(PUBLIC_HOLIDAYS_2026_27)),
+    };
   }
 
+  // Zero-maintenance dynamic fallback for any future or past academic year (2027-2028, 2028-2029, etc.)
+  const derived = deriveDynamicSemesterBoundaries({
+    yearLabel: ayLabel,
+    semLabel: semPart || (effectiveKey.toLowerCase().includes("odd") ? "Odd Sem" : effectiveKey.toLowerCase().includes("summer") ? "Summer Term" : "Even Sem"),
+  });
   return {
-    termKey: matchedTerm.termKey,
+    termKey: `${ayLabel}|${track.trackId}|${derived.semesterLabel}`,
     trackId: track.trackId,
     trackLabel: track.trackLabel,
     shortLabel: track.shortLabel,
-    academicYear: "2026-2027",
-    semesterLabel: matchedTerm.semesterLabel,
-    classworkStart: matchedTerm.classworkStart,
-    lastInstructionDay: matchedTerm.lastInstructionDay,
-    detentionDate: matchedTerm.detentionDate,
-    endExamsStart: matchedTerm.endExamsStart,
-    endExamsEnd: matchedTerm.endExamsEnd,
-    exclusions: JSON.parse(JSON.stringify(matchedTerm.exclusions)),
-    holidays: JSON.parse(JSON.stringify(PUBLIC_HOLIDAYS_2026_27)),
+    academicYear: ayLabel,
+    semesterLabel: derived.semesterLabel,
+    classworkStart: derived.semesterStartDate,
+    lastInstructionDay: derived.lastWorkingDay,
+    endExamsStart: derived.endSemExamDate,
+    exclusions: [],
+    holidays: generateRecurringHolidays(y1, y2),
   };
 }
 

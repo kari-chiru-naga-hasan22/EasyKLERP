@@ -261,15 +261,18 @@ async def fetch_attendance(
     if not sem_options:
         sem_options = list(FALLBACK_SEMESTERS)
 
-    # 2. Resolve target term
+    # 2. Resolve target term dynamically from live KLERP dropdown options
     target_year = str(year_id).strip()
-    if not target_year:
+    if not target_year and year_options:
+        from datetime import datetime as _dt
+        cur_yr = _dt.now().year
+        cur_ay = f"{cur_yr}-{cur_yr + 1}" if _dt.now().month >= 6 else f"{cur_yr - 1}-{cur_yr}"
         for opt in year_options:
-            if "2026" in opt["label"]:
+            if cur_ay in opt["label"] or str(cur_yr) in opt["label"]:
                 target_year = opt["id"]
                 break
         if not target_year:
-            target_year = "29"
+            target_year = year_options[0]["id"]
 
     target_sem = str(sem_id).strip()
     if not target_sem:

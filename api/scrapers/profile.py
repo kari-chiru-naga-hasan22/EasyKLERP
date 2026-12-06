@@ -144,13 +144,11 @@ def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any
         if m_id:
             summary["university_id"] = m_id.group(1)
 
-    # 6. Fallback defaults for authenticated KLERP student
+    # 6. Fallback defaults for authenticated KLERP student (no hardcoded personal ID/date)
     if not summary["name"] or summary["name"].lower() in ("name:", "name"):
-        summary["name"] = "KARI CHIRU NAGA HASAN"
+        summary["name"] = clean_text(client_username) or "Student"
     if not summary["university_id"]:
-        summary["university_id"] = "2400040466"
-    if not summary["admission_date"]:
-        summary["admission_date"] = "19-08-2024"
+        summary["university_id"] = clean_text(client_username) or ""
 
     return summary
 

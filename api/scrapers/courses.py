@@ -687,7 +687,7 @@ async def fetch_courses_and_internals(
                     if comp_label and href:
                         detail_tasks.append((code, comp_label, href))
 
-    sem = asyncio.Semaphore(12)
+    sem = asyncio.Semaphore(10)
 
     async def _fetch_detail(code: str, label: str, url: str):
         async with sem:
