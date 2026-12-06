@@ -18,8 +18,8 @@ const GRADE_INTERNAL_FLOORS = [
 
 const COLUMN_CARDS = [
   {
-    name: "COURSE & HIGH LEVERAGE",
-    desc: "Your registered KLERP subjects. HIGH LEVERAGE highlights ≥4-credit courses where a +1 grade jump moves your SGPA much faster than a 2-credit course.",
+    name: "COURSE & High Credit",
+    desc: "Your registered KLERP subjects. High Credit highlights ≥4-credit courses where a +1 grade jump moves your SGPA much faster than a 2-credit course.",
   },
   {
     name: "CREDITS",
@@ -27,19 +27,19 @@ const COLUMN_CARDS = [
   },
   {
     name: "TARGET GRADE",
-    desc: "The planned grade (O=10 down to P=4). Auto-chosen by the solver or manually editable per row.",
+    desc: "The planned grade (O=10 down to P=4). Auto-chosen by the solver or manually editable per row or mobile card.",
   },
   {
-    name: "MIN INTERNAL",
+    name: "MIN INTERNAL (Mobile: Min Int)",
     desc: "Your constant target benchmark for the selected grade (Target % × Internal Max, e.g. 85% of 60 = 51/60). Stays fixed all semester so you always know the ideal internal pace.",
   },
   {
-    name: "INTERNAL GAINED",
-    desc: "Live internal marks fetched from KLERP. '• All filled' means all internal components summing to 60/60 (or 50/50) are published; 'X/60 filled' means some components are still pending.",
+    name: "INTERNAL GAINED (Mobile: Gained)",
+    desc: "Live internal marks fetched from KLERP. 'All filled' means all internal components summing to 60/60 (or 50/50) are published; 'X/60 filled' means some components are still pending.",
   },
   {
-    name: "MIN EXTERNAL (Two-Phase)",
-    desc: "Before 60/60 filled: uses MIN INTERNAL (no false Unreachable warnings mid-sem). Once All filled: locks onto INTERNAL GAINED (Total Target − Internal Gained). Always enforces ≥40% external pass (16/40 or 20/50); '>40 (Unreachable)' means even 40/40 external cannot hit that cutoff.",
+    name: "MIN EXTERNAL (Mobile: Min Ext · Two-Phase)",
+    desc: "Before 60/60 filled: uses MIN INTERNAL (no false Unreachable warnings mid-sem). Once All filled: locks onto INTERNAL GAINED (Total Target − Internal Gained). Always enforces ≥40% external pass (16/40 or 20/50); '>40 Unreachable' means even 40/40 external cannot hit that cutoff.",
   },
   {
     name: "TOTAL TARGET",
@@ -49,28 +49,24 @@ const COLUMN_CARDS = [
 
 const CONTROL_ITEMS = [
   {
-    name: "60/40 | 50/50",
+    name: "Customize Menu",
+    desc: "Opens planner controls for 60/40 vs 50/50 split mode, Re-Auto-Balance, Unlock credits, Cutoffs (≥7.5–9.0), and + Add Course — keeping the main view clean on phones and laptops.",
+  },
+  {
+    name: "60/40 | 50/50 (Inside Customize)",
     desc: "Switches the Internal / External split (auto-matched from Course Handout evaluation plans when available; changes the O internal minimum to 40/50 in 50/50 mode).",
   },
   {
-    name: "Re-Auto-Balance",
-    desc: "Clears manual grade overrides and re-solves the optimal reachable plan for your Target SGPA.",
+    name: "Re-Auto-Balance & Reset",
+    desc: "Re-Auto-Balance (inside Customize) clears manual overrides and re-solves for your Target SGPA. Reset in the planner header restores all live KLERP credits, removed/added courses, and grades.",
   },
   {
-    name: "Unlock credits",
-    desc: "Lets you edit official credits temporarily for hypothetical what-if scenarios.",
-  },
-  {
-    name: "Reset",
-    desc: "Restores all live KLERP credits, removed/added courses, and auto-balanced grades.",
-  },
-  {
-    name: "Cutoffs (≥7.5, ≥8.0, ≥8.5, ≥9.0)",
-    desc: "Live milestone badges showing which cumulative CGPA thresholds your New Overall CGPA clears (green checkmark = cleared).",
+    name: "Unlock credits & Cutoffs (Inside Customize)",
+    desc: "Unlock credits lets you temporarily edit official credits for what-if tests. Cutoffs shows live badges for cumulative CGPA milestones (≥7.5, ≥8.0, ≥8.5, ≥9.0).",
   },
   {
     name: "Achieved vs Target SGPA",
-    desc: "Target is what you ask for; Achieved (= Projected Sem SGPA) is the exact credit-weighted SGPA of the grades in the table. It can sit slightly above Target (integer grade points) or below Target if filled internals cap subjects.",
+    desc: "Target is what you ask for; Achieved (= Projected Sem SGPA) is the exact credit-weighted SGPA of the grades shown. It can sit slightly above Target (integer grade points) or below Target if filled internals cap subjects.",
   },
   {
     name: "NEW OVERALL CGPA, Equivalent %, total cr",
@@ -78,7 +74,7 @@ const CONTROL_ITEMS = [
   },
   {
     name: "Trash Icon & + Add Course",
-    desc: "Temporarily exclude a subject from simulation or test adding a hypothetical course.",
+    desc: "Exclude a subject from simulation with the trash icon, or add a hypothetical course inside the Customize menu.",
   },
 ];
 
@@ -99,18 +95,18 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-6 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-6 backdrop-blur-sm"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="grade-planner-guide-title"
     >
       <div
-        className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-hairline-strong bg-surface-1 text-ink-primary shadow-2xl"
+        className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-hairline-strong bg-surface-1 text-ink-primary shadow-2xl pb-[env(safe-area-inset-bottom)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Modal Header */}
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-hairline bg-surface-1/95 px-5 py-4 backdrop-blur-md">
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-hairline bg-surface-1/95 px-4 sm:px-5 py-3.5 sm:py-4 backdrop-blur-md">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald/15 text-emerald">
               <BookOpen className="h-4 w-4" />
@@ -131,13 +127,13 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close guide"
-            className="rounded-lg border border-hairline bg-surface-2 p-2 text-ink-secondary hover:text-ink-primary transition-colors shrink-0"
+            className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-2 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-2 text-ink-secondary hover:text-ink-primary transition-colors shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-6 text-xs leading-relaxed">
+        <div className="p-4 sm:p-6 space-y-6 text-xs leading-relaxed">
           {/* Section 1: Featured Callout — 10.00 vs 8.42 */}
           <section className="rounded-xl border border-brass/40 bg-brass/10 p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center gap-2">
@@ -232,12 +228,12 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
                 {
                   step: "02",
                   title: "Review Auto-Balanced Grades",
-                  body: "The solver upgrades HIGH LEVERAGE (≥4 cr) courses first while capping finalized subjects that cannot reach higher grades.",
+                  body: "The solver upgrades High Credit (≥4 cr) courses first while capping finalized subjects that cannot reach higher grades.",
                 },
                 {
                   step: "03",
                   title: "Simulate Freely",
-                  body: "Override any TARGET GRADE dropdown, add/delete courses, or hit Re-Auto-Balance / Reset anytime. 100% local — never edits KLERP.",
+                  body: "Override any Target Grade dropdown, open Customize to adjust split mode / add courses, or hit Reset anytime. 100% local — never edits KLERP.",
                 },
               ].map((item) => (
                 <div

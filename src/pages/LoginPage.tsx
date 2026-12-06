@@ -151,12 +151,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const previewCeil = previewCon > 0 ? Math.ceil(previewRaw) : 0;
 
   return (
-    <div className="min-h-screen bg-canvas text-ink-primary flex flex-col items-center justify-center p-4 lg:p-10">
-      {/* Top Middle Space: Centered "Made by Sunny" Signature Credit */}
-      <div className="w-full max-w-6xl flex justify-center pb-4 lg:pb-6 no-print">
-        <MadeBySunnyBadge />
-      </div>
-
+    <div className="min-h-[100dvh] overflow-x-hidden bg-canvas text-ink-primary flex flex-col items-center justify-center p-4 lg:p-10">
       <div className="grid w-full max-w-6xl grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* Left Architectural & Interactive Formula Panel */}
         <div className="lg:col-span-7 hairline-grid flex flex-col justify-between rounded-2xl border border-hairline bg-surface-1 p-7 lg:p-10">
@@ -307,7 +302,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                  className="w-full min-h-[44px] rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 font-mono text-base sm:text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                 />
               </div>
 
@@ -320,7 +315,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                  className="w-full min-h-[44px] rounded-lg border border-hairline-strong bg-canvas px-3.5 py-2.5 text-base sm:text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                 />
               </div>
 
@@ -373,7 +368,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                       value={captcha}
                       onChange={(e) => setCaptcha(e.target.value)}
                       placeholder="Enter captcha characters"
-                      className="w-full rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 font-mono text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                      className="w-full min-h-[44px] rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 font-mono text-base sm:text-sm text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
                     />
                   </div>
                 )}
@@ -401,7 +396,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald px-4 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50 transition-opacity"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald px-4 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50 transition-opacity"
               >
                 <span>{submitting ? "Signing in to KLERP..." : "Sign In"}</span>
                 <ArrowRight className="h-4 w-4" />
@@ -428,7 +423,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                   <button
                     type="button"
                     onClick={() => window.location.reload()}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 py-3 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.99] transition-all"
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brass px-4 py-3 text-sm font-bold text-canvas hover:opacity-90 active:scale-[0.99] transition-all"
                   >
                     <RefreshCw className="h-4 w-4" />
                     <span>Refresh Page &amp; Try Again</span>
@@ -449,13 +444,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
             <button
               type="button"
               onClick={() => onSuccess(true)}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-2 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-brass/60 transition-colors"
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-2 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-brass/60 transition-colors"
             >
               <Play className="h-3.5 w-3.5 text-brass" />
               <span>Enter Demo Mode (Offline Preview with Real Math)</span>
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Centered "Made by Sunny" lockup cleanly beneath login grid */}
+      <div className="w-full max-w-6xl flex justify-center pt-5 pb-2 no-print">
+        <MadeBySunnyBadge />
       </div>
     </div>
   );

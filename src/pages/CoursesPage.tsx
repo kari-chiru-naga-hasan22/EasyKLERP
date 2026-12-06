@@ -114,7 +114,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
             return (
               <div
                 key={course.course_code}
-                className="rounded-xl border border-hairline bg-surface-1 p-5 flex flex-col justify-between"
+                className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -131,8 +131,9 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                     </div>
                     {course.handout_url && (
                       <button
+                        type="button"
                         onClick={() => setActiveHandout(course)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-2 px-3 py-1.5 text-xs font-medium text-ink-primary hover:border-emerald/60 transition-colors shrink-0"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-2 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-xs font-medium text-ink-primary hover:border-emerald/60 transition-colors shrink-0"
                       >
                         <FileText className="h-3.5 w-3.5 text-emerald" />
                         <span>Handout</span>
@@ -177,10 +178,11 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
 
                   {/* Expand Component Breakdown */}
                   <button
+                    type="button"
                     onClick={() =>
                       setExpanded((p) => ({ ...p, [course.course_code]: !p[course.course_code] }))
                     }
-                    className="mt-3 flex w-full items-center justify-between text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                    className="mt-3 flex w-full items-center justify-between min-h-[44px] sm:min-h-0 py-1 text-xs font-medium text-ink-secondary hover:text-ink-primary"
                   >
                     <span className="font-mono">
                       {course.components.length} Evaluation Components
@@ -266,7 +268,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                             [course.course_code]: !p[course.course_code],
                           }))
                         }
-                        className="flex w-full items-center justify-between text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                        className="flex w-full items-center justify-between min-h-[44px] sm:min-h-0 py-1 text-xs font-medium text-ink-secondary hover:text-ink-primary"
                       >
                         <span className="font-mono text-[11px]">
                           Evaluation Plan ({course.evaluation_plan.internal_max} Int /{" "}

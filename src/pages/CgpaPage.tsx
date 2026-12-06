@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw, BookOpen, ChevronDown, ChevronUp, HelpCircle } from "lucide-react";
+import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw, BookOpen, ChevronDown, ChevronUp, HelpCircle, SlidersHorizontal } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { GradePlannerGuideModal } from "@/components/GradePlannerGuideModal";
 import { usePrivacy } from "@/context/PrivacyContext";
@@ -74,7 +74,7 @@ const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, a
       {open && (
         <span
           role="tooltip"
-          className={`absolute bottom-full mb-1.5 z-30 w-52 max-w-[75vw] rounded-lg border border-hairline-strong bg-surface-1 px-2.5 py-2 text-[10px] font-sans font-normal normal-case tracking-normal text-ink-secondary shadow-xl leading-relaxed pointer-events-none ${
+          className={`absolute bottom-full mb-1.5 z-30 w-56 max-w-[min(14rem,calc(100vw-2rem))] rounded-lg border border-hairline-strong bg-surface-1 px-2.5 py-2 text-[10px] font-sans font-normal normal-case tracking-normal text-ink-secondary shadow-xl leading-relaxed pointer-events-none ${
             align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"
           }`}
         >
@@ -105,6 +105,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const [defaultSplit, setDefaultSplit] = useState<"60/40" | "50/50">("60/40");
   const [manualGrades, setManualGrades] = useState<Record<string, KlGrade>>({});
   const [guideOpen, setGuideOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [capBreakdownOpen, setCapBreakdownOpen] = useState(false);
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [simulateCompletedAnyway, setSimulateCompletedAnyway] = useState(false);
@@ -750,83 +751,49 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-hairline">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <Sparkles className="h-4 w-4 text-brass" />
+              <Sparkles className="h-4 w-4 text-brass shrink-0" />
               <h2 className="font-display text-base font-semibold text-ink-primary">
                 Current Semester &ldquo;What-If&rdquo; Grade Planner
               </h2>
-              <span className="rounded-md border border-emerald/35 bg-emerald/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald tabular-nums">
-                Total: {formatCredits(whatIfProj.semCredits)} credits
+              <span className="font-mono text-xs text-ink-secondary tabular-nums">
+                · {formatCredits(whatIfProj.semCredits)} cr
               </span>
             </div>
-            <p className="text-[11px] text-ink-secondary mt-0.5">
-              Pick a Target SGPA to auto-balance grades &amp; compute minimum Internal/External marks, or override individual grades manually.
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Pick a Target SGPA to balance grades &amp; compute Min Internal / Min External marks.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* 60/40 vs 50/50 Split Toggle */}
-            <div className="inline-flex rounded-md border border-hairline bg-surface-2 p-0.5 font-mono text-[10px]">
-              {(["60/40", "50/50"] as const).map((sp) => (
-                <button
-                  key={sp}
-                  type="button"
-                  onClick={() => setDefaultSplit(sp)}
-                  className={`rounded px-2 py-1 transition-colors ${
-                    defaultSplit === sp
-                      ? "bg-emerald text-canvas font-bold"
-                      : "text-ink-secondary hover:text-ink-primary"
-                  }`}
-                >
-                  {sp}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setManualGrades({});
-                const nextCourses = buildOfficialWhatIfList([]);
-                const nextSolved = solveGradesForTargetSgpa(
-                  nextCourses.map((wc) => ({
-                    course_code: wc.course_code,
-                    course_name: wc.course_name,
-                    credits: wc.credits,
-                  })),
-                  targetSemSgpa,
-                  splitCfg
-                );
-                const map = new Map(
-                  nextSolved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
-                );
-                setWhatIfCourses(
-                  nextCourses.map((wc) => ({
-                    ...wc,
-                    grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
-                  }))
-                );
-              }}
-              className="inline-flex items-center gap-1 rounded-md border border-emerald/40 bg-emerald/10 px-2 py-1 font-mono text-[10px] font-semibold text-emerald hover:bg-emerald/20 active:scale-95 transition-all"
-              title="Re-auto-balance grades to hit Target SGPA"
+              onClick={() => setGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-brass/50 bg-brass/15 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] font-semibold text-brass hover:bg-brass/25 active:scale-95 transition-all"
+              title="Open complete guide for Target SGPA & Grade Planner"
             >
-              <Target className="h-3 w-3" />
-              <span>Re-Auto-Balance</span>
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>How It Works</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setUnlockCredits((u) => !u)}
-              className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] transition-colors ${
-                unlockCredits
-                  ? "border-brass/50 bg-brass/15 text-brass"
-                  : "border-hairline bg-surface-2 text-ink-secondary hover:text-ink-primary"
+              onClick={() => setCustomizeOpen((v) => !v)}
+              aria-expanded={customizeOpen}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] font-medium transition-colors ${
+                customizeOpen
+                  ? "border-emerald/50 bg-emerald/10 text-emerald"
+                  : "border-hairline bg-surface-2 text-ink-primary hover:border-emerald/40"
               }`}
-              title="Unlock official KLERP credits for hypothetical editing"
+              title="Split mode, Re-Auto-Balance, Unlock credits, Cutoffs & Add Course"
             >
-              {unlockCredits ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-              <span>{unlockCredits ? "Credits Unlocked" : "Unlock credits"}</span>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Customize</span>
+              {customizeOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
             </button>
+
             <button
               type="button"
               onClick={() => {
@@ -834,49 +801,149 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                 setManualGrades({});
                 setWhatIfCourses(buildOfficialWhatIfList([]));
               }}
-              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] text-ink-secondary hover:text-ink-primary"
               title="Reset grades and official KLERP credits"
             >
-              <RotateCcw className="h-3 w-3" />
+              <RotateCcw className="h-3.5 w-3.5" />
               <span>Reset</span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              className="inline-flex items-center gap-1 rounded-md border border-brass/50 bg-brass/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-brass hover:bg-brass/25 active:scale-95 transition-all"
-              title="Open complete guide for Target SGPA & Grade Planner"
-            >
-              <BookOpen className="h-3 w-3" />
-              <span>How It Works</span>
-            </button>
-
-            {/* Placement Cutoff Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
-            <span className="text-ink-muted mr-1 inline-flex items-center">
-              Cutoffs
-              <InfoTip text="Live milestone checks showing which cumulative CGPA thresholds your New Overall CGPA clears." />
-              :
-            </span>
-            {[7.5, 8.0, 8.5, 9.0].map((cutoff) => {
-              const met = whatIfProj.newCgpa >= cutoff;
-              return (
-                <span
-                  key={cutoff}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${
-                    met
-                      ? "border-status-safe/40 bg-status-safe/10 text-status-safe"
-                      : "border-hairline bg-canvas text-ink-muted"
-                  }`}
-                >
-                  {met && <CheckCircle2 className="h-3 w-3" />}
-                  ≥{cutoff.toFixed(1)}
-                </span>
-              );
-            })}
-          </div>
           </div>
         </div>
+
+        {/* Collapsible Customize Drawer (Split Mode, Re-Auto-Balance, Unlock Credits, Cutoffs, Add Course) */}
+        {customizeOpen && (
+          <div className="rounded-xl border border-hairline bg-canvas p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-0.5 font-mono text-xs">
+                  {(["60/40", "50/50"] as const).map((sp) => (
+                    <button
+                      key={sp}
+                      type="button"
+                      onClick={() => setDefaultSplit(sp)}
+                      className={`rounded-md px-2.5 py-1.5 min-h-[38px] sm:min-h-0 sm:py-1 transition-colors ${
+                        defaultSplit === sp
+                          ? "bg-emerald text-canvas font-bold"
+                          : "text-ink-secondary hover:text-ink-primary"
+                      }`}
+                    >
+                      {sp}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManualGrades({});
+                    const nextCourses = buildOfficialWhatIfList([]);
+                    const nextSolved = solveGradesForTargetSgpa(
+                      nextCourses.map((wc) => ({
+                        course_code: wc.course_code,
+                        course_name: wc.course_name,
+                        credits: wc.credits,
+                      })),
+                      targetSemSgpa,
+                      splitCfg
+                    );
+                    const map = new Map(
+                      nextSolved.courses.map((sc) => [sc.course_code.trim().toUpperCase(), sc.grade])
+                    );
+                    setWhatIfCourses(
+                      nextCourses.map((wc) => ({
+                        ...wc,
+                        grade: map.get(wc.course_code.trim().toUpperCase()) || wc.grade,
+                      }))
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 font-mono text-[11px] font-semibold text-emerald hover:bg-emerald/20 transition-colors"
+                  title="Re-auto-balance grades to hit Target SGPA"
+                >
+                  <Target className="h-3.5 w-3.5" />
+                  <span>Re-Auto-Balance</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUnlockCredits((u) => !u)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 font-mono text-[11px] transition-colors ${
+                    unlockCredits
+                      ? "border-brass/50 bg-brass/15 text-brass"
+                      : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
+                  }`}
+                  title="Unlock official KLERP credits for hypothetical editing"
+                >
+                  {unlockCredits ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
+                  <span>{unlockCredits ? "Credits Unlocked" : "Unlock credits"}</span>
+                </button>
+              </div>
+
+              {/* Placement Cutoff Badges */}
+              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                <span className="text-ink-muted mr-1 inline-flex items-center">
+                  Cutoffs
+                  <InfoTip text="Live milestone checks showing which cumulative CGPA thresholds your New Overall CGPA clears." />
+                  :
+                </span>
+                {[7.5, 8.0, 8.5, 9.0].map((cutoff) => {
+                  const met = whatIfProj.newCgpa >= cutoff;
+                  return (
+                    <span
+                      key={cutoff}
+                      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${
+                        met
+                          ? "border-status-safe/40 bg-status-safe/10 text-status-safe"
+                          : "border-hairline bg-surface-1 text-ink-muted"
+                      }`}
+                    >
+                      {met && <CheckCircle2 className="h-3 w-3" />}
+                      ≥{cutoff.toFixed(1)}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* + Add Custom Course */}
+            <form
+              onSubmit={addCustomWhatIfCourse}
+              className="flex flex-wrap items-center gap-2 pt-3 border-t border-hairline text-xs"
+            >
+              <input
+                type="text"
+                value={newCourseCode}
+                onChange={(e) => setNewCourseCode(e.target.value)}
+                placeholder="Code (e.g. 24CS01)"
+                className="w-32 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-base sm:text-xs text-ink-primary focus:border-emerald focus:outline-none"
+                required
+              />
+              <input
+                type="text"
+                value={newCourseName}
+                onChange={(e) => setNewCourseName(e.target.value)}
+                placeholder="Course name (optional)"
+                className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary focus:border-emerald focus:outline-none"
+              />
+              <input
+                type="number"
+                min={1}
+                max={10}
+                step={0.5}
+                value={newCourseCredits}
+                onChange={(e) => setNewCourseCredits(Number(e.target.value) || 3)}
+                className="w-20 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-base sm:text-xs text-center text-ink-primary focus:border-emerald focus:outline-none"
+                title="Credits"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90 transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Course</span>
+              </button>
+            </form>
+          </div>
+        )}
 
         {/* Full-Width Top Summary Grid: Target SGPA Slider + Projected Sem SGPA & New Overall CGPA */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -898,7 +965,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                       setTargetSemSgpa(val);
                       setManualGrades({});
                     }}
-                    className="w-20 rounded border border-hairline bg-surface-1 px-2 py-1 text-right font-mono text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
+                    className="w-24 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-0 sm:w-20 sm:py-1 text-right font-mono text-base sm:text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
                   />
                   <span className="font-mono text-[11px] text-ink-muted tabular-nums inline-flex items-center">
                     Achieved: <strong className="text-emerald ml-1">{whatIfProj.semSgpa.toFixed(2)}</strong>
@@ -1058,8 +1125,16 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
         {/* Full-Width 7-Column Course Table */}
         <div className="space-y-3">
           {effectiveWhatIfCourses.length === 0 ? (
-            <div className="rounded-lg border border-hairline bg-canvas p-6 text-center text-xs text-ink-muted">
-              No active semester courses loaded yet. Add a custom course below to simulate your SGPA &amp; CGPA.
+            <div className="rounded-lg border border-hairline bg-canvas p-6 text-center text-xs text-ink-muted space-y-2">
+              <p>No active semester courses loaded yet. Open Customize to add a custom course and simulate your SGPA &amp; CGPA.</p>
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3 py-2 min-h-[44px] sm:min-h-0 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add Custom Course</span>
+              </button>
             </div>
           ) : (
             <>
@@ -1070,7 +1145,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                     <tr className="border-b border-hairline font-mono text-[10px] uppercase text-ink-muted">
                       <th className="py-2 pr-2 font-medium">
                         Course
-                        <InfoTip text="HIGH LEVERAGE highlights ≥4-credit courses where a +1 grade jump moves your SGPA fastest." />
+                        <InfoTip text="High Credit highlights ≥4-credit courses where a +1 grade jump moves your SGPA fastest." />
                       </th>
                       <th className="py-2 px-2 font-medium text-center">
                         Credits
@@ -1119,7 +1194,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                               <span className="font-bold text-brass">{wc.course_code}</span>
                               {isHighLeverage && (
                                 <span className="rounded border border-emerald/40 bg-emerald/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald">
-                                  HIGH LEVERAGE
+                                  High Credit
                                 </span>
                               )}
                               {wc.isPublished && (
@@ -1289,27 +1364,39 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               <div className="md:hidden space-y-2.5 font-mono tabular-nums">
                 {effectiveWhatIfCourses.map((wc, idx) => {
                   const code = wc.course_code.trim().toUpperCase();
+                  const crNum = wc.credits ?? 0;
+                  const isHighLeverage = crNum >= 4;
                   const isZeroCredit = wc.credits === 0;
                   const req = solvedByCode.get(code);
                   const displayGrade: KlGrade = isZeroCredit ? "P" : (req?.grade ?? wc.grade);
                   return (
-                    <div key={`${wc.course_code}-m-${idx}`} className="rounded-lg border border-hairline bg-canvas p-3 space-y-2 text-xs">
-                      <div className="flex items-start justify-between gap-2">
+                    <div key={`${wc.course_code}-m-${idx}`} className="rounded-xl border border-hairline bg-canvas p-3.5 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2.5">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-brass">{wc.course_code}</span>
-                            <span className="text-[10px] text-emerald">
-                              {isZeroCredit ? "0 cr · Non-GPA" : `${formatCredits(wc.credits)} cr`}
-                            </span>
+                            {wc.isPublished && (
+                              <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[9px] text-ink-muted">
+                                Published
+                              </span>
+                            )}
                           </div>
-                          <div className="font-sans text-[11px] text-ink-secondary truncate">{wc.course_name}</div>
+                          <div className="mt-0.5 font-sans text-xs font-medium text-ink-primary truncate">
+                            {wc.course_name}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-ink-muted">
+                            {isZeroCredit
+                              ? "0 cr · Non-GPA"
+                              : `${formatCredits(wc.credits)} cr${isHighLeverage ? " · High Credit" : ""}`}
+                          </div>
                         </div>
                         {isZeroCredit ? (
-                          <span className="rounded border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted shrink-0">
+                          <span className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-2 text-[10px] text-ink-muted shrink-0">
                             Pass (40/100)
                           </span>
                         ) : (
                           <select
+                            aria-label={`Target grade for ${wc.course_code}`}
                             value={displayGrade}
                             onChange={(e) => {
                               const g = e.target.value as KlGrade;
@@ -1323,7 +1410,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                                 prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
                               );
                             }}
-                            className="rounded border border-hairline bg-surface-1 px-2 py-1 text-xs font-bold text-emerald shrink-0"
+                            className="rounded-lg border border-hairline bg-surface-1 px-3 py-2 min-h-[44px] text-base font-bold text-emerald shrink-0 focus:border-emerald focus:outline-none"
                           >
                             {SELECTABLE_GRADES.map((g) => (
                               <option key={g} value={g}>{g}</option>
@@ -1332,28 +1419,62 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                         )}
                       </div>
                       {!isZeroCredit && req && (
-                        <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-hairline text-[11px]">
-                          <div>
-                            <div className="text-[9px] uppercase text-ink-muted">Min Internal</div>
-                            <div className="text-ink-primary">{req.minInternalTarget}/{req.internalMax}</div>
-                          </div>
-                          <div>
-                            <div className="text-[9px] uppercase text-ink-muted">Internal Gained</div>
-                            <div className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary"}>
-                              {req.internalGained !== null ? `${req.internalGained.toFixed(1)}/${req.internalMax}` : `—/${req.internalMax}`}
+                        <>
+                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-[11px]">
+                            <div>
+                              <div className="text-[10px] uppercase text-ink-muted">Min Int</div>
+                              <div className="font-semibold text-ink-primary">
+                                {req.minInternalTarget}/{req.internalMax}
+                              </div>
+                            </div>
+                            <div>
+                              <div className="text-[10px] uppercase text-ink-muted">Gained</div>
+                              <div className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary font-semibold"}>
+                                {req.internalGained !== null ? `${req.internalGained.toFixed(1)}/${req.internalMax}` : `—/${req.internalMax}`}
+                              </div>
+                              <div className={`text-[9px] ${req.isInternalComplete ? "text-emerald" : "text-ink-muted"}`}>
+                                {req.internalGained !== null
+                                  ? req.isInternalComplete
+                                    ? "All filled"
+                                    : `${req.filledInternalWeight}/${req.internalMax} filled`
+                                  : "Not uploaded"}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="text-[10px] uppercase text-ink-muted">Min Ext</div>
+                              <div
+                                className={`font-semibold ${
+                                  req.unreachable
+                                    ? "text-status-danger"
+                                    : req.isMinPassExternal
+                                      ? "text-emerald"
+                                      : "text-brass"
+                                }`}
+                              >
+                                {req.unreachable
+                                  ? `>${req.externalMax} Unreachable`
+                                  : req.isMinPassExternal
+                                    ? `${req.minExternalTarget}/${req.externalMax} Min`
+                                    : `${req.minExternalTarget}/${req.externalMax}`}
+                              </div>
                             </div>
                           </div>
-                          <div>
-                            <div className="text-[9px] uppercase text-ink-muted">Min External</div>
-                            <div className={req.unreachable ? "text-status-danger font-semibold" : "text-brass font-semibold"}>
-                              {req.unreachable ? `>${req.externalMax} (Unreachable)` : `${req.minExternalTarget}/${req.externalMax}`}
-                            </div>
+                          <div className="flex items-center justify-between pt-1.5 border-t border-hairline/60 text-[11px] text-ink-secondary">
+                            <span>
+                              Target: {req.totalTargetMarks}/{req.internalMax + req.externalMax}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWhatIfCourses((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={`Remove ${wc.course_code}`}
+                              className="inline-flex items-center justify-center rounded-lg min-h-[44px] min-w-[44px] -mr-2 text-ink-muted hover:text-status-danger transition-colors"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           </div>
-                          <div>
-                            <div className="text-[9px] uppercase text-ink-muted">Total Target</div>
-                            <div className="text-ink-secondary">{req.totalTargetMarks}/{req.internalMax + req.externalMax}</div>
-                          </div>
-                        </div>
+                        </>
                       )}
                     </div>
                   );
@@ -1361,45 +1482,6 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               </div>
             </>
           )}
-
-          {/* + Add Custom Course */}
-          <form
-            onSubmit={addCustomWhatIfCourse}
-            className="flex flex-wrap items-center gap-2 pt-2 border-t border-hairline text-xs"
-          >
-            <input
-              type="text"
-              value={newCourseCode}
-              onChange={(e) => setNewCourseCode(e.target.value)}
-              placeholder="Code (e.g. 24CS01)"
-              className="w-32 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink-primary focus:border-emerald focus:outline-none"
-              required
-            />
-            <input
-              type="text"
-              value={newCourseName}
-              onChange={(e) => setNewCourseName(e.target.value)}
-              placeholder="Course name (optional)"
-              className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-primary focus:border-emerald focus:outline-none"
-            />
-            <input
-              type="number"
-              min={1}
-              max={10}
-              step={0.5}
-              value={newCourseCredits}
-              onChange={(e) => setNewCourseCredits(Number(e.target.value) || 3)}
-              className="w-16 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-center text-ink-primary focus:border-emerald focus:outline-none"
-              title="Credits"
-            />
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1 rounded-lg bg-emerald px-3 py-1.5 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90 transition-colors"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add Course</span>
-            </button>
-          </form>
         </div>
 
         {/* Compact Collapsible Quick Guide Strip */}
@@ -1408,10 +1490,10 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
             <button
               type="button"
               onClick={() => setQuickGuideOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-ink-secondary hover:text-ink-primary transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 font-mono text-xs sm:text-[11px] font-semibold text-ink-secondary hover:text-ink-primary transition-colors"
             >
               {quickGuideOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              <span>Quick Guide: Why SGPA caps, Two-Phase Min External &amp; Formulas</span>
+              <span>Quick Guide: Why SGPA caps &amp; Two-Phase Min External</span>
             </button>
             <button
               type="button"
@@ -1463,7 +1545,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               placeholder="Search code, course, grade..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-surface-1 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
+              className="w-full rounded-lg border border-hairline bg-surface-1 pl-8 pr-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
             />
           </div>
         </div>

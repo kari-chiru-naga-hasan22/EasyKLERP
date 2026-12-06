@@ -6,6 +6,8 @@ import {
   BookOpen,
   CalendarClock,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   CreditCard,
@@ -25,7 +27,6 @@ import {
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { MorningTriageCard } from "@/components/MorningTriageCard";
-import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
@@ -106,6 +107,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [moreInsightsOpen, setMoreInsightsOpen] = useState(false);
   const { privacyBlur } = usePrivacy();
 
   useEffect(() => {
@@ -186,7 +188,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }, 0) || 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {/* Smart Empty-Term Fallback Notice */}
       {fallbackNotice && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald/30 bg-emerald/10 px-4 py-2.5 text-xs text-ink-primary">
@@ -202,89 +204,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               className="rounded p-1 text-ink-muted hover:text-ink-primary hover:bg-surface-2 transition-colors"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
-        <div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            Academic Telemetry
-          </div>
-          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
-            Command Overview
-          </h1>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap text-xs font-mono text-ink-secondary">
-          {onToggleExamMode && (
-            <button
-              type="button"
-              onClick={onToggleExamMode}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-all active:scale-95 ${
-                isExamModeActive
-                  ? "border-brass/50 bg-brass/15 text-brass font-semibold"
-                  : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
-              }`}
-              title="Preview or toggle Exam Week Dashboard Mode"
-            >
-              <Ticket className="h-3.5 w-3.5" />
-              <span>Exam Mode: {isExamModeActive ? "ON" : "OFF"}</span>
-            </button>
-          )}
-          {onOpenWrapped && (
-            <button
-              type="button"
-              onClick={onOpenWrapped}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 py-1 text-emerald font-semibold hover:bg-emerald/20 active:scale-95 transition-all"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>KL Wrapped</span>
-            </button>
-          )}
-          <span className="rounded border border-hairline bg-surface-1 px-2.5 py-1">
-            Mode:{" "}
-            <strong className="text-ink-primary">
-              {tcbrMode === "official" ? "Official" : tcbrMode === "all_tcbr" ? "All TCBR" : "Raw"}
-            </strong>
-          </span>
-          <span className="rounded border border-hairline bg-surface-1 px-2.5 py-1 tabular-nums">
-            {subjects.length} Subjects
-          </span>
-        </div>
-      </div>
-
-      {/* Recent Attendance Updates (Live Diff) */}
-      {attendanceDiff && attendanceDiff.items.length > 0 && (
-        <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-ink-muted mr-1">
-              Recent Updates
-            </span>
-            {attendanceDiff.items.map((item) => (
-              <span
-                key={item.key}
-                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] tabular-nums ${
-                  item.sentiment === "positive"
-                    ? "border-status-safe/40 bg-status-safe/15 text-status-safe"
-                    : item.sentiment === "negative"
-                    ? "border-status-danger/40 bg-status-danger/15 text-status-danger"
-                    : "border-hairline bg-surface-2 text-ink-primary"
-                }`}
-              >
-                {item.summaryText}
-              </span>
-            ))}
-          </div>
-          {onDismissDiff && (
-            <button
-              type="button"
-              onClick={onDismissDiff}
-              className="inline-flex items-center gap-1 self-end sm:self-auto rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-muted hover:text-ink-primary"
-            >
-              <X className="h-3 w-3" />
-              <span>Dismiss</span>
             </button>
           )}
         </div>
@@ -495,236 +414,79 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         )}
       </div>
 
-      {/* Hero Bento KPI Strip (12-column) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-4">
-        {/* Hero Attendance Gauge Card */}
+      {/* Calm 2-Up Primary Summary Cards (Side-by-Side even on 360px phones) */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        {/* Attendance Summary Card */}
         <button
+          type="button"
           onClick={() => onNavigate("attendance")}
-          className="xl:col-span-4 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex items-center justify-between gap-4"
+          className="min-h-[112px] text-left rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between gap-2"
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-              <span>Weighted Attendance</span>
-              <ArrowUpRight className="h-3.5 w-3.5 text-emerald" />
+          <div className="flex items-center justify-between gap-1 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-ink-muted">
+            <span>Attendance</span>
+            <ArrowUpRight className="h-3.5 w-3.5 text-emerald shrink-0" />
+          </div>
+          <div>
+            <div
+              className={`font-mono text-3xl sm:text-4xl font-extrabold tabular-nums leading-none ${
+                avgStatus === "safe"
+                  ? "text-status-safe"
+                  : avgStatus === "warn"
+                    ? "text-status-warn"
+                    : "text-status-danger"
+              }`}
+            >
+              {avgAttendance}%
             </div>
-            <div className="mt-2 font-display text-lg font-bold text-ink-primary">
-              {subjects.length === 0 ? (
-                <span className="text-ink-secondary">No subjects published yet</span>
-              ) : riskSubjects.length > 0 ? (
-                <span className="text-status-danger">
-                  {riskSubjects.length} below 75% detention risk
-                </span>
-              ) : warnSubjects.length > 0 ? (
-                <span className="text-status-warn">
-                  {warnSubjects.length} condonation (75–84%)
-                </span>
-              ) : (
-                <span className="text-status-safe">All {subjects.length} subjects ≥85% safe</span>
-              )}
-            </div>
-            <div className="mt-1.5 font-mono text-[11px] text-ink-muted">
-              Click for LTPS weights &amp; What-If simulator
+            <div className="mt-1.5 text-[11px] sm:text-xs text-ink-secondary truncate">
+              {subjects.length === 0
+                ? "No subjects yet"
+                : riskSubjects.length > 0
+                  ? `${riskSubjects.length} below 75% risk`
+                  : warnSubjects.length > 0
+                    ? `${warnSubjects.length} in 75–84% zone`
+                    : `All ${subjects.length} safe ≥85%`}
             </div>
           </div>
-          <RadialGauge
-            value={avgAttendance}
-            size={84}
-            strokeWidth={6}
-            status={avgStatus}
-            label={`${avgAttendance}%`}
-            sublabel="AVG"
-          />
         </button>
 
-        {/* Cumulative CGPA */}
+        {/* CGPA Summary Card */}
         <button
+          type="button"
           onClick={() => onNavigate("cgpa")}
-          className="xl:col-span-3 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
+          className="min-h-[112px] text-left rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between gap-2"
         >
-          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-            <span>Cumulative CGPA</span>
-            <Award className="h-4 w-4 text-brass" />
+          <div className="flex items-center justify-between gap-1 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-ink-muted">
+            <span>CGPA</span>
+            <Award className="h-3.5 w-3.5 text-brass shrink-0" />
           </div>
           {!cgpa && loadingModules?.cgpa ? (
-            <div className="mt-3 space-y-2.5 animate-pulse">
-              <div className="h-8 w-24 rounded-md bg-surface-2" />
-              <div className="h-3.5 w-36 rounded bg-surface-2" />
+            <div className="space-y-2 animate-pulse">
+              <div className="h-8 w-20 rounded-md bg-surface-2" />
+              <div className="h-3.5 w-24 rounded bg-surface-2" />
             </div>
           ) : (
-            <>
-              <div className={`mt-3 flex items-baseline gap-2.5 ${privacyBlur ? "privacy-blur" : ""}`}>
-                <span className="font-mono text-3xl font-bold tabular-nums text-ink-primary">
-                  {cgpa ? <AnimatedNumber value={cgpa.overall_cgpa} decimals={2} /> : "—"}
-                </span>
-                <span className="font-mono text-xs text-emerald tabular-nums">
-                  {cgpa ? `${cgpa.total_credits} cr` : ""}
-                </span>
+            <div>
+              <div
+                className={`font-mono text-3xl sm:text-4xl font-extrabold tabular-nums leading-none text-ink-primary ${
+                  privacyBlur ? "privacy-blur" : ""
+                }`}
+              >
+                {cgpa ? <AnimatedNumber value={cgpa.overall_cgpa} decimals={2} /> : "—"}
               </div>
-              <div className={`mt-2 text-xs text-ink-muted truncate tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+              <div
+                className={`mt-1.5 font-mono text-[11px] sm:text-xs text-ink-secondary truncate tabular-nums ${
+                  privacyBlur ? "privacy-blur" : ""
+                }`}
+              >
                 {cgpa
-                  ? `Eq ${Math.max(0, 10 * cgpa.overall_cgpa - 7.5).toFixed(1)}%${
-                      cgpa.trend?.length
-                        ? ` · SGPA ${cgpa.trend[cgpa.trend.length - 1].sgpa.toFixed(2)}`
-                        : ""
-                    }`
-                  : "Tap to simulate semester SGPA"}
+                  ? `${cgpa.total_credits} cr · ${Math.max(0, 10 * cgpa.overall_cgpa - 7.5).toFixed(1)}%`
+                  : "Open grade planner"}
               </div>
-            </>
-          )}
-        </button>
-
-        {/* Next / Last Exam Seating */}
-        <button
-          onClick={() => onNavigate("exams")}
-          className="xl:col-span-3 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-            <span>{upcomingSeat ? "Next Exam Seat" : lastSeat ? "Last Exam Seat" : "Next Exam Seat"}</span>
-            <MapPin className="h-4 w-4 text-emerald" />
-          </div>
-          {!exams && loadingModules?.exams ? (
-            <div className="mt-3 space-y-2.5 animate-pulse">
-              <div className="h-6 w-32 rounded-md bg-surface-2" />
-              <div className="h-3.5 w-40 rounded bg-surface-2" />
             </div>
-          ) : (
-            <>
-              <div className="mt-3 font-display text-lg font-bold text-ink-primary truncate">
-                {nextExam
-                  ? `${
-                      nextExam.room_no || nextExam["Room No"] || nextExam["Room"]
-                        ? `Room ${nextExam.room_no || nextExam["Room No"] || nextExam["Room"]}`
-                        : nextExam.course_code || nextExam["Course Code"] || "Allotted"
-                    }`
-                  : exams
-                  ? "No Seating Published"
-                  : "Seating Unavailable"}
-              </div>
-              <div className="mt-2 font-mono text-xs text-ink-secondary truncate tabular-nums">
-                {nextExam
-                  ? `${nextExam.course_code || nextExam["Course Code"] || ""}${
-                      nextExam.exam_date || nextExam["Exam Date"]
-                        ? ` · ${nextExam.exam_date || nextExam["Exam Date"]}`
-                        : ""
-                    }${
-                      !upcomingSeat && sortedSeating.length > 1
-                        ? ` · ${sortedSeating.length} total`
-                        : ""
-                    }`
-                  : "Seating, results & scripts"}
-              </div>
-            </>
-          )}
-        </button>
-
-        {/* Financial Ledger */}
-        <button
-          onClick={() => onNavigate("fees")}
-          className="xl:col-span-2 text-left rounded-xl border border-hairline bg-surface-1 p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between"
-        >
-          <div className="flex items-center justify-between font-mono text-[11px] uppercase tracking-wider text-ink-secondary">
-            <span>Fees Paid</span>
-            <CreditCard className="h-4 w-4 text-brass" />
-          </div>
-          {!fees && loadingModules?.fees ? (
-            <div className="mt-3 space-y-2.5 animate-pulse">
-              <div className="h-7 w-28 rounded-md bg-surface-2" />
-              <div className="h-3.5 w-32 rounded bg-surface-2" />
-            </div>
-          ) : (
-            <>
-              <div className={`mt-3 font-mono text-2xl font-bold tabular-nums text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
-                {fees ? `₹${totalPaid.toLocaleString("en-IN")}` : "—"}
-              </div>
-              <div className="mt-2 text-xs text-ink-muted truncate tabular-nums">
-                {fees?.payments?.length || 0} receipts · Ctrl+K catalog
-              </div>
-            </>
           )}
         </button>
       </div>
-
-      {/* Condonation Saved & Safe-Zone Metrics Strip */}
-      {subjects.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Condonation Fee
-            </div>
-            <div
-              className={`mt-1 font-mono text-lg font-bold tabular-nums ${
-                studentMetrics.condonationStatus === "saved"
-                  ? "text-status-safe"
-                  : studentMetrics.condonationStatus === "at_risk"
-                  ? "text-status-warn"
-                  : studentMetrics.condonationStatus === "detention"
-                  ? "text-status-danger"
-                  : "text-ink-primary"
-              }`}
-            >
-              {studentMetrics.condonationStatus === "saved" ? (
-                <>
-                  <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
-                  <span className="ml-1.5 text-[11px] font-normal text-ink-muted">Saved</span>
-                </>
-              ) : studentMetrics.condonationStatus === "at_risk" ? (
-                <>
-                  <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
-                  <span className="ml-1.5 text-[11px] font-normal text-status-warn">At Risk</span>
-                </>
-              ) : (
-                <span>{studentMetrics.condonationHeadline}</span>
-              )}
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
-              {studentMetrics.condonationSubtext}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Safe-Zone Ratio
-            </div>
-            <div className="mt-1 font-mono text-lg font-bold text-ink-primary tabular-nums flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-emerald shrink-0" />
-              <span>
-                {studentMetrics.safeCount} / {studentMetrics.totalSubjects} Safe
-              </span>
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-              Subjects currently ≥85%
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              All-Safe Streak
-            </div>
-            <div className="mt-1 font-mono text-lg font-bold text-brass tabular-nums flex items-center gap-1.5">
-              <Flame className="h-4 w-4 text-brass shrink-0" />
-              <span>
-                <AnimatedNumber value={studentMetrics.safeStreakDays} /> day
-                {studentMetrics.safeStreakDays === 1 ? "" : "s"}
-              </span>
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-              Consecutive zero-&lt;85% days
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-              Bunk Buffer Avg
-            </div>
-            <div className="mt-1 font-mono text-lg font-bold text-emerald tabular-nums">
-              +<AnimatedNumber value={studentMetrics.avgBufferPct} decimals={1} suffix="%" />
-            </div>
-            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-              Avg cushion above 85%
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Can I Skip Today? Morning Triage Card */}
       <MorningTriageCard
@@ -735,243 +497,353 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         collapsedByDefault={isExamModeActive}
       />
 
-      {/* Main Asymmetric 12-Col Bento Workspace */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        {/* Attendance Health Matrix (8 Cols) */}
-        <section className="xl:col-span-8 rounded-xl border border-hairline bg-surface-1 p-5 lg:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-hairline">
-            <div className="flex items-center gap-2">
-              <BookOpen className="h-4 w-4 text-emerald" />
-              <h2 className="font-display text-base font-semibold text-ink-primary">
-                Attendance Health Matrix
-              </h2>
-            </div>
-            <div className="flex items-center gap-4 text-[11px] font-mono text-ink-muted">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-0.5 bg-status-danger" /> 75% Detention
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-0.5 bg-status-safe" /> 85% Safe
-              </span>
-              <button
-                onClick={() => onNavigate("attendance")}
-                className="text-emerald hover:underline font-medium"
-              >
-                Open Register →
-              </button>
-            </div>
+      {/* Secondary Stats & Full Breakdown Tucked Under Collapsible "More Insights" */}
+      <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setMoreInsightsOpen((o) => !o)}
+          className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-2/50 transition-colors"
+        >
+          <div>
+            <span className="font-display text-sm font-semibold text-ink-primary">
+              More Insights
+            </span>
+            <span className="ml-2 font-mono text-[11px] text-ink-muted hidden sm:inline">
+              Safe skips, condonation, exam seat, fees &amp; subject breakdown
+            </span>
           </div>
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald shrink-0">
+            <span>{moreInsightsOpen ? "Hide" : "Show"}</span>
+            {moreInsightsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+          </span>
+        </button>
 
-          {subjects.length === 0 ? (
-            <div className="mt-4">
-              <EmptyTermCard
-                yearLabel={yearLabel}
-                semLabel={semLabel}
-                classworkStart={classworkStart}
-                onSwitchToFallback={
-                  semLabel.toLowerCase().includes("odd") ? undefined : onSwitchToPrevTerm
-                }
-              />
+        {moreInsightsOpen && (
+          <div className="border-t border-hairline p-4 sm:p-5 space-y-5 bg-canvas/40">
+            {/* Quick Action Strip: KL Wrapped + Exam Mode Toggle */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {onOpenWrapped && (
+                  <button
+                    type="button"
+                    onClick={onOpenWrapped}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-xs font-mono text-emerald font-semibold hover:bg-emerald/20 transition-all"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>KL Wrapped</span>
+                  </button>
+                )}
+                {onToggleExamMode && (
+                  <button
+                    type="button"
+                    onClick={onToggleExamMode}
+                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-mono transition-all ${
+                      isExamModeActive
+                        ? "border-brass/50 bg-brass/15 text-brass font-semibold"
+                        : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <Ticket className="h-3.5 w-3.5" />
+                    <span>Exam Mode: {isExamModeActive ? "ON" : "OFF"}</span>
+                  </button>
+                )}
+              </div>
+              <span className="font-mono text-[11px] text-ink-muted">
+                {subjects.length} subjects · {tcbrMode === "official" ? "Official TCBR" : tcbrMode === "all_tcbr" ? "All TCBR" : "Raw"}
+              </span>
             </div>
-          ) : (
-            <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
-            {subjects.map((subj) => {
-              const m = subj.modes[tcbrMode];
-              const fillColor =
-                m.status === "safe"
-                  ? "bg-status-safe"
-                  : m.status === "warn"
-                    ? "bg-status-warn"
-                    : "bg-status-danger";
-              const riskTag =
-                m.percentage >= 85
-                  ? "Safe"
-                  : m.percentage >= 75
-                    ? "Condonation"
-                    : "Detention Risk";
 
-              return (
-                <button
-                  key={subj.course_code}
-                  onClick={() => onNavigate("attendance")}
-                  className="text-left rounded-lg border border-hairline bg-canvas p-3.5 hover:border-hairline-strong transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-brass">
-                          {subj.course_code}
-                        </span>
-                        <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                          {riskTag}
-                        </span>
-                      </div>
-                      <div className="mt-0.5 text-xs font-medium text-ink-primary truncate">
-                        {subj.course_name}
-                      </div>
+            {/* Secondary Metrics Grid */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {subjects.length > 0 && (
+                <>
+                  <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Condonation Fee
                     </div>
-                    <StatusBadge status={m.status} label={`${m.percentage}%`} />
-                  </div>
-
-                  {/* Proportional Bar with 75% & 85% Vertical Markers */}
-                  <div className="relative mt-3 h-2 w-full rounded-full bg-surface-2 overflow-visible">
                     <div
-                      className={`h-full rounded-full transition-all ${fillColor}`}
-                      style={{ width: `${Math.min(100, m.percentage)}%` }}
-                    />
-                    <span
-                      title="75% Detention Threshold"
-                      className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-danger/80"
-                      style={{ left: "75%" }}
-                    />
-                    <span
-                      title="85% Safe Threshold"
-                      className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-safe/80"
-                      style={{ left: "85%" }}
-                    />
-                  </div>
-
-                  <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-ink-muted tabular-nums">
-                    <span>Raw {m.raw_percentage.toFixed(1)}%</span>
-                    <span>
-                      {m.weighted_attended}/{m.weighted_conducted} wt
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          )}
-        </section>
-
-        {/* Right Rail: Today's Live Class Timeline + Counselling / Detention Alert (4 Cols) */}
-        <div className="xl:col-span-4 space-y-6">
-          <section className="rounded-xl border border-hairline bg-surface-1 p-5">
-            <div className="flex items-center justify-between pb-3 border-b border-hairline">
-              <div className="flex items-center gap-2">
-                <CalendarClock className="h-4 w-4 text-emerald" />
-                <h2 className="font-display text-base font-semibold text-ink-primary">
-                  Today ({todayDay})
-                </h2>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    handleCopy(
-                      "dash-tt",
-                      formatTodayTimetableWhatsApp(todayDay, todaySlots)
-                    )
-                  }
-                  title="Copy Today's Timetable for WhatsApp"
-                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-1 font-mono text-[10px] text-ink-secondary hover:text-ink-primary active:scale-95 transition-all"
-                >
-                  {copiedKey === "dash-tt" ? (
-                    <Check className="h-3 w-3 text-emerald" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  <span>{copiedKey === "dash-tt" ? "Copied!" : "WhatsApp"}</span>
-                </button>
-                <button
-                  onClick={() => onNavigate("timetable")}
-                  className="font-mono text-xs text-emerald hover:underline"
-                >
-                  Weekly →
-                </button>
-              </div>
-            </div>
-
-            {todaySlots.length === 0 ? (
-              <div className="py-8 text-center text-xs text-ink-muted">
-                No scheduled classes for {todayDay}.
-              </div>
-            ) : (
-              <div className="mt-4 relative pl-4 border-l border-hairline-strong space-y-3">
-                {todaySlots.map((slot, idx) => {
-                  const att = subjects.find((s) => s.course_code === slot.course_code)?.modes[
-                    tcbrMode
-                  ];
-                  const slotType =
-                    slot.label.match(/\(([LTPS])\)|\b([LTPS])\b/i)?.[1]?.toUpperCase() ||
-                    slot.label.match(/\(([LTPS])\)|\b([LTPS])\b/i)?.[2]?.toUpperCase() ||
-                    `P${slot.period_start}`;
-                  return (
-                    <div
-                      key={`${slot.start_time}-${idx}`}
-                      className="relative rounded-lg border border-hairline bg-canvas p-3"
+                      className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+                        studentMetrics.condonationStatus === "saved"
+                          ? "text-status-safe"
+                          : studentMetrics.condonationStatus === "at_risk"
+                            ? "text-status-warn"
+                            : studentMetrics.condonationStatus === "detention"
+                              ? "text-status-danger"
+                              : "text-ink-primary"
+                      }`}
                     >
-                      <span className="absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border-2 border-surface-1 bg-emerald" />
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-brass tabular-nums">
-                          {slot.start_time} – {slot.end_time}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] text-ink-secondary">
-                            {slotType}
-                          </span>
-                          {att && <StatusBadge status={att.status} label={`${att.percentage}%`} />}
-                        </div>
-                      </div>
-                      <div className="mt-1 text-xs font-medium text-ink-primary">
-                        {slot.course_code} · {slot.course_name}
-                      </div>
-                      {slot.room && (
-                        <div className="mt-1 font-mono text-[10px] text-ink-muted">
-                          Room: {slot.room}
-                        </div>
+                      {studentMetrics.condonationStatus === "saved" ? (
+                        <>
+                          <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
+                          <span className="ml-1.5 text-[11px] font-normal text-ink-muted">Saved</span>
+                        </>
+                      ) : studentMetrics.condonationStatus === "at_risk" ? (
+                        <>
+                          <AnimatedNumber value={studentMetrics.condonationAmountInr} prefix="₹" />
+                          <span className="ml-1.5 text-[11px] font-normal text-status-warn">At Risk</span>
+                        </>
+                      ) : (
+                        <span>{studentMetrics.condonationHeadline}</span>
                       )}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                    <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+                      {studentMetrics.condonationSubtext}
+                    </div>
+                  </div>
 
-          <section className="rounded-xl border border-hairline bg-surface-1 p-5">
-            <div className="flex items-center justify-between pb-3 border-b border-hairline">
-              <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-brass" />
-                <h2 className="font-display text-base font-semibold text-ink-primary">
-                  Counselling &amp; Alerts
-                </h2>
-              </div>
+                  <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Subjects Safe (≥85%)
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-bold text-ink-primary tabular-nums flex items-center gap-1.5">
+                      <ShieldCheck className="h-4 w-4 text-emerald shrink-0" />
+                      <span>
+                        {studentMetrics.safeCount} / {studentMetrics.totalSubjects} Safe
+                      </span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                      On track this semester
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      All-Safe Streak
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-bold text-brass tabular-nums flex items-center gap-1.5">
+                      <Flame className="h-4 w-4 text-brass shrink-0" />
+                      <span>
+                        <AnimatedNumber value={studentMetrics.safeStreakDays} /> day
+                        {studentMetrics.safeStreakDays === 1 ? "" : "s"}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                      Consecutive zero-&lt;85% days
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                      Safe Skips Left
+                    </div>
+                    <div className="mt-1 font-mono text-lg font-bold text-emerald tabular-nums">
+                      +<AnimatedNumber value={studentMetrics.avgBufferPct} decimals={1} suffix="%" />
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+                      Avg cushion above 85%
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {/* Exam Seat & Fees Paid Compact Cards */}
               <button
-                onClick={() => onNavigate("counselling")}
-                className="font-mono text-xs text-emerald hover:underline"
+                type="button"
+                onClick={() => onNavigate("exams")}
+                className="text-left rounded-xl border border-hairline bg-surface-1 px-4 py-3 hover:border-hairline-strong"
               >
-                Diary →
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <span>{upcomingSeat ? "Next Exam Seat" : "Last Exam Seat"}</span>
+                  <MapPin className="h-3.5 w-3.5 text-emerald" />
+                </div>
+                <div className="mt-1 font-display text-sm font-bold text-ink-primary truncate">
+                  {nextExam
+                    ? nextExam.room_no || nextExam["Room No"] || nextExam["Room"]
+                      ? `Room ${nextExam.room_no || nextExam["Room No"] || nextExam["Room"]}`
+                      : nextExam.course_code || nextExam["Course Code"] || "Allotted"
+                    : "No Seating"}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-ink-muted truncate tabular-nums">
+                  {nextExam ? nextExam.course_code || nextExam["Course Code"] || "" : "Open Exam Section"}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate("fees")}
+                className="text-left rounded-xl border border-hairline bg-surface-1 px-4 py-3 hover:border-hairline-strong"
+              >
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                  <span>Fees Paid</span>
+                  <CreditCard className="h-3.5 w-3.5 text-brass" />
+                </div>
+                <div className={`mt-1 font-mono text-base font-bold text-brass tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+                  {fees ? `₹${totalPaid.toLocaleString("en-IN")}` : "—"}
+                </div>
+                <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
+                  {fees?.payments?.length || 0} receipts
+                </div>
               </button>
             </div>
 
-            {latestNote ? (
-              <div className="mt-3 rounded-lg border border-hairline bg-canvas p-3.5 space-y-1.5">
-                <div className="flex items-center justify-between text-xs text-ink-secondary">
-                  <span className="font-medium text-ink-primary">
-                    {latestNote.Category || "Session"}
-                  </span>
-                  <span className="font-mono tabular-nums">{latestNote.Date}</span>
+            {/* Attendance Health Matrix + Counselling */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* Attendance Health Matrix (8 Cols) */}
+              <section className="xl:col-span-8 rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-hairline">
+                  <div className="flex items-center gap-2">
+                    <BookOpen className="h-4 w-4 text-emerald" />
+                    <h2 className="font-display text-base font-semibold text-ink-primary">
+                      Subject Attendance Summary
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("attendance")}
+                    className="font-mono text-xs text-emerald hover:underline font-medium"
+                  >
+                    Open Register →
+                  </button>
                 </div>
-                <p className="text-xs leading-relaxed text-ink-secondary">{latestNote.Remarks}</p>
-              </div>
-            ) : (
-              <div className="mt-3 text-xs text-ink-muted">No recent counselling diary remarks.</div>
-            )}
 
-            {riskSubjects.length > 0 && (
-              <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-status-danger/40 bg-status-danger/10 p-3 text-xs text-status-danger">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                <div>
-                  <strong>Detention Alert:</strong>{" "}
-                  {riskSubjects
-                    .map((s) => `${s.course_code} (${s.modes[tcbrMode].percentage}%)`)
-                    .join(", ")}
-                  . Open Attendance Register to plan recovery.
-                </div>
+                {subjects.length === 0 ? (
+                  <div className="mt-4">
+                    <EmptyTermCard
+                      yearLabel={yearLabel}
+                      semLabel={semLabel}
+                      classworkStart={classworkStart}
+                      onSwitchToFallback={
+                        semLabel.toLowerCase().includes("odd") ? undefined : onSwitchToPrevTerm
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {subjects.map((subj) => {
+                      const m = subj.modes[tcbrMode];
+                      const fillColor =
+                        m.status === "safe"
+                          ? "bg-status-safe"
+                          : m.status === "warn"
+                            ? "bg-status-warn"
+                            : "bg-status-danger";
+                      return (
+                        <button
+                          key={subj.course_code}
+                          type="button"
+                          onClick={() => onNavigate("attendance")}
+                          className="text-left rounded-lg border border-hairline bg-canvas p-3.5 hover:border-hairline-strong transition-colors"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-mono text-xs font-semibold text-brass">
+                                {subj.course_code}
+                              </span>
+                              <div className="mt-0.5 text-xs font-medium text-ink-primary truncate">
+                                {subj.course_name}
+                              </div>
+                            </div>
+                            <StatusBadge status={m.status} label={`${m.percentage}%`} />
+                          </div>
+                          <div className="relative mt-3 h-2 w-full rounded-full bg-surface-2 overflow-visible">
+                            <div
+                              className={`h-full rounded-full transition-all ${fillColor}`}
+                              style={{ width: `${Math.min(100, m.percentage)}%` }}
+                            />
+                            <span
+                              title="75% Detention Threshold"
+                              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-danger/80"
+                              style={{ left: "75%" }}
+                            />
+                            <span
+                              title="85% Safe Threshold"
+                              className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-status-safe/80"
+                              style={{ left: "85%" }}
+                            />
+                          </div>
+                          <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-ink-muted tabular-nums">
+                            <span>Raw {m.raw_percentage.toFixed(1)}%</span>
+                            <span>
+                              {m.weighted_attended}/{m.weighted_conducted} wt
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Right Rail: Counselling & Alerts (4 Cols) */}
+              <div className="xl:col-span-4 space-y-4">
+                <section className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5">
+                  <div className="flex items-center justify-between pb-3 border-b border-hairline">
+                    <div className="flex items-center gap-2">
+                      <CalendarClock className="h-4 w-4 text-emerald" />
+                      <h2 className="font-display text-sm font-semibold text-ink-primary">
+                        Today ({todayDay})
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("timetable")}
+                      className="font-mono text-xs text-emerald hover:underline"
+                    >
+                      Timetable →
+                    </button>
+                  </div>
+                  {todaySlots.length === 0 ? (
+                    <div className="py-4 text-xs text-ink-muted">No classes for {todayDay}.</div>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      {todaySlots.slice(0, 4).map((slot, idx) => (
+                        <div key={`${slot.start_time}-${idx}`} className="flex items-center justify-between gap-2 text-xs font-mono">
+                          <span className="text-ink-primary truncate">{slot.course_code}</span>
+                          <span className="text-ink-muted tabular-nums shrink-0">{slot.start_time}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+
+                <section className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5">
+                  <div className="flex items-center justify-between pb-3 border-b border-hairline">
+                    <div className="flex items-center gap-2">
+                      <MessageSquare className="h-4 w-4 text-brass" />
+                      <h2 className="font-display text-sm font-semibold text-ink-primary">
+                        Counselling &amp; Alerts
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate("counselling")}
+                      className="font-mono text-xs text-emerald hover:underline"
+                    >
+                      Diary →
+                    </button>
+                  </div>
+
+                  {latestNote ? (
+                    <div className="mt-3 rounded-lg border border-hairline bg-canvas p-3 space-y-1">
+                      <div className="flex items-center justify-between text-xs text-ink-secondary">
+                        <span className="font-medium text-ink-primary">
+                          {latestNote.Category || "Session"}
+                        </span>
+                        <span className="font-mono tabular-nums">{latestNote.Date}</span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-ink-secondary">{latestNote.Remarks}</p>
+                    </div>
+                  ) : (
+                    <div className="mt-3 text-xs text-ink-muted">No recent counselling diary remarks.</div>
+                  )}
+
+                  {riskSubjects.length > 0 && (
+                    <div className="mt-3 flex items-start gap-2.5 rounded-lg border border-status-danger/40 bg-status-danger/10 p-3 text-xs text-status-danger">
+                      <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Detention Alert:</strong>{" "}
+                        {riskSubjects
+                          .map((s) => `${s.course_code} (${s.modes[tcbrMode].percentage}%)`)
+                          .join(", ")}
+                        .
+                      </div>
+                    </div>
+                  )}
+                </section>
               </div>
-            )}
-          </section>
-        </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

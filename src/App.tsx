@@ -4,6 +4,7 @@ import { AppShell, type ThemeMode } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { FreeSlotMatcherModal } from "@/components/FreeSlotMatcherModal";
 import { KlWrappedModal } from "@/components/KlWrappedModal";
+import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { api, ApiError } from "@/lib/api";
@@ -905,8 +906,9 @@ export const App: React.FC = () => {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen bg-canvas flex items-center justify-center text-xs font-mono text-ink-secondary">
-        Checking EasyKLERP session...
+      <div className="min-h-[100dvh] bg-canvas flex flex-col items-center justify-center gap-3 text-xs font-mono text-ink-secondary">
+        <span>Checking EasyKLERP session...</span>
+        <MadeBySunnyBadge />
       </div>
     );
   }
@@ -1009,7 +1011,7 @@ export const App: React.FC = () => {
           bootstrap?.defaults?.semester_label ||
           "Odd Sem"
         }
-        profile={profile?.summary || bootstrap?.profile_summary || null}
+        profile={scopedProfile?.summary || scopedProfileSummary}
         subjects={subjects}
         tcbrMode={tcbrMode}
         cgpaData={cgpa}
@@ -1044,6 +1046,12 @@ export const App: React.FC = () => {
         accentId={accentId}
         onChangeAccent={setAccentId}
         onOpenCommandPalette={() => setCmdOpen(true)}
+        attendanceDiff={attendanceDiff}
+        onDismissDiff={() => {
+          dismissAttendanceDiff(diffScopeKey);
+          setAttendanceDiff(null);
+        }}
+        onOpenWrapped={() => setWrappedOpen(true)}
       >
         {/* Subtle Non-Blocking Banner if Fetch Failed but Stale Data Exists */}
         {moduleError && moduleError.isStaleData && (
