@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import logging
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import quote, unquote
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -641,6 +646,24 @@ def _set_cached_booklet_pdf(url: str, data: bytes) -> None:
     _BOOKLET_PDF_CACHE[url] = (time.time(), data)
 
 
+def _resolve_booklet_url(b64: str, url: str) -> str:
+    """Decode base64 (standard or urlsafe, with or without '=' padding) or fallback to url, enforcing SSRF check."""
+    raw_url = ""
+    if b64:
+        try:
+            norm_b64 = b64.strip().replace("+", "-").replace("/", "_")
+            padded_b64 = norm_b64 + "=" * (-len(norm_b64) % 4)
+            raw_url = base64.urlsafe_b64decode(padded_b64.encode("ascii")).decode("utf-8")
+        except Exception:
+            raise HTTPException(status_code=400, detail="Malformed b64 booklet parameter.")
+    else:
+        raw_url = sanitize_klerp_url(url)
+
+    if not is_safe_booklet_url(raw_url):
+        raise HTTPException(status_code=400, detail="Invalid booklet URL host.")
+    return raw_url
+
+
 @app.get("/api/exams/booklet")
 async def api_exams_booklet(
     request: Request,
@@ -653,18 +676,8 @@ async def api_exams_booklet(
     Validates URL host against trusted KLERP domains to prevent SSRF.
     Supports Base64-encoded URLs to prevent query-string unquoting corruption.
     """
-    raw_url = ""
-    if b64:
-        try:
-            padded_b64 = b64 + "=" * (-len(b64) % 4)
-            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
-        except Exception:
-            pass
-    if not raw_url:
-        raw_url = sanitize_klerp_url(url)
-
-    if not is_safe_booklet_url(raw_url):
-        raise HTTPException(status_code=400, detail="Invalid booklet URL host.")
+    raw_url = _resolve_booklet_url(b64, url)
+    response.headers["Cache-Control"] = "private, no-store"
 
     client = KLERPClient(request, response)
     try:
@@ -719,8 +732,11 @@ async def api_exams_booklet(
         return data
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet: {str(exc)}")
+    except (httpx.RequestError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet: {exc}")
+    except Exception:
+        logger.exception("Unexpected error in /api/exams/booklet")
+        raise HTTPException(status_code=500, detail="Internal server error while processing booklet.")
     finally:
         await client.close()
 
@@ -737,18 +753,7 @@ async def api_exams_booklet_page(
     Proxy an individual booklet page as a JPEG image or binary image.
     Prevents SSRF and caches PDF binary in memory.
     """
-    raw_url = ""
-    if b64:
-        try:
-            padded_b64 = b64 + "=" * (-len(b64) % 4)
-            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
-        except Exception:
-            pass
-    if not raw_url:
-        raw_url = sanitize_klerp_url(url)
-
-    if not is_safe_booklet_url(raw_url):
-        raise HTTPException(status_code=400, detail="Invalid target URL host.")
+    raw_url = _resolve_booklet_url(b64, url)
 
     client = KLERPClient(request, response)
     try:
@@ -796,8 +801,11 @@ async def api_exams_booklet_page(
         )
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet page: {str(exc)}")
+    except (httpx.RequestError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet page: {exc}")
+    except Exception:
+        logger.exception("Unexpected error in /api/exams/booklet/page")
+        raise HTTPException(status_code=500, detail="Internal server error while processing booklet page.")
     finally:
         await client.close()
 
@@ -810,18 +818,7 @@ async def api_exams_booklet_pdf(
     b64: str = Query(default="", description="Base64-encoded target PDF URL"),
 ):
     """Direct inline PDF viewer proxy with caching."""
-    raw_url = ""
-    if b64:
-        try:
-            padded_b64 = b64 + "=" * (-len(b64) % 4)
-            raw_url = base64.b64decode(padded_b64.encode("ascii")).decode("utf-8", errors="replace")
-        except Exception:
-            pass
-    if not raw_url:
-        raw_url = sanitize_klerp_url(url)
-
-    if not is_safe_booklet_url(raw_url):
-        raise HTTPException(status_code=400, detail="Invalid target URL host.")
+    raw_url = _resolve_booklet_url(b64, url)
 
     client = KLERPClient(request, response)
     try:
@@ -843,8 +840,11 @@ async def api_exams_booklet_pdf(
         )
     except HTTPException:
         raise
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to fetch booklet PDF: {str(exc)}")
+    except (httpx.RequestError, httpx.TimeoutException) as exc:
+        raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet PDF: {exc}")
+    except Exception:
+        logger.exception("Unexpected error in /api/exams/booklet/pdf")
+        raise HTTPException(status_code=500, detail="Internal server error while processing booklet PDF.")
     finally:
         await client.close()
 
