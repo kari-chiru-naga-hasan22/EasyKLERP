@@ -34,7 +34,9 @@ import {
 } from "lucide-react";
 import { formatRelativeTime } from "@/lib/cache";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
-import { OfflineBanner, useOnlineStatus } from "@/components/OfflineBanner";
+import { ErpStatusBanner } from "@/components/ErpStatusBanner";
+import { useOnlineStatus } from "@/components/OfflineBanner";
+import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { STUDIO_ACCENTS, type StudioAccentId } from "@/lib/themes";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
@@ -154,6 +156,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isOnline = useOnlineStatus();
+  const { slowPending } = useErpHealth();
   const { privacyBlur, togglePrivacyBlur } = usePrivacy();
   const pageTitle = getPageTitle(route);
   const diffCount = attendanceDiff?.items?.length || 0;
@@ -706,13 +709,20 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
         </header>
 
-        {/* Offline Exam-Hall Mode Banner */}
-        <OfflineBanner />
+        {/* Unified ERP Health / Offline Banner (hidden when healthy) */}
+        <ErpStatusBanner lastSynced={lastSynced} />
 
         {/* 2px Animated Indeterminate Progress Bar */}
         {refreshing && (
-          <div className="h-0.5 w-full bg-surface-2 overflow-hidden sticky top-14 z-30">
-            <div className="h-full bg-emerald animate-indeterminate rounded-full" />
+          <div className="sticky top-14 z-30">
+            <div className="h-0.5 w-full bg-surface-2 overflow-hidden">
+              <div className="h-full bg-emerald animate-indeterminate rounded-full" />
+            </div>
+            {slowPending && (
+              <div className="border-b border-hairline bg-surface-1/95 px-4 py-1 text-center font-mono text-[11px] text-brass backdrop-blur-sm">
+                Official KL ERP is responding slowly — waiting for newerp.kluniversity.in...
+              </div>
+            )}
           </div>
         )}
 

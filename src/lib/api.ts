@@ -41,28 +41,283 @@ import type {
   TimetableResponse,
 } from "./types";
 
+export type ApiErrorCode =
+  | "OFFLINE"
+  | "KLERP_TIMEOUT"
+  | "KLERP_UNAVAILABLE"
+  | "EASYKLERP_UNREACHABLE"
+  | "INVALID_CREDENTIALS"
+  | "CAPTCHA_FAILED"
+  | "UNAUTHORIZED"
+  | "INTERNAL_ERROR"
+  | "HTTP_ERROR";
+
+export type ErpHealthStatus = "ok" | "slow" | "down" | "offline";
+
+export interface KlerpProbeResult {
+  status: "ok" | "slow" | "down";
+  latency_ms: number;
+  checked_at: string;
+  cached: boolean;
+  circuit_open?: boolean;
+  retry_after_s?: number;
+  official_url: string;
+}
+
+export interface ErpHealthEvent {
+  status?: ErpHealthStatus;
+  latencyMs?: number;
+  retryAfterS?: number;
+  slowPending?: boolean;
+  error?: ApiError | null;
+}
+
+type ErpHealthListener = (event: ErpHealthEvent) => void;
+const _healthListeners = new Set<ErpHealthListener>();
+
+export function subscribeErpHealthEvents(listener: ErpHealthListener): () => void {
+  _healthListeners.add(listener);
+  return () => {
+    _healthListeners.delete(listener);
+  };
+}
+
+function emitErpHealth(event: ErpHealthEvent): void {
+  _healthListeners.forEach((fn) => {
+    try {
+      fn(event);
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  errorCode: ApiErrorCode;
+  source?: string;
+  latencyMs?: number;
+  retryAfterS?: number;
+  circuitOpen?: boolean;
+
+  constructor(
+    message: string,
+    status: number,
+    opts?: {
+      errorCode?: ApiErrorCode;
+      source?: string;
+      latencyMs?: number;
+      retryAfterS?: number;
+      circuitOpen?: boolean;
+    }
+  ) {
     super(message);
     this.status = status;
+    this.errorCode = opts?.errorCode || "HTTP_ERROR";
+    this.source = opts?.source;
+    this.latencyMs = opts?.latencyMs;
+    this.retryAfterS = opts?.retryAfterS;
+    this.circuitOpen = opts?.circuitOpen;
   }
+}
+
+let _inFlightCount = 0;
+let _slowTimer: ReturnType<typeof setTimeout> | null = null;
+const SLOW_LOADING_THRESHOLD_MS = 3500;
+
+function beginInFlight(): void {
+  _inFlightCount += 1;
+  if (_inFlightCount === 1 && !_slowTimer) {
+    _slowTimer = setTimeout(() => {
+      if (_inFlightCount > 0) {
+        emitErpHealth({ slowPending: true });
+      }
+    }, SLOW_LOADING_THRESHOLD_MS);
+  }
+}
+
+function endInFlight(): void {
+  _inFlightCount = Math.max(0, _inFlightCount - 1);
+  if (_inFlightCount === 0) {
+    if (_slowTimer) {
+      clearTimeout(_slowTimer);
+      _slowTimer = null;
+    }
+    emitErpHealth({ slowPending: false });
+  }
+}
+
+export async function probeKlerpHealth(force = false): Promise<KlerpProbeResult | null> {
+  const controller = new AbortController();
+  const tid = setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(force ? "/api/health/klerp?force=1" : "/api/health/klerp", {
+      credentials: "include",
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as KlerpProbeResult;
+    if (data?.status === "down") {
+      emitErpHealth({ status: "down", latencyMs: data.latency_ms, retryAfterS: data.retry_after_s });
+    } else if (data?.status === "slow") {
+      emitErpHealth({ status: "slow", latencyMs: data.latency_ms });
+    } else if (data?.status === "ok") {
+      emitErpHealth({ status: "ok", latencyMs: data.latency_ms, error: null });
+    }
+    return data;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
+function inferAuthErrorCode(status: number, detail: string): ApiErrorCode {
+  if (status === 401) {
+    const low = detail.toLowerCase();
+    if (low.includes("captcha")) return "CAPTCHA_FAILED";
+    if (low.includes("incorrect") || low.includes("password") || low.includes("username")) {
+      return "INVALID_CREDENTIALS";
+    }
+    return "UNAUTHORIZED";
+  }
+  if (status === 500) return "INTERNAL_ERROR";
+  return "HTTP_ERROR";
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
-    ...init,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new ApiError(data.detail || `Request failed (${res.status})`, res.status);
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    const err = new ApiError("You appear to be offline. Check your internet connection.", 0, {
+      errorCode: "OFFLINE",
+    });
+    emitErpHealth({ status: "offline", error: err });
+    throw err;
   }
-  return data as T;
+
+  beginInFlight();
+  try {
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        credentials: "include",
+        headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+        ...init,
+      });
+    } catch {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        const err = new ApiError("You appear to be offline. Check your internet connection.", 0, {
+          errorCode: "OFFLINE",
+        });
+        emitErpHealth({ status: "offline", error: err });
+        throw err;
+      }
+      const probe = await probeKlerpHealth();
+      if (probe && (probe.status === "down" || probe.status === "slow")) {
+        const err = new ApiError(
+          "Official KL ERP (newerp.kluniversity.in) is currently slow or not responding.",
+          503,
+          { errorCode: "KLERP_UNAVAILABLE", source: "official_klerp", latencyMs: probe.latency_ms }
+        );
+        emitErpHealth({ status: "down", latencyMs: probe.latency_ms, error: err });
+        throw err;
+      }
+      const err = new ApiError(
+        "Unable to reach EasyKLERP right now. Please try again in a moment.",
+        0,
+        { errorCode: "EASYKLERP_UNREACHABLE" }
+      );
+      emitErpHealth({ error: err });
+      throw err;
+    }
+
+    const latHeader = res.headers?.get?.("X-KLERP-Latency-Ms");
+    const headerLatency = latHeader ? Number(latHeader) : undefined;
+    if (res.ok && headerLatency !== undefined && !Number.isNaN(headerLatency)) {
+      if (headerLatency > 4000) {
+        emitErpHealth({ status: "slow", latencyMs: headerLatency, error: null });
+      } else if (headerLatency < 3000) {
+        emitErpHealth({ status: "ok", latencyMs: headerLatency, error: null });
+      }
+    }
+
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      if (data?.error_code === "KLERP_TIMEOUT") {
+        const err = new ApiError(
+          data.detail || "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
+          res.status,
+          {
+            errorCode: "KLERP_TIMEOUT",
+            source: "official_klerp",
+            latencyMs: data.latency_ms,
+            retryAfterS: data.retry_after_s,
+          }
+        );
+        emitErpHealth({
+          status: "down",
+          latencyMs: data.latency_ms,
+          retryAfterS: data.retry_after_s,
+          error: err,
+        });
+        throw err;
+      }
+
+      if (data?.error_code === "KLERP_UNAVAILABLE") {
+        const err = new ApiError(
+          data.detail || "Official KL ERP (newerp.kluniversity.in) is currently slow or not responding.",
+          res.status,
+          {
+            errorCode: "KLERP_UNAVAILABLE",
+            source: "official_klerp",
+            latencyMs: data.latency_ms,
+            retryAfterS: data.retry_after_s,
+            circuitOpen: data.circuit_open,
+          }
+        );
+        emitErpHealth({
+          status: "down",
+          latencyMs: data.latency_ms,
+          retryAfterS: data.retry_after_s,
+          error: err,
+        });
+        throw err;
+      }
+
+      // Unstructured edge 502/503/504 -> self-diagnose via /api/health/klerp
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && !data?.error_code) {
+        const probe = await probeKlerpHealth();
+        if (probe && (probe.status === "down" || probe.status === "slow")) {
+          const err = new ApiError(
+            "Official KL ERP (newerp.kluniversity.in) is currently slow or not responding.",
+            res.status,
+            { errorCode: "KLERP_UNAVAILABLE", source: "official_klerp", latencyMs: probe.latency_ms }
+          );
+          emitErpHealth({ status: "down", latencyMs: probe.latency_ms, error: err });
+          throw err;
+        }
+        const err = new ApiError(
+          data?.detail || "Unable to reach EasyKLERP right now. Please try again in a moment.",
+          res.status,
+          { errorCode: "EASYKLERP_UNREACHABLE" }
+        );
+        emitErpHealth({ error: err });
+        throw err;
+      }
+
+      const detail = data?.detail || `Request failed (${res.status})`;
+      throw new ApiError(detail, res.status, {
+        errorCode: inferAuthErrorCode(res.status, detail),
+      });
+    }
+
+    return data as T;
+  } finally {
+    endInFlight();
+  }
 }
 
 export const api = {
+  healthKlerp: (force = false) => probeKlerpHealth(force),
   getSavedCreds: () =>
     fetchJson<{ available: boolean; username: string | null }>("/api/auth/saved-creds"),
 

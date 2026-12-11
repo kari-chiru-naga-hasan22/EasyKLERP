@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import io
 import json
 import os
@@ -72,6 +73,85 @@ DEFAULT_HEADERS = {
 }
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+# Per-request KLERP round-trip latency tracking for X-KLERP-Latency-Ms header
+KLERP_LATENCY_MS_VAR: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
+    "klerp_latency_ms", default=None
+)
+
+# Explicit tight timeouts well inside Vercel serverless execution limits
+KLERP_TIMEOUT = httpx.Timeout(12.0, connect=5.0, read=12.0, write=5.0, pool=5.0)
+
+# Lightweight per-instance circuit breaker (3 failures in 15s -> open for 15s)
+_CB_FAILURE_TIMESTAMPS: list[float] = []
+_CB_OPEN_UNTIL: float = 0.0
+_CB_THRESHOLD = 3
+_CB_WINDOW_S = 15.0
+_CB_OPEN_DURATION_S = 15.0
+
+
+class KlerpTimeoutError(Exception):
+    def __init__(self, message: str, latency_ms: int = 0, retry_after_s: int = 5):
+        super().__init__(message)
+        self.message = message
+        self.latency_ms = latency_ms
+        self.retry_after_s = retry_after_s
+
+
+class KlerpUnavailableError(Exception):
+    def __init__(
+        self,
+        message: str,
+        upstream_status: Optional[int] = None,
+        latency_ms: int = 0,
+        circuit_open: bool = False,
+        retry_after_s: int = 10,
+    ):
+        super().__init__(message)
+        self.message = message
+        self.upstream_status = upstream_status
+        self.latency_ms = latency_ms
+        self.circuit_open = circuit_open
+        self.retry_after_s = retry_after_s
+
+
+def is_circuit_open() -> tuple[bool, int]:
+    global _CB_OPEN_UNTIL
+    now = time.time()
+    if _CB_OPEN_UNTIL > now:
+        return True, max(1, int(_CB_OPEN_UNTIL - now))
+    return False, 0
+
+
+def record_klerp_failure() -> None:
+    global _CB_OPEN_UNTIL
+    now = time.time()
+    _CB_FAILURE_TIMESTAMPS[:] = [ts for ts in _CB_FAILURE_TIMESTAMPS if now - ts <= _CB_WINDOW_S]
+    _CB_FAILURE_TIMESTAMPS.append(now)
+    if len(_CB_FAILURE_TIMESTAMPS) >= _CB_THRESHOLD:
+        _CB_OPEN_UNTIL = now + _CB_OPEN_DURATION_S
+
+
+def record_klerp_success() -> None:
+    global _CB_OPEN_UNTIL
+    _CB_FAILURE_TIMESTAMPS.clear()
+    _CB_OPEN_UNTIL = 0.0
+
+
+def reset_circuit_breaker() -> None:
+    record_klerp_success()
+
+
+def is_klerp_gateway_error(status_code: int, body_text: str = "") -> bool:
+    if status_code in (500, 502, 503, 504):
+        return True
+    if status_code >= 400 and body_text:
+        low = body_text.lower()
+        return any(
+            marker in low
+            for marker in ("service unavailable", "bad gateway", "under maintenance", "502 bad gateway", "503 service")
+        )
+    return False
 
 
 def _is_secure_cookie(request: Optional[Request] = None) -> bool:
@@ -165,62 +245,104 @@ async def perform_klerp_login(
     max_retries: int = 10,
 ) -> dict[str, str]:
     """Authenticate against KLERP and return fresh cookies dict."""
+    open_now, retry_after = is_circuit_open()
+    if open_now:
+        raise KlerpUnavailableError(
+            "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+            circuit_open=True,
+            retry_after_s=retry_after,
+        )
+
     attempts = max_retries if auto_solve else 1
     last_error = "Unable to authenticate with KLERP."
 
     for attempt in range(1, attempts + 1):
-        async with httpx.AsyncClient(
-            headers=DEFAULT_HEADERS, follow_redirects=True, timeout=25.0
-        ) as client:
-            if preauth and attempt == 1 and not auto_solve:
-                for k, v in preauth.get("cookies", {}).items():
-                    client.cookies.set(k, v)
-                csrf = preauth.get("csrf", "")
-                solved_captcha = (captcha or "").strip().lower()
-            else:
-                login_page = await client.get(LOGIN_URL)
-                csrf, captcha_url = extract_login_form_meta(login_page.text)
-                captcha_res = await client.get(captcha_url)
-                if auto_solve:
-                    solved_captcha = solve_captcha_bytes(captcha_res.content)
-                else:
+        t0 = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(
+                headers=DEFAULT_HEADERS, follow_redirects=True, timeout=KLERP_TIMEOUT
+            ) as client:
+                if preauth and attempt == 1 and not auto_solve:
+                    for k, v in preauth.get("cookies", {}).items():
+                        client.cookies.set(k, v)
+                    csrf = preauth.get("csrf", "")
                     solved_captcha = (captcha or "").strip().lower()
+                else:
+                    login_page = await client.get(LOGIN_URL)
+                    if is_klerp_gateway_error(login_page.status_code, login_page.text):
+                        record_klerp_failure()
+                        raise KlerpUnavailableError(
+                            "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                            upstream_status=login_page.status_code,
+                            latency_ms=int((time.perf_counter() - t0) * 1000),
+                        )
+                    csrf, captcha_url = extract_login_form_meta(login_page.text)
+                    captcha_res = await client.get(captcha_url)
+                    if auto_solve:
+                        solved_captcha = solve_captcha_bytes(captcha_res.content)
+                    else:
+                        solved_captcha = (captcha or "").strip().lower()
 
-            payload = {
-                "_csrf": csrf,
-                "LoginForm[username]": username.strip(),
-                "LoginForm[password]": password,
-                "LoginForm[captcha]": solved_captcha,
-                "LoginForm[qr_code]": "",
-            }
-            res = await client.post(
-                LOGIN_URL,
-                data=payload,
-                headers={"Referer": "https://newerp.kluniversity.in/index.php"},
-            )
-            body_lower = res.text.lower()
-
-            if not is_login_page(res.text, str(res.url)):
-                cookies = extract_cookies_dict(client)
-                if "PHPSESSID" not in cookies:
-                    raise HTTPException(
-                        status_code=502,
-                        detail="KLERP login succeeded but PHPSESSID was missing.",
+                payload = {
+                    "_csrf": csrf,
+                    "LoginForm[username]": username.strip(),
+                    "LoginForm[password]": password,
+                    "LoginForm[captcha]": solved_captcha,
+                    "LoginForm[qr_code]": "",
+                }
+                res = await client.post(
+                    LOGIN_URL,
+                    data=payload,
+                    headers={"Referer": "https://newerp.kluniversity.in/index.php"},
+                )
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                if is_klerp_gateway_error(res.status_code, res.text):
+                    record_klerp_failure()
+                    raise KlerpUnavailableError(
+                        "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                        upstream_status=res.status_code,
+                        latency_ms=latency_ms,
                     )
-                return cookies
+                record_klerp_success()
+                KLERP_LATENCY_MS_VAR.set(latency_ms)
+                body_lower = res.text.lower()
 
-            if (
-                "incorrect username or password" in body_lower
-                or "invalid username" in body_lower
-                or "wrong password" in body_lower
-            ):
-                raise HTTPException(status_code=401, detail="Incorrect ERP username or password.")
+                if not is_login_page(res.text, str(res.url)):
+                    cookies = extract_cookies_dict(client)
+                    if "PHPSESSID" not in cookies:
+                        raise KlerpUnavailableError(
+                            "Official KL ERP login succeeded but session cookie was missing.",
+                            upstream_status=res.status_code,
+                            latency_ms=latency_ms,
+                        )
+                    return cookies
 
-            if "verification code is incorrect" in body_lower or "captcha" in body_lower:
-                last_error = "Captcha verification failed. Please retry."
-                continue
+                if (
+                    "incorrect username or password" in body_lower
+                    or "invalid username" in body_lower
+                    or "wrong password" in body_lower
+                ):
+                    raise HTTPException(status_code=401, detail="Incorrect ERP username or password.")
 
-            last_error = "KLERP rejected the login attempt."
+                if "verification code is incorrect" in body_lower or "captcha" in body_lower:
+                    last_error = "Captcha verification failed. Please retry."
+                    continue
+
+                last_error = "KLERP rejected the login attempt."
+        except httpx.TimeoutException:
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            record_klerp_failure()
+            raise KlerpTimeoutError(
+                "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
+                latency_ms=latency_ms,
+            )
+        except httpx.RequestError:
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            record_klerp_failure()
+            raise KlerpUnavailableError(
+                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                latency_ms=latency_ms,
+            )
 
     raise HTTPException(status_code=401, detail=last_error)
 
@@ -273,7 +395,7 @@ class KLERPClient:
                 headers=dict(DEFAULT_HEADERS),
                 cookies=self.cookies,
                 follow_redirects=True,
-                timeout=httpx.Timeout(25.0, connect=8.0),
+                timeout=KLERP_TIMEOUT,
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=12),
             )
         return self._http_client
@@ -345,18 +467,80 @@ class KLERPClient:
         headers: Optional[dict[str, str]] = None,
         retry_on_expiry: bool = True,
     ) -> httpx.Response:
+        open_now, retry_after = is_circuit_open()
+        if open_now:
+            raise KlerpUnavailableError(
+                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                circuit_open=True,
+                retry_after_s=retry_after,
+            )
+
         if not self.cookies and self.creds_data:
             await self._relogin()
 
         url = self._build_url(path_or_url)
         client = await self.get_http_client()
+        t0 = time.perf_counter()
         try:
             res = await client.request(method, url, params=params, data=data, headers=headers)
-        except (httpx.RequestError, httpx.TimeoutException):
-            # If keepalive connection died, recreate client and retry once
-            await self.close()
-            client = await self.get_http_client()
-            res = await client.request(method, url, params=params, data=data, headers=headers)
+        except (httpx.RemoteProtocolError, httpx.ReadError) as exc:
+            # At most 1 quick retry for transient dropped sockets on idempotent GET calls
+            if method.upper() == "GET":
+                await asyncio.sleep(0.3)
+                await self.close()
+                client = await self.get_http_client()
+                try:
+                    res = await client.request(method, url, params=params, data=data, headers=headers)
+                except httpx.TimeoutException:
+                    latency_ms = int((time.perf_counter() - t0) * 1000)
+                    record_klerp_failure()
+                    raise KlerpTimeoutError(
+                        "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
+                        latency_ms=latency_ms,
+                    )
+                except httpx.RequestError:
+                    latency_ms = int((time.perf_counter() - t0) * 1000)
+                    record_klerp_failure()
+                    raise KlerpUnavailableError(
+                        "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                        latency_ms=latency_ms,
+                    )
+            else:
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                record_klerp_failure()
+                raise KlerpUnavailableError(
+                    f"Official KL ERP (newerp.kluniversity.in) dropped the connection: {exc}",
+                    latency_ms=latency_ms,
+                )
+        except httpx.TimeoutException:
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            record_klerp_failure()
+            raise KlerpTimeoutError(
+                "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
+                latency_ms=latency_ms,
+            )
+        except httpx.RequestError:
+            latency_ms = int((time.perf_counter() - t0) * 1000)
+            record_klerp_failure()
+            raise KlerpUnavailableError(
+                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                latency_ms=latency_ms,
+            )
+
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        if is_klerp_gateway_error(res.status_code, res.text):
+            record_klerp_failure()
+            raise KlerpUnavailableError(
+                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                upstream_status=res.status_code,
+                latency_ms=latency_ms,
+            )
+
+        record_klerp_success()
+        KLERP_LATENCY_MS_VAR.set(latency_ms)
+        resp_obj = getattr(self, "response", None)
+        if resp_obj is not None and hasattr(resp_obj, "headers"):
+            resp_obj.headers["X-KLERP-Latency-Ms"] = str(latency_ms)
 
         for k, v in extract_cookies_dict(client).items():
             self.cookies[k] = v

@@ -16,10 +16,20 @@ logger = logging.getLogger(__name__)
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from api.auth import KLERPClient, router as auth_router
+from api.auth import (
+    KLERP_LATENCY_MS_VAR,
+    KLERPClient,
+    KlerpTimeoutError,
+    KlerpUnavailableError,
+    is_circuit_open,
+    is_klerp_gateway_error,
+    record_klerp_failure,
+    record_klerp_success,
+    router as auth_router,
+)
 from api.cache import get_cached, invalidate_user_cache, set_cached
 from api.scrapers.attendance import (
     fetch_attendance,
@@ -83,19 +93,90 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-KLERP-Latency-Ms", "Server-Timing"],
 )
+
+
+@app.exception_handler(KlerpTimeoutError)
+async def klerp_timeout_handler(_request: Request, exc: KlerpTimeoutError):
+    return JSONResponse(
+        status_code=504,
+        content={
+            "error_code": "KLERP_TIMEOUT",
+            "source": "official_klerp",
+            "detail": exc.message,
+            "latency_ms": exc.latency_ms,
+            "retry_after_s": exc.retry_after_s,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.exception_handler(KlerpUnavailableError)
+async def klerp_unavailable_handler(_request: Request, exc: KlerpUnavailableError):
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error_code": "KLERP_UNAVAILABLE",
+            "source": "official_klerp",
+            "detail": exc.message,
+            "circuit_open": exc.circuit_open,
+            "retry_after_s": exc.retry_after_s,
+            "upstream_status": exc.upstream_status,
+            "latency_ms": exc.latency_ms,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.exception_handler(httpx.TimeoutException)
+async def httpx_timeout_handler(_request: Request, exc: httpx.TimeoutException):
+    return JSONResponse(
+        status_code=504,
+        content={
+            "error_code": "KLERP_TIMEOUT",
+            "source": "official_klerp",
+            "detail": "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
+            "latency_ms": 12000,
+            "retry_after_s": 5,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@app.exception_handler(httpx.ConnectError)
+@app.exception_handler(httpx.RemoteProtocolError)
+async def httpx_connect_handler(_request: Request, exc: httpx.RequestError):
+    return JSONResponse(
+        status_code=503,
+        content={
+            "error_code": "KLERP_UNAVAILABLE",
+            "source": "official_klerp",
+            "detail": "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+            "circuit_open": False,
+            "retry_after_s": 10,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @app.middleware("http")
 async def add_server_timing_header(request: Request, call_next):
     start = time.perf_counter()
-    response = await call_next(request)
+    token = KLERP_LATENCY_MS_VAR.set(None)
+    try:
+        response = await call_next(request)
+    finally:
+        lat_ms = KLERP_LATENCY_MS_VAR.get()
+        KLERP_LATENCY_MS_VAR.reset(token)
     dur_ms = round((time.perf_counter() - start) * 1000, 2)
     existing = response.headers.get("Server-Timing")
     if existing:
         response.headers["Server-Timing"] = f"{existing}, app;dur={dur_ms}"
     else:
         response.headers["Server-Timing"] = f"app;dur={dur_ms}"
+    if lat_ms is not None:
+        response.headers["X-KLERP-Latency-Ms"] = str(lat_ms)
     return response
 
 app.include_router(auth_router)
@@ -105,9 +186,86 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_KLERP_PROBE_CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
+_KLERP_FORCE_PROBE_TS: float = 0.0
+_KLERP_PROBE_TTL_S = 25.0
+_KLERP_FORCE_COOLDOWN_S = 5.0
+_KLERP_PROBE_URL = "https://newerp.kluniversity.in/index.php?r=site%2Flogin"
+
+
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "service": "EasyKLERP", "timestamp": _now_iso()}
+    return {"status": "ok", "service": "easyklerp", "timestamp": _now_iso()}
+
+
+@app.get("/api/health/klerp")
+async def health_klerp(force: int = Query(default=0)):
+    """Lightweight zero-login probe of Official KL ERP with 25s in-memory cache."""
+    global _KLERP_FORCE_PROBE_TS
+    now = time.time()
+
+    if _KLERP_PROBE_CACHE["payload"] is not None:
+        age = now - float(_KLERP_PROBE_CACHE["ts"])
+        if age < _KLERP_PROBE_TTL_S:
+            if not (force == 1 and (now - _KLERP_FORCE_PROBE_TS) >= _KLERP_FORCE_COOLDOWN_S):
+                cached_payload = dict(_KLERP_PROBE_CACHE["payload"])
+                cached_payload["cached"] = True
+                return JSONResponse(content=cached_payload, headers={"Cache-Control": "no-store"})
+
+    if force == 1:
+        _KLERP_FORCE_PROBE_TS = now
+
+    open_now, retry_after = is_circuit_open()
+    if open_now:
+        payload = {
+            "status": "down",
+            "latency_ms": 0,
+            "checked_at": _now_iso(),
+            "cached": False,
+            "circuit_open": True,
+            "retry_after_s": retry_after,
+            "official_url": "https://newerp.kluniversity.in",
+        }
+        _KLERP_PROBE_CACHE["ts"] = now
+        _KLERP_PROBE_CACHE["payload"] = payload
+        return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
+
+    t0 = time.perf_counter()
+    status = "down"
+    try:
+        async with httpx.AsyncClient(
+            follow_redirects=True,
+            timeout=httpx.Timeout(4.5, connect=4.0, read=4.5),
+            headers={"User-Agent": "EasyKLERP-HealthProbe/1.0"},
+        ) as hc:
+            res = await hc.head(_KLERP_PROBE_URL)
+            if res.status_code == 405:
+                res = await hc.get(_KLERP_PROBE_URL)
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        if is_klerp_gateway_error(res.status_code, res.text if res.request.method == "GET" else ""):
+            record_klerp_failure()
+            status = "down"
+        elif res.status_code < 400:
+            record_klerp_success()
+            status = "slow" if latency_ms >= 3500 else "ok"
+        else:
+            status = "down"
+    except (httpx.TimeoutException, httpx.RequestError):
+        latency_ms = int((time.perf_counter() - t0) * 1000)
+        record_klerp_failure()
+        status = "down"
+
+    payload = {
+        "status": status,
+        "latency_ms": latency_ms,
+        "checked_at": _now_iso(),
+        "cached": False,
+        "circuit_open": False,
+        "official_url": "https://newerp.kluniversity.in",
+    }
+    _KLERP_PROBE_CACHE["ts"] = now
+    _KLERP_PROBE_CACHE["payload"] = payload
+    return JSONResponse(content=payload, headers={"Cache-Control": "no-store"})
 
 
 _LTPS_WEIGHTS = {"L": 100, "T": 100, "P": 50, "S": 25}
@@ -730,7 +888,7 @@ async def api_exams_booklet(
             for p in range(1, total_pages + 1)
         ]
         return data
-    except HTTPException:
+    except (HTTPException, KlerpTimeoutError, KlerpUnavailableError):
         raise
     except (httpx.RequestError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet: {exc}")
@@ -799,7 +957,7 @@ async def api_exams_booklet_page(
             media_type="application/pdf",
             headers={"Cache-Control": "private, max-age=3600"},
         )
-    except HTTPException:
+    except (HTTPException, KlerpTimeoutError, KlerpUnavailableError):
         raise
     except (httpx.RequestError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet page: {exc}")
@@ -838,7 +996,7 @@ async def api_exams_booklet_pdf(
                 "Cache-Control": "private, max-age=3600",
             },
         )
-    except HTTPException:
+    except (HTTPException, KlerpTimeoutError, KlerpUnavailableError):
         raise
     except (httpx.RequestError, httpx.TimeoutException) as exc:
         raise HTTPException(status_code=502, detail=f"Upstream KLERP error fetching booklet PDF: {exc}")
@@ -960,7 +1118,7 @@ async def api_exams_qp_paper(
         # Parse HTML question paper
         parsed = parse_qp_paper_html(res.text)
         return parsed
-    except HTTPException:
+    except (HTTPException, KlerpTimeoutError, KlerpUnavailableError):
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch question paper: {str(exc)}")
@@ -991,7 +1149,7 @@ async def api_exams_qp_asset(
             media_type=c_type,
             headers={"Cache-Control": "private, max-age=3600"},
         )
-    except HTTPException:
+    except (HTTPException, KlerpTimeoutError, KlerpUnavailableError):
         raise
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Failed to fetch question paper asset: {str(exc)}")

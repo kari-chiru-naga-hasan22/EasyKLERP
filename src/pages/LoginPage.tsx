@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, Info, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
-import { api } from "@/lib/api";
+import { AlertTriangle, ArrowRight, ExternalLink, Info, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { useErpHealth } from "@/context/ErpHealthContext";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 
 interface LoginPageProps {
@@ -48,7 +49,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const [loadingCaptcha, setLoadingCaptcha] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [outageError, setOutageError] = useState<string | null>(null);
+  const [probeStatus, setProbeStatus] = useState<"ok" | "slow" | "down" | null>(null);
   const [savedUsername, setSavedUsername] = useState<string | null>(null);
+  const { slowPending } = useErpHealth();
 
   // Interactive formula preview state on left panel
   const [activeKeys, setActiveKeys] = useState<Record<string, boolean>>({
@@ -62,13 +66,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const loadCaptcha = async () => {
     setLoadingCaptcha(true);
     setError(null);
+    setOutageError(null);
     try {
       const res = await api.initAuth();
       setCaptchaImg(res.captcha_image);
       setOcrAvailable(res.ocr_available);
-    } catch {
+    } catch (err) {
       setCaptchaImg(null);
-      setError("Live KLERP backend is offline or unreachable. Launch Demo Mode to explore immediately.");
+      if (
+        err instanceof ApiError &&
+        (err.errorCode === "KLERP_TIMEOUT" || err.errorCode === "KLERP_UNAVAILABLE")
+      ) {
+        setOutageError(err.message);
+      } else if (err instanceof ApiError && err.errorCode === "OFFLINE") {
+        setOutageError(err.message);
+      } else {
+        setError("Unable to reach EasyKLERP right now. Launch Demo Mode to explore immediately.");
+      }
     } finally {
       setLoadingCaptcha(false);
     }
@@ -76,6 +90,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
 
   useEffect(() => {
     void loadCaptcha();
+    api
+      .healthKlerp()
+      .then((res) => {
+        if (res) setProbeStatus(res.status);
+      })
+      .catch(() => {});
     api
       .getSavedCreds()
       .then((res) => {
@@ -90,6 +110,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
   const handleLoginWithTerminal = async () => {
     setSubmitting(true);
     setError(null);
+    setOutageError(null);
     try {
       await api.login({
         use_saved_creds: true,
@@ -98,11 +119,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
       });
       onSuccess(false);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Terminal ERP auto-login failed. Please enter password manually."
-      );
+      if (
+        err instanceof ApiError &&
+        (err.errorCode === "KLERP_TIMEOUT" ||
+          err.errorCode === "KLERP_UNAVAILABLE" ||
+          err.errorCode === "OFFLINE" ||
+          err.errorCode === "EASYKLERP_UNREACHABLE")
+      ) {
+        setOutageError(err.message);
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Terminal ERP auto-login failed. Please enter password manually."
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -120,6 +151,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     }
     setSubmitting(true);
     setError(null);
+    setOutageError(null);
     try {
       await api.login({
         username: username.trim(),
@@ -130,10 +162,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
       });
       onSuccess(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login failed");
-      if (!autoSolve) {
-        setCaptcha("");
-        void loadCaptcha();
+      if (
+        err instanceof ApiError &&
+        (err.errorCode === "KLERP_TIMEOUT" ||
+          err.errorCode === "KLERP_UNAVAILABLE" ||
+          err.errorCode === "OFFLINE" ||
+          err.errorCode === "EASYKLERP_UNREACHABLE")
+      ) {
+        setOutageError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : "Login failed");
+        if (!autoSolve) {
+          setCaptcha("");
+          void loadCaptcha();
+        }
       }
     } finally {
       setSubmitting(false);
@@ -384,6 +426,61 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 <span>Remember encrypted session for silent auto-relogin</span>
               </label>
 
+              {(probeStatus === "slow" || probeStatus === "down") && !outageError && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-brass/40 bg-brass/10 px-3 py-2 flex items-center justify-between gap-2 text-xs text-brass"
+                >
+                  <span>
+                    Official KL ERP (newerp.kluniversity.in) is currently{" "}
+                    {probeStatus === "down" ? "unavailable" : "slow"} — sign-in may take longer or fail.
+                  </span>
+                  <a
+                    href="https://newerp.kluniversity.in"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold underline shrink-0"
+                  >
+                    <span>Check Official ERP</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
+
+              {outageError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-brass/50 bg-brass/15 p-3.5 space-y-2.5 text-xs text-ink-primary"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 text-brass shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <div className="font-semibold text-brass">Official KL ERP Unavailable</div>
+                      <p className="text-ink-secondary leading-relaxed">{outageError}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void loadCaptcha()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-brass/50 bg-surface-1 px-3 py-1 font-mono text-[11px] font-semibold text-ink-primary hover:border-brass"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Retry</span>
+                    </button>
+                    <a
+                      href="https://newerp.kluniversity.in"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-3 py-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary"
+                    >
+                      <span>Check Official ERP</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {error && !isCaptchaOrTimeoutError(error) && (
                 <div
                   role="alert"
@@ -398,7 +495,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                 disabled={submitting}
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-emerald px-4 py-2.5 text-sm font-semibold text-canvas hover:opacity-90 disabled:opacity-50 transition-opacity"
               >
-                <span>{submitting ? "Signing in to KLERP..." : "Sign In"}</span>
+                <span>
+                  {submitting
+                    ? slowPending
+                      ? "Official KL ERP is responding slowly — waiting..."
+                      : "Signing in to KLERP..."
+                    : "Sign In"}
+                </span>
                 <ArrowRight className="h-4 w-4" />
               </button>
 

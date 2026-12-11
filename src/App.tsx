@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertCircle, AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { AppShell, type ThemeMode } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { FreeSlotMatcherModal } from "@/components/FreeSlotMatcherModal";
 import { KlWrappedModal } from "@/components/KlWrappedModal";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -127,6 +128,7 @@ export const App: React.FC = () => {
   const [checkingTodayStatus, setCheckingTodayStatus] = useState(false);
   const todayStatusCacheRef = useRef<{ key: string; fetchedAt: number; data: TodayAttendanceStatusResponse } | null>(null);
   const { togglePrivacyBlur } = usePrivacy();
+  const { slowPending, lastError, setRetryHandler } = useErpHealth();
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -840,6 +842,17 @@ export const App: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (!authenticated || demoMode) {
+      setRetryHandler(null);
+      return;
+    }
+    setRetryHandler(async () => {
+      await loadRouteData(route, yearId, semId, "Regular", true);
+    });
+    return () => setRetryHandler(null);
+  }, [authenticated, demoMode, route, yearId, semId, loadRouteData, setRetryHandler]);
+
   const handleSwitchToPrevTerm = () => {
     const prevSem =
       termOptions.semesters.find((s) => s.label.toLowerCase().includes("odd")) ||
@@ -906,8 +919,12 @@ export const App: React.FC = () => {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-[100dvh] bg-canvas flex flex-col items-center justify-center gap-3 text-xs font-mono text-ink-secondary">
-        <span>Checking EasyKLERP session...</span>
+      <div className="min-h-[100dvh] bg-canvas flex flex-col items-center justify-center gap-3 text-xs font-mono text-ink-secondary px-4 text-center">
+        <span>
+          {slowPending
+            ? "Official KL ERP is responding slowly — waiting for newerp.kluniversity.in..."
+            : "Checking EasyKLERP session..."}
+        </span>
         <MadeBySunnyBadge />
       </div>
     );
@@ -1085,13 +1102,27 @@ export const App: React.FC = () => {
               </h3>
               <p className="text-xs text-ink-secondary max-w-md mx-auto">{moduleError.message}</p>
             </div>
-            <button
-              onClick={() => void loadRouteData(route, yearId, semId, "Regular", true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-mono font-bold text-white shadow-sm hover:bg-emerald-600 transition-colors"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Retry Now</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                onClick={() => void loadRouteData(route, yearId, semId, "Regular", true)}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-mono font-bold text-white shadow-sm hover:bg-emerald-600 transition-colors"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Retry Now</span>
+              </button>
+              {(lastError?.errorCode === "KLERP_TIMEOUT" ||
+                lastError?.errorCode === "KLERP_UNAVAILABLE") && (
+                <a
+                  href="https://newerp.kluniversity.in"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-4 py-2 text-xs font-mono font-medium text-ink-primary hover:border-brass"
+                >
+                  <span>Check Official ERP</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
           </div>
         ) : (
           <>
