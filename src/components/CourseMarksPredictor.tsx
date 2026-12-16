@@ -140,6 +140,11 @@ export const CourseMarksPredictor: React.FC<CourseMarksPredictorProps> = ({ cour
               />
             </div>
           </div>
+          {internalScored % 1 !== 0 && (
+            <div className="font-mono text-[10px] text-ink-muted">
+              {internalScored.toFixed(1)} → KLERP rounds to {Math.round(internalScored)} on grade card
+            </div>
+          )}
 
           {/* Collapsible Cutoff Editor */}
           {showCutoffs && (

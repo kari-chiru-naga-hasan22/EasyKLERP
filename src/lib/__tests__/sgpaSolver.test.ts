@@ -65,33 +65,33 @@ describe("sgpaSolver & completed term detection", () => {
       { internalMax: 60, externalMax: 40 }
     );
     expect(partial.isInternalComplete).toBe(false);
-    expect(partial.minInternalTarget).toBe(51);
-    expect(partial.minExternalTarget).toBe(34);
+    expect(partial.minInternalTarget).toBe(48);
+    expect(partial.minExternalTarget).toBe(32);
     expect(partial.unreachable).toBe(false);
 
-    // Phase 2: Complete internals (60/60 filled, 40.6 gained)
+    // Phase 2: Complete internals (60/60 filled, 35.6 gained -> A+ unreachable since 80 - 35.6 = 44.4 > 40)
     const finalizedAPlus = computeCourseMarkRequirements(
-      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 35.6, filledInternalWeight: 60 },
       "A+",
       { internalMax: 60, externalMax: 40 }
     );
     expect(finalizedAPlus.isInternalComplete).toBe(true);
-    expect(finalizedAPlus.minInternalTarget).toBe(51); // NEVER overwritten by 40.6
-    expect(finalizedAPlus.unreachable).toBe(true); // 85 - 40.6 = 44.4 > 40
+    expect(finalizedAPlus.minInternalTarget).toBe(48); // NEVER overwritten by 35.6
+    expect(finalizedAPlus.unreachable).toBe(true); // 80 - 35.6 = 44.4 > 40
 
     const finalizedA = computeCourseMarkRequirements(
-      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+      { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 35.6, filledInternalWeight: 60 },
       "A",
       { internalMax: 60, externalMax: 40 }
     );
-    expect(finalizedA.minInternalTarget).toBe(48);
-    expect(finalizedA.minExternalTarget).toBe(39.5); // ceilHalf(80 - 40.6) = 39.5
+    expect(finalizedA.minInternalTarget).toBe(42);
+    expect(finalizedA.minExternalTarget).toBe(34.5); // ceilHalf(70 - 35.6) = 34.5
     expect(finalizedA.unreachable).toBe(false);
 
     // Solver caps OOP at A and shifts upgrades to other courses, and achievedSgpa matches exact sum(C_i*G_i)/sum(C_i)
     const res = solveGradesForTargetSgpa(
       [
-        { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 40.6, filledInternalWeight: 60 },
+        { course_code: "24SC2006", course_name: "OOP", credits: 4.5, internalScored: 35.6, filledInternalWeight: 60 },
         { course_code: "24EC3112", course_name: "DTSP", credits: 4, internalScored: 39.1, filledInternalWeight: 46 },
       ],
       8.5,

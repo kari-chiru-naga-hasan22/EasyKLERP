@@ -4,7 +4,7 @@ import { Calculator, Calendar, ChevronDown, ChevronUp, HelpCircle, Info, Minus, 
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
-import { getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
+import { calculateBunkAndRecovery, getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
 import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
@@ -729,149 +729,192 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   </div>
 
                   {/* Bunk & Recovery Thresholds + Tactile What-If Simulator */}
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-hairline bg-surface-1 p-4">
-                      <div className="text-xs font-semibold text-ink-primary mb-3">
-                        Bunk &amp; Recovery Thresholds (85% Safe vs 75% Detention)
-                      </div>
-                      <div className="space-y-2 text-xs font-mono tabular-nums">
-                        {Object.keys(m.bunk_85).map((ltps) => {
-                          const b85 = m.bunk_85[ltps];
-                          const b75 = m.bunk_75[ltps];
-                          return (
-                            <div
-                              key={ltps}
-                              className="flex items-center justify-between rounded-lg border border-hairline bg-canvas px-3 py-2"
-                            >
-                              <span className="font-semibold text-brass">Type {ltps}</span>
-                              <span className="text-ink-secondary">
-                                85%:{" "}
-                                <strong className="text-ink-primary">
-                                  {b85.recover > 0
-                                    ? `+${b85.recover} attend`
-                                    : `${b85.skippable} skip`}
-                                </strong>
-                              </span>
-                              <span className="text-ink-secondary">
-                                75%:{" "}
-                                <strong className="text-ink-primary">
-                                  {b75.recover > 0
-                                    ? `+${b75.recover} attend`
-                                    : `${b75.skippable} skip`}
-                                </strong>
-                              </span>
+                  {(() => {
+                    const ttTypes = timetable?.weekly
+                      ? Array.from(
+                          new Set(
+                            Object.values(timetable.weekly)
+                              .flat()
+                              .filter(
+                                (slot) =>
+                                  (slot.course_code || "").trim().toUpperCase() ===
+                                  subj.course_code.trim().toUpperCase()
+                              )
+                              .map((slot) => (slot.ltps || "L").trim().toUpperCase().slice(0, 1))
+                          )
+                        )
+                      : [];
+                    const compTypes = Array.from(
+                      new Set(subj.components.map((c) => c.ltps).filter(Boolean))
+                    );
+                    const bunkKeys = Object.keys(m.bunk_85 || {});
+                    const activeTypes =
+                      bunkKeys.length > 0
+                        ? bunkKeys
+                        : compTypes.length > 0
+                          ? compTypes
+                          : ttTypes.length > 0
+                            ? ttTypes
+                            : ["L"];
+
+                    return (
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+                          <div className="text-xs font-semibold text-ink-primary mb-3">
+                            Bunk &amp; Recovery Thresholds (85% Safe vs 75% Detention)
+                          </div>
+                          {m.weighted_conducted <= 0 ? (
+                            <div className="rounded-lg border border-hairline bg-canvas px-3 py-3 text-xs font-mono text-ink-secondary leading-relaxed">
+                              No classes conducted yet — thresholds will appear once attendance is posted.
                             </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="rounded-xl border border-hairline bg-surface-1 p-4">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
-                          <Calculator className="h-3.5 w-3.5 text-emerald" />
-                          <span>What-If Class Simulator</span>
+                          ) : (
+                            <div className="space-y-2 text-xs font-mono tabular-nums">
+                              {activeTypes.map((ltps) => {
+                                const w = getComponentWeight(ltps);
+                                const b85 =
+                                  m.bunk_85?.[ltps] ||
+                                  calculateBunkAndRecovery(m.weighted_attended, m.weighted_conducted, w, 85);
+                                const b75 =
+                                  m.bunk_75?.[ltps] ||
+                                  calculateBunkAndRecovery(m.weighted_attended, m.weighted_conducted, w, 75);
+                                return (
+                                  <div
+                                    key={ltps}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2"
+                                  >
+                                    <span className="font-semibold text-brass">Type {ltps}</span>
+                                    <span className="text-ink-secondary">
+                                      85%:{" "}
+                                      <strong className={b85.recover > 0 ? "text-status-warn" : "text-status-safe"}>
+                                        {b85.recover > 0
+                                          ? `Attend +${b85.recover}`
+                                          : `Can miss ${b85.skippable}`}
+                                      </strong>
+                                    </span>
+                                    <span className="text-ink-secondary">
+                                      75%:{" "}
+                                      <strong className={b75.recover > 0 ? "text-status-danger" : "text-ink-primary"}>
+                                        {b75.recover > 0
+                                          ? `Attend +${b75.recover}`
+                                          : `Can miss ${b75.skippable}`}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
-                        {hasSim && (
-                          <button
-                            onClick={() => resetSim(subj.course_code)}
-                            className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary"
-                          >
-                            <RotateCcw className="h-3 w-3" /> Reset
-                          </button>
-                        )}
-                      </div>
 
-                      <div className="flex flex-col sm:flex-row items-center gap-4">
-                        <div className="flex-1 w-full space-y-2">
-                          {Object.keys(m.bunk_85).map((ltps) => {
-                            const cur = deltas[ltps] || { attend: 0, skip: 0 };
-                            return (
-                              <div
-                                key={ltps}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs font-mono"
+                        <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+                          <div className="flex items-center justify-between mb-3">
+                            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-primary">
+                              <Calculator className="h-3.5 w-3.5 text-emerald" />
+                              <span>What-If Class Simulator</span>
+                            </div>
+                            {hasSim && (
+                              <button
+                                type="button"
+                                onClick={() => resetSim(subj.course_code)}
+                                className="inline-flex items-center gap-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary"
                               >
-                                <span className="font-semibold text-brass w-8">{ltps}</span>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[11px] text-status-safe">Attend</span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateDelta(subj.course_code, ltps, "attend", -1)
-                                    }
-                                    aria-label={`Decrease attend simulation for ${ltps}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] hover:bg-surface-2"
-                                  >
-                                    <Minus className="h-3.5 w-3.5" />
-                                  </button>
-                                  <span className="w-5 text-center tabular-nums text-ink-primary">
-                                    {cur.attend}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateDelta(subj.course_code, ltps, "attend", 1)
-                                    }
-                                    aria-label={`Increase attend simulation for ${ltps}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] hover:bg-surface-2"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
+                                <RotateCcw className="h-3 w-3" /> Reset
+                              </button>
+                            )}
+                          </div>
 
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[11px] text-status-danger">Skip</span>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateDelta(subj.course_code, ltps, "skip", -1)
-                                    }
-                                    aria-label={`Decrease skip simulation for ${ltps}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] hover:bg-surface-2"
+                          <div className="flex flex-col sm:flex-row items-center gap-4">
+                            <div className="flex-1 w-full space-y-2">
+                              {activeTypes.map((ltps) => {
+                                const cur = deltas[ltps] || { attend: 0, skip: 0 };
+                                return (
+                                  <div
+                                    key={ltps}
+                                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-hairline bg-canvas px-3 py-2 text-xs font-mono"
                                   >
-                                    <Minus className="h-3.5 w-3.5" />
-                                  </button>
-                                  <span className="w-5 text-center tabular-nums text-ink-primary">
-                                    {cur.skip}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => updateDelta(subj.course_code, ltps, "skip", 1)}
-                                    aria-label={`Increase skip simulation for ${ltps}`}
-                                    className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] hover:bg-surface-2"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
+                                    <span className="font-semibold text-brass w-8">{ltps}</span>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[11px] text-status-safe">Attend</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateDelta(subj.course_code, ltps, "attend", -1)
+                                        }
+                                        aria-label={`Decrease attend simulation for ${ltps}`}
+                                        className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] text-ink-primary hover:bg-surface-2"
+                                      >
+                                        <Minus className="h-3.5 w-3.5" />
+                                      </button>
+                                      <span className="w-5 text-center tabular-nums text-ink-primary">
+                                        {cur.attend}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateDelta(subj.course_code, ltps, "attend", 1)
+                                        }
+                                        aria-label={`Increase attend simulation for ${ltps}`}
+                                        className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] text-ink-primary hover:bg-surface-2"
+                                      >
+                                        <Plus className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="text-[11px] text-status-danger">Skip</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateDelta(subj.course_code, ltps, "skip", -1)
+                                        }
+                                        aria-label={`Decrease skip simulation for ${ltps}`}
+                                        className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] text-ink-primary hover:bg-surface-2"
+                                      >
+                                        <Minus className="h-3.5 w-3.5" />
+                                      </button>
+                                      <span className="w-5 text-center tabular-nums text-ink-primary">
+                                        {cur.skip}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => updateDelta(subj.course_code, ltps, "skip", 1)}
+                                        aria-label={`Increase skip simulation for ${ltps}`}
+                                        className="inline-flex items-center justify-center rounded-lg border border-hairline bg-surface-1 min-h-[40px] min-w-[40px] sm:min-h-[30px] sm:min-w-[30px] text-ink-primary hover:bg-surface-2"
+                                      >
+                                        <Plus className="h-3.5 w-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {/* Live Radial Projection */}
+                            <div className="flex flex-col items-center justify-center rounded-xl border border-hairline bg-canvas p-3 shrink-0 min-w-[120px]">
+                              <RadialGauge
+                                value={simResult ? simResult.percentage : m.percentage}
+                                size={76}
+                                strokeWidth={6}
+                                status={simResult ? simResult.status : m.status}
+                                label={`${simResult ? simResult.percentage : m.percentage}%`}
+                                sublabel={simResult ? "PROJ" : "NOW"}
+                              />
+                              <div className="mt-2">
+                                <StatusBadge
+                                  status={simResult ? simResult.status : m.status}
+                                  label={
+                                    simResult
+                                      ? `${simResult.rawPercentage.toFixed(1)}% raw`
+                                      : `${m.raw_percentage.toFixed(1)}% raw`
+                                  }
+                                />
                               </div>
-                            );
-                          })}
-                        </div>
-
-                        {/* Live Radial Projection */}
-                        <div className="flex flex-col items-center justify-center rounded-xl border border-hairline bg-canvas p-3 shrink-0 min-w-[120px]">
-                          <RadialGauge
-                            value={simResult ? simResult.percentage : m.percentage}
-                            size={76}
-                            strokeWidth={6}
-                            status={simResult ? simResult.status : m.status}
-                            label={`${simResult ? simResult.percentage : m.percentage}%`}
-                            sublabel={simResult ? "PROJ" : "NOW"}
-                          />
-                          <div className="mt-2">
-                            <StatusBadge
-                              status={simResult ? simResult.status : m.status}
-                              label={
-                                simResult
-                                  ? `${simResult.rawPercentage.toFixed(1)}% raw`
-                                  : `${m.raw_percentage.toFixed(1)}% raw`
-                              }
-                            />
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
-                  </div>
+                    );
+                  })()}
 
                   {/* Full-Semester Projection & Self-Check Planner (Full Width) */}
                   <div className="pt-1">

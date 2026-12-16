@@ -1,20 +1,26 @@
 import React, { useEffect } from "react";
 import { BookOpen, CheckCircle2, HelpCircle, Sparkles, Target, X } from "lucide-react";
+import { KLU_GRADE_SCALE, getMinInternalForGrade } from "@/lib/gradeScale";
 
 interface GradePlannerGuideModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const GRADE_INTERNAL_FLOORS = [
-  { grade: "O", pts: 10, cutoff: "≥90%", minInt: "≥50.0 / 60", math: "50 + 40 = 90" },
-  { grade: "A+", pts: 9, cutoff: "≥85%", minInt: "≥45.0 / 60", math: "45 + 40 = 85" },
-  { grade: "A", pts: 8, cutoff: "≥80%", minInt: "≥40.0 / 60", math: "40 + 40 = 80" },
-  { grade: "B+", pts: 7, cutoff: "≥70%", minInt: "≥30.0 / 60", math: "30 + 40 = 70" },
-  { grade: "B", pts: 6, cutoff: "≥60%", minInt: "≥20.0 / 60", math: "20 + 40 = 60" },
-  { grade: "C", pts: 5, cutoff: "≥50%", minInt: "≥10.0 / 60", math: "10 + 40 = 50" },
-  { grade: "P", pts: 4, cutoff: "≥40%", minInt: "≥0.0 / 60", math: "Needs ≥16/40 Ext" },
-];
+const GRADE_INTERNAL_FLOORS = KLU_GRADE_SCALE.filter((e) => e.grade !== "F").map((e) => {
+  const minInt = getMinInternalForGrade(e.grade, 60, 40);
+  return {
+    grade: e.grade,
+    pts: e.points,
+    cutoff: `≥${e.minTotalPct}%`,
+    minInt: `≥${minInt.toFixed(1)} / 60`,
+    math: e.grade === "P" ? "Needs ≥16/40 Ext" : `${minInt} + 40 = ${e.minTotalPct}`,
+  };
+});
+
+const KLU_CUTOFF_SUMMARY = KLU_GRADE_SCALE.filter((e) => e.grade !== "F")
+  .map((e) => `${e.grade}≥${e.minTotalPct}`)
+  .join(", ");
 
 const COLUMN_CARDS = [
   {
@@ -315,7 +321,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
             <p className="rounded-lg border border-hairline bg-surface-2/60 px-3.5 py-2.5 text-[11px] text-ink-secondary">
               <strong className="text-ink-primary">Relative Grading Disclaimer:</strong> All grade targets (
               <span className="font-mono">C–O</span>) use standard absolute cutoffs (
-              <span className="font-mono">O≥90, A+≥85, A≥80, B+≥70, B≥60, C≥50, P≥40</span>). Passing rules (≥40%
+              <span className="font-mono">{KLU_CUTOFF_SUMMARY}</span>). Passing rules (≥40%
               external &amp; ≥40% overall) are exact, while final letter grade boundaries may shift slightly under KL
               University&apos;s relative grading.
             </p>

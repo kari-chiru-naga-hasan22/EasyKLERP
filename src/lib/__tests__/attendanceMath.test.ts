@@ -63,4 +63,39 @@ describe("KL University L-T-P-S + TCBR attendance math", () => {
     const projected = simulateAttendance(base, { S: { attend: 10, skip: 0 } });
     expect(projected.percentage).toBe(75);
   });
+
+  it("handles 100% attendance (10/10) cleanly and drops projection when skipping 1, 2, 3+ classes", () => {
+    const base = calculateSubjectModeMetrics([comp("L", 10, 10, 0, 0, "N")], "official");
+    expect(base.percentage).toBe(100);
+    expect(base.status).toBe("safe");
+    expect(base.bunk_85.L).toEqual({ skippable: 1, recover: 0 });
+    expect(base.bunk_75.L).toEqual({ skippable: 3, recover: 0 });
+
+    expect(simulateAttendance(base, { L: { attend: 0, skip: 1 } }).percentage).toBe(91);
+    expect(simulateAttendance(base, { L: { attend: 0, skip: 2 } })).toMatchObject({
+      percentage: 84,
+      status: "warn",
+    });
+    expect(simulateAttendance(base, { L: { attend: 0, skip: 4 } })).toMatchObject({
+      percentage: 72,
+      status: "danger",
+    });
+  });
+
+  it("handles 88% safe, 80% condonation, 68% detention, and 0/0 conducted states", () => {
+    const cond = calculateSubjectModeMetrics([comp("L", 25, 20, 5, 0, "N")], "official");
+    expect(cond.percentage).toBe(80);
+    expect(cond.bunk_85.L.recover).toBeGreaterThan(0);
+    expect(cond.bunk_75.L.skippable).toBeGreaterThan(0);
+
+    const det = calculateSubjectModeMetrics([comp("L", 25, 17, 8, 0, "N")], "official");
+    expect(det.percentage).toBe(68);
+    expect(det.bunk_85.L.recover).toBeGreaterThan(det.bunk_75.L.recover);
+
+    const zero = calculateSubjectModeMetrics([comp("L", 0, 0, 0, 0, "N")], "official");
+    expect(zero.weighted_conducted).toBe(0);
+    expect(zero.bunk_85.L).toEqual({ skippable: 0, recover: 0 });
+    expect(simulateAttendance(zero, { L: { attend: 1, skip: 0 } }).percentage).toBe(100);
+    expect(simulateAttendance(zero, { L: { attend: 0, skip: 1 } }).percentage).toBe(0);
+  });
 });

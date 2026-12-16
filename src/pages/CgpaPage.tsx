@@ -982,7 +982,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                       </div>
                     ))}
                     <p className="font-sans text-[10px] text-ink-muted pt-1">
-                      Note: This uses standard absolute cutoffs (O≥90, A+≥85, A≥80). If relative grading lowers a
+                      Note: This uses KL University&apos;s official absolute cutoffs (O≥90, A+≥80, A≥70). If relative grading lowers a
                       subject&apos;s cutoff after End-Sems, your actual grade can still be higher.
                     </p>
                   </div>
@@ -1438,7 +1438,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               <div>
                 <strong className="text-ink-primary font-mono">Formulas:</strong>{" "}
                 <span className="font-mono">SGPA = Σ(Cr×GP)÷ΣCr</span> ·{" "}
-                <span className="font-mono">Eq% = (10×CGPA)−7.5</span>. Standard cutoffs (<span className="font-mono">O≥90, A+≥85, A≥80...</span>).
+                <span className="font-mono">Eq% = (10×CGPA)−7.5</span>. Official KLU cutoffs (<span className="font-mono">O≥90, A+≥80, A≥70...</span>).
               </div>
             </div>
           )}
@@ -1744,6 +1744,17 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                             c.total_marks !== undefined && c.total_marks !== null
                               ? c.total_marks
                               : cachedMarks.total_marks;
+                          const theoryMarks =
+                            c.external_theory_marks !== undefined && c.external_theory_marks !== null
+                              ? c.external_theory_marks
+                              : cachedMarks.external_theory_marks;
+                          const labMarks =
+                            c.external_labs_marks !== undefined && c.external_labs_marks !== null
+                              ? c.external_labs_marks
+                              : cachedMarks.external_labs_marks;
+                          const hasSplit =
+                            (theoryMarks !== null && theoryMarks !== undefined) ||
+                            (labMarks !== null && labMarks !== undefined);
                           const isOutstanding = c.grade === "O";
                           const isA = c.grade.startsWith("A");
                           const isB = c.grade.startsWith("B");
@@ -1777,7 +1788,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                                   {c.grade} ({c.grade_points})
                                 </span>
                               </div>
-                              <div className="grid grid-cols-4 gap-2 pt-1.5 border-t border-hairline/70 text-[11px]">
+                              <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.55fr)_minmax(0,0.95fr)_minmax(0,0.65fr)] gap-2 items-start pt-1.5 border-t border-hairline/70 text-[11px]">
                                 <div>
                                   <div className="text-[9px] uppercase text-ink-muted">Int</div>
                                   <div className="font-semibold text-ink-primary">
@@ -1789,6 +1800,15 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                                   <div className="font-semibold text-ink-primary">
                                     {external !== undefined && external !== null ? external : "—"}
                                   </div>
+                                  {hasSplit && (
+                                    <div className="text-[10px] leading-tight font-mono tabular-nums text-ink-muted whitespace-nowrap mt-0.5">
+                                      {theoryMarks !== null && theoryMarks !== undefined ? `${theoryMarks}T` : ""}
+                                      {theoryMarks !== null && theoryMarks !== undefined && labMarks !== null && labMarks !== undefined
+                                        ? " + "
+                                        : ""}
+                                      {labMarks !== null && labMarks !== undefined ? `${labMarks}L` : ""}
+                                    </div>
+                                  )}
                                 </div>
                                 <div>
                                   <div className="text-[9px] uppercase text-ink-muted">Total</div>
