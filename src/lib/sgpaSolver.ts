@@ -4,19 +4,9 @@ import {
   type GradeCourseInput,
   type KlGrade,
 } from "./cgpaMath";
+import { KLU_GRADE_CUTOFFS_PCT } from "./gradeScale";
 
-export const GRADE_CUTOFFS_PCT: Record<KlGrade, number> = {
-  O: 90,
-  "A+": 85,
-  A: 80,
-  "B+": 70,
-  B: 60,
-  C: 50,
-  P: 40,
-  F: 0,
-  AB: 0,
-  DT: 0,
-};
+export const GRADE_CUTOFFS_PCT: Record<KlGrade, number> = KLU_GRADE_CUTOFFS_PCT;
 
 const ASC_PASS_GRADES: KlGrade[] = ["P", "C", "B", "B+", "A", "A+", "O"];
 

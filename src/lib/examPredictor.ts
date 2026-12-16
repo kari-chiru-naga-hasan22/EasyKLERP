@@ -1,17 +1,7 @@
-export interface GradeCutoff {
-  grade: string;
-  minTotalPct: number;
-}
+import { KLU_PREDICTOR_CUTOFFS, type GradeCutoff } from "./gradeScale";
 
-export const DEFAULT_GRADE_CUTOFFS: GradeCutoff[] = [
-  { grade: "Pass", minTotalPct: 40 },
-  { grade: "C", minTotalPct: 50 },
-  { grade: "B", minTotalPct: 60 },
-  { grade: "B+", minTotalPct: 70 },
-  { grade: "A", minTotalPct: 80 },
-  { grade: "A+", minTotalPct: 85 },
-  { grade: "O", minTotalPct: 90 },
-];
+export type { GradeCutoff };
+export const DEFAULT_GRADE_CUTOFFS: GradeCutoff[] = KLU_PREDICTOR_CUTOFFS;
 
 export interface PredictorRow {
   grade: string;
@@ -45,7 +35,7 @@ export function predictExternalMarks(params: {
   const rows: PredictorRow[] = cutoffs.map((c) => {
     const targetTotalMarks = Math.ceil((c.minTotalPct / 100) * totalMax);
     const neededForTotal = Math.max(0, targetTotalMarks - internalScored);
-    const requiredExternal = Math.max(minExternalPassMarks, neededForTotal);
+    const requiredExternal = Math.round(Math.max(minExternalPassMarks, neededForTotal) * 10) / 10;
     const requiredExtPct = Math.round((requiredExternal / externalMax) * 100);
 
     if (requiredExternal > externalMax) {
