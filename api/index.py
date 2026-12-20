@@ -69,6 +69,7 @@ from api.term_detector import (
     match_dropdown_options,
     parse_admission_date,
 )
+from api.tg_alerts import router as tg_router
 
 from starlette.middleware.gzip import GZipMiddleware
 
@@ -180,6 +181,7 @@ async def add_server_timing_header(request: Request, call_next):
     return response
 
 app.include_router(auth_router)
+app.include_router(tg_router)
 
 
 def _now_iso() -> str:

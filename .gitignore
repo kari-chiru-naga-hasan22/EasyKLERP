@@ -13,3 +13,6 @@ EasyKLERP/
 test_cap.png
 *.tsbuildinfo
 *.log
+
+.vercel
+.env*

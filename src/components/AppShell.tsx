@@ -25,6 +25,7 @@ import {
   Palette,
   RefreshCw,
   Search,
+  Send,
   Settings,
   Sparkles,
   Sun,
@@ -67,6 +68,7 @@ interface AppShellProps {
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
   onOpenWrapped?: () => void;
+  onOpenTelegramAlerts?: () => Promise<string | null> | void;
   children: React.ReactNode;
 }
 
@@ -138,9 +140,12 @@ export const AppShell: React.FC<AppShellProps> = ({
   attendanceDiff,
   onDismissDiff,
   onOpenWrapped,
+  onOpenTelegramAlerts,
   children,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
+  const [tgLoading, setTgLoading] = useState(false);
+  const [tgNotice, setTgNotice] = useState<{ text: string; url?: string } | null>(null);
   const [campusOpen, setCampusOpen] = useState(() =>
     CAMPUS_NAV_ITEMS.some((i) => i.id === route)
   );
@@ -585,6 +590,77 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Telegram Alerts (hidden in demo mode) */}
+            {!demoMode && onOpenTelegramAlerts && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (tgLoading) return;
+                    setTgLoading(true);
+                    setTgNotice(null);
+                    try {
+                      const errOrUrl = await onOpenTelegramAlerts();
+                      if (typeof errOrUrl === "string" && errOrUrl) {
+                        if (errOrUrl.startsWith("https://")) {
+                          setTgNotice({ text: "Popup blocked — tap to open Telegram:", url: errOrUrl });
+                        } else {
+                          setTgNotice({ text: errOrUrl });
+                        }
+                      }
+                    } finally {
+                      setTgLoading(false);
+                    }
+                  }}
+                  disabled={tgLoading || !isOnline}
+                  title="Connect Telegram Alerts (8:30 PM IST)"
+                  aria-label="Telegram Alerts"
+                  className="flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-0 lg:px-2.5 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface-1 text-xs font-medium text-ink-primary hover:border-emerald/50 hover:bg-surface-2 disabled:opacity-50 transition-colors"
+                >
+                  <Send className={`h-4 w-4 lg:h-3.5 lg:w-3.5 ${tgLoading ? "animate-pulse text-emerald" : ""}`} />
+                  <span className="hidden lg:inline">Alerts</span>
+                </button>
+                {tgNotice && (
+                  <div className="absolute right-0 mt-2 w-64 rounded-xl border border-hairline-strong bg-surface-1 p-3 shadow-2xl z-50 text-xs text-ink-primary">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="leading-snug">{tgNotice.text}</p>
+                      <button
+                        type="button"
+                        onClick={() => setTgNotice(null)}
+                        aria-label="Dismiss"
+                        className="text-ink-muted hover:text-ink-primary"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    {tgNotice.url && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <a
+                          href={tgNotice.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setTgNotice(null)}
+                          className="inline-flex items-center rounded-md bg-emerald px-2.5 py-1 text-[11px] font-semibold text-canvas hover:opacity-90"
+                        >
+                          Open Telegram
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(tgNotice.url || "");
+                            setTgNotice({ text: "Link copied! Open it in Telegram." });
+                          }}
+                          className="rounded-md border border-hairline px-2 py-1 text-[11px] text-ink-secondary hover:text-ink-primary"
+                        >
+                          Copy link
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Refresh */}
             <button

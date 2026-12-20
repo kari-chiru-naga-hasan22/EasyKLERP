@@ -6,6 +6,9 @@
       "excludeFiles": "{node_modules/**,src/**,tests/**,dist/**,public/**,.pytest_cache/**}"
     }
   },
+  "crons": [
+    { "path": "/api/cron/erp-alerts", "schedule": "0 15 * * *" }
+  ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/(.*)", "destination": "/index.html" }

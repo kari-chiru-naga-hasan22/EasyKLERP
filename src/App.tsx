@@ -343,6 +343,20 @@ export const App: React.FC = () => {
         data.defaults.academic_year_id,
         data.defaults.semester_id
       );
+      if (!isDemo && newUid) {
+        void fetch("/api/telegram/sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            university_id: newUid,
+            attendance: data.attendance?.subjects || [],
+            timetable_weekly: data.timetable?.weekly || {},
+            synced_at: data.synced_at || savedAt,
+          }),
+        }).catch(() => {
+          // Silent fire-and-forget sync
+        });
+      }
     },
     [hydrateDashboardModulesFromCache]
   );
@@ -1069,6 +1083,40 @@ export const App: React.FC = () => {
           setAttendanceDiff(null);
         }}
         onOpenWrapped={() => setWrappedOpen(true)}
+        onOpenTelegramAlerts={async () => {
+          const uid = (
+            scopedProfile?.summary?.university_id ||
+            scopedProfileSummary?.university_id ||
+            bootstrap?.profile_summary?.university_id ||
+            ""
+          ).trim();
+          if (!uid) {
+            return "Load your ERP data first before linking Telegram.";
+          }
+          try {
+            const res = await fetch("/api/telegram/link", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                university_id: uid,
+                attendance: subjects,
+                timetable_weekly: timetable?.weekly || {},
+                synced_at: lastSynced || bootstrap?.synced_at || new Date().toISOString(),
+              }),
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok || !body?.deep_link_url) {
+              return body?.detail || "Telegram alerts are not configured yet.";
+            }
+            const opened = window.open(body.deep_link_url, "_blank", "noopener,noreferrer");
+            if (!opened) {
+              return String(body.deep_link_url);
+            }
+            return null;
+          } catch {
+            return "Could not reach Telegram alerts service.";
+          }
+        }}
       >
         {/* Subtle Non-Blocking Banner if Fetch Failed but Stale Data Exists */}
         {moduleError && moduleError.isStaleData && (
