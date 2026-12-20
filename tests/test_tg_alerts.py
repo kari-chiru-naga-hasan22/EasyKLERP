@@ -11,7 +11,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.index import app
-from api.tg_alerts import router as tg_router_mod
 from api.tg_alerts.client import TelegramBlockedError
 from api.tg_alerts.engine import (
     IST,
@@ -399,3 +398,40 @@ def test_kv_rest_env_fallback(monkeypatch):
     assert cfg.redis_url == "https://example.upstash.io"
     assert cfg.redis_token == "kv-token"
     assert cfg.app_base_url == "https://easyklerp.vercel.app"
+
+
+def test_link_endpoint_returns_app_and_manual_fallback(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_USERNAME", "EasyKLERPBot")
+    monkeypatch.setenv("TELEGRAM_KEY_PEPPER", "test-pepper")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+
+    import importlib
+
+    fake_store = FakeStore()
+    tg_router_module = importlib.import_module("api.tg_alerts.router")
+    monkeypatch.setattr(tg_router_module, "_get_store", lambda: fake_store)
+
+    client = TestClient(app)
+    res = client.post(
+        "/api/telegram/link",
+        json={
+            "university_id": "2400040466",
+            "attendance": [_make_subject("24CS101", "Algorithms", 8, 10)],
+            "timetable_weekly": {"MON": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L"}]},
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["bot_username"] == "EasyKLERPBot"
+    assert body["expires_in_seconds"] == 600
+    assert body["start_command"].startswith("/start ")
+
+    token = body["start_command"].split(" ", 1)[1]
+    assert len(token) < 64
+    assert body["deep_link_url"] == f"https://t.me/EasyKLERPBot?start={token}"
+    assert body["tg_app_url"] == f"tg://resolve?domain=EasyKLERPBot&start={token}"
+
+    consumed = asyncio.run(fake_store.consume_token(token))
+    assert consumed is not None
+    assert consumed["roll_masked"] == "240004****"

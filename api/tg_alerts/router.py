@@ -94,6 +94,9 @@ async def telegram_link(payload: LinkRequest):
 
     return {
         "deep_link_url": f"https://t.me/{cfg.bot_username}?start={token}",
+        "tg_app_url": f"tg://resolve?domain={cfg.bot_username}&start={token}",
+        "start_command": f"/start {token}",
+        "bot_username": cfg.bot_username,
         "expires_in_seconds": TOKEN_TTL_SECONDS,
     }
 

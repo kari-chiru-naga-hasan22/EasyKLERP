@@ -1105,14 +1105,16 @@ export const App: React.FC = () => {
               }),
             });
             const body = await res.json().catch(() => ({}));
-            if (!res.ok || !body?.deep_link_url) {
+            if (!res.ok || !body?.deep_link_url || !body?.tg_app_url || !body?.start_command) {
               return body?.detail || "Telegram alerts are not configured yet.";
             }
-            const opened = window.open(body.deep_link_url, "_blank", "noopener,noreferrer");
-            if (!opened) {
-              return String(body.deep_link_url);
-            }
-            return null;
+            return {
+              deep_link_url: String(body.deep_link_url),
+              tg_app_url: String(body.tg_app_url),
+              start_command: String(body.start_command),
+              bot_username: String(body.bot_username || "EasyKLERPBot"),
+              expires_in_seconds: Number(body.expires_in_seconds || 600),
+            };
           } catch {
             return "Could not reach Telegram alerts service.";
           }
