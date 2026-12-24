@@ -40,6 +40,7 @@ import type {
 import { BookletViewerModal } from "@/components/BookletViewerModal";
 import { QuestionPaperModal } from "@/components/QuestionPaperModal";
 import { api } from "@/lib/api";
+import { getEarlierTerms, studentYears } from "@/lib/terms";
 import { pickNextSeat, sortSeating } from "@/lib/examSeating";
 import { getIstTodayIso } from "@/lib/semesterEngine";
 
@@ -59,8 +60,8 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
   exams,
   loading,
   isDemo = false,
-  yearId = "29",
-  semId = "1",
+  yearId = "",
+  semId = "",
   termOptions,
   onTermChange,
 }) => {
@@ -96,9 +97,9 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
 
   // Question Papers Archive State
   const [qpOptions, setQpOptions] = useState<QpOptionsResponse | null>(null);
-  const [qpYear, setQpYear] = useState<string>("29"); // 2026-2027 default
-  const [qpSem, setQpSem] = useState<string>("1"); // Odd Sem default
-  const [qpExamType, setQpExamType] = useState<string>("1"); // Regular default
+  const [qpYear, setQpYear] = useState<string>(yearId);
+  const [qpSem, setQpSem] = useState<string>(semId);
+  const [qpExamType, setQpExamType] = useState<string>("1"); // Regular
   const [qpCourses, setQpCourses] = useState<QpCourseItem[]>([]);
   const [qpCourseId, setQpCourseId] = useState<string>("");
   const [qpList, setQpList] = useState<QpListResponse | null>(null);
@@ -120,12 +121,11 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
     if (!qpOptions) {
       api.qpOptions(isDemo).then((opts) => {
         setQpOptions(opts);
-        if (opts.academic_years.length > 0 && !qpYear) {
-          setQpYear(opts.academic_years[opts.academic_years.length - 1].id);
-        }
+      }).catch(() => {
+        // The term lists of the page are used instead
       });
     }
-  }, [tab, qpOptions, isDemo, qpYear]);
+  }, [tab, qpOptions, isDemo]);
 
   // Fetch QP Courses whenever Year, Sem, or ExamType changes
   useEffect(() => {
@@ -141,6 +141,11 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         setQpCourseId("");
         setQpList(null);
       }
+    }).catch(() => {
+      if (!isMounted) return;
+      setQpCourses([]);
+      setQpCourseId("");
+      setQpList(null);
     });
 
     return () => {
@@ -170,14 +175,6 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
       isMounted = false;
     };
   }, [tab, qpYear, qpSem, qpCourseId, qpExamType, isDemo]);
-
-  if (loading && !exams) {
-    return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
-        Loading exam section data...
-      </div>
-    );
-  }
 
   const tabs: { id: ExamTab; label: string; count: number }[] = [
     { id: "seating", label: "Exam Seating Room", count: exams?.seating.length || 0 },
@@ -335,6 +332,14 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         ].includes(k)
     );
   }, [rawRows]);
+
+  if (loading && !exams) {
+    return (
+      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+        Loading exam section data...
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -678,11 +683,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   onChange={(e) => setQpYear(e.target.value)}
                   className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-brass/60 focus:outline-none"
                 >
-                  {(qpOptions?.academic_years || [
-                    { id: "29", label: "2026-2027" },
-                    { id: "19", label: "2025-2026" },
-                    { id: "16", label: "2024-2025" },
-                  ]).map((y) => (
+                  {studentYears(qpOptions?.academic_years || termOptions?.academic_years || [], yearId, 0, qpYear).map((y) => (
                     <option key={y.id} value={y.id}>
                       {y.label}
                     </option>
@@ -700,11 +701,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   onChange={(e) => setQpSem(e.target.value)}
                   className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs font-mono text-ink-primary focus:border-brass/60 focus:outline-none"
                 >
-                  {(qpOptions?.semesters || [
-                    { id: "1", label: "Odd Sem" },
-                    { id: "2", label: "Even Sem" },
-                    { id: "3", label: "Summer Term" },
-                  ]).map((s) => (
+                  {(qpOptions?.semesters || termOptions?.semesters || []).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -907,12 +904,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   {(
                     exams?.end_results_options?.academic_years?.length
                       ? exams.end_results_options.academic_years
-                      : termOptions?.academic_years || [
-                          { id: "29", label: "2026-2027" },
-                          { id: "19", label: "2025-2026" },
-                          { id: "16", label: "2024-2025" },
-                          { id: "15", label: "2023-2024" },
-                        ]
+                      : termOptions?.academic_years || []
                   ).map((y) => (
                     <option key={y.id} value={y.id}>
                       {y.label}
@@ -934,11 +926,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   {(
                     exams?.end_results_options?.semesters?.length
                       ? exams.end_results_options.semesters
-                      : termOptions?.semesters || [
-                          { id: "1", label: "Odd Sem" },
-                          { id: "2", label: "Even Sem" },
-                          { id: "3", label: "Summer Term" },
-                        ]
+                      : termOptions?.semesters || []
                   ).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
@@ -1061,38 +1049,25 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   No End-Semester Results for {currentYearLabel || "Selected Year"} {currentSemLabel || ""}
                 </h4>
                 <p className="text-xs text-ink-muted leading-relaxed">
-                  End-semester examinations for this academic term might not be evaluated or released yet.
-                  Switch to completed semesters to view your past grades:
+                  {exams?.failed_parts?.includes("end_results")
+                    ? "The ERP did not send the results. Refresh to try again."
+                    : "The university has not announced them yet. Earlier semesters:"}
                 </p>
               </div>
 
-              {/* Quick Jump Buttons for known completed semesters */}
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                <button
-                  onClick={() => onTermChange?.("19", "1")}
-                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
-                >
-                  2025-2026 • Odd Sem
-                </button>
-                <button
-                  onClick={() => onTermChange?.("19", "2")}
-                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
-                >
-                  2025-2026 • Even Sem
-                </button>
-                <button
-                  onClick={() => onTermChange?.("16", "1")}
-                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
-                >
-                  2024-2025 • Odd Sem
-                </button>
-                <button
-                  onClick={() => onTermChange?.("16", "2")}
-                  className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 font-mono text-xs text-ink-primary hover:border-emerald/50 hover:text-emerald transition-colors"
-                >
-                  2024-2025 • Even Sem
-                </button>
-              </div>
+              {termOptions && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                  {getEarlierTerms(termOptions, yearId, semId, 4).map((t) => (
+                    <button
+                      key={t.label}
+                      onClick={() => onTermChange?.(t.yearId, t.semId)}
+                      className="rounded-lg border border-hairline bg-surface-2 px-3 py-1.5 text-xs text-ink-primary hover:border-emerald/50"
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">

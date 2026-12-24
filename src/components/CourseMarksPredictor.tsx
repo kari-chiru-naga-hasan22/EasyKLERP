@@ -23,8 +23,9 @@ export const CourseMarksPredictor: React.FC<CourseMarksPredictorProps> = ({ cour
       : course.max_weighted > 0
       ? Math.round(course.max_weighted)
       : 60;
-  const initialIntScored =
-    course.max_weighted > 0 ? Math.round(course.total_weighted * 10) / 10 : 0;
+  const initialIntScored = course.components.some((c) => c.posted)
+    ? Math.round(course.total_weighted * 10) / 10
+    : 0;
   const initialExtMax =
     planExtMax && planExtMax > 0 ? Math.round(planExtMax) : initialIntMax === 50 ? 50 : 40;
 

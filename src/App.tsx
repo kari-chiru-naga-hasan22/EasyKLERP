@@ -595,7 +595,7 @@ export const App: React.FC = () => {
       await fetchModule<any>(key, () => fetchModuleData(mod, demoMode, wanted, reg, force), {
         force,
         ttl: moduleTtl(mod, key, !sameTerm(wanted, activeTermRef.current)),
-        shouldCache: (data) => isCompleteAnswer(mod, data),
+        shouldCache: isCompleteAnswer,
         onData: (data, _fromCache, savedAt) => {
           if (!stillShown()) return;
           applyModuleData(mod, data);
@@ -707,7 +707,7 @@ export const App: React.FC = () => {
         key,
         () => fetchModuleData(targetRoute, demoMode, wanted, "Regular", false),
         moduleTtl(targetRoute, key, !sameTerm(wanted, activeTermRef.current)),
-        (data) => isCompleteAnswer(targetRoute, data)
+        isCompleteAnswer
       );
       if (targetRoute === "fees") ensureFeeCatalog();
     },
@@ -1127,6 +1127,8 @@ export const App: React.FC = () => {
               <HallticketPage
                 data={hallticket}
                 loading={moduleLoading}
+                yearId={yearId}
+                semId={semId}
                 regularity={regularity}
                 onRegularityChange={handleRegularityChange}
               />

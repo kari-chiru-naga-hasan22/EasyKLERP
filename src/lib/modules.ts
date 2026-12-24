@@ -42,8 +42,13 @@ export const COMPANION_MODULES: Record<NavRoute, ModuleId[]> = {
 
 // Bumped when the saved shape of a module changes
 const CACHE_NAMES: Partial<Record<ModuleId, string>> = {
-  exams: "exams_v2",
-  courses: "courses_v3",
+  exams: "exams_v3",
+  courses: "courses_v4",
+  cgpa: "cgpa_v2",
+  hallticket: "hallticket_v2",
+  library: "library_v2",
+  fees: "fees_v2",
+  profile: "profile_v2",
 };
 
 export function moduleCacheKey(
@@ -116,10 +121,7 @@ export function moduleTtl(mod: ModuleId, cacheKey: string, isOtherTerm: boolean)
 }
 
 /** Answers with a part missing are shown but not saved, so the next visit tries again. */
-export function isCompleteAnswer(mod: ModuleId, data: any): boolean {
+export function isCompleteAnswer(data: any): boolean {
   if (data?.partial) return false;
-  if (mod === "exams") {
-    return !(!data?.seating?.length && (data?.answer_scripts?.length ?? 0) > 0);
-  }
   return true;
 }

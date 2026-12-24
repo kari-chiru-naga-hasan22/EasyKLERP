@@ -315,7 +315,8 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
   // The university's own CGPA comes first; the course list is only used when it is missing
   const rawBase = computeCreditWeightedGpa(cgpa.courses || []);
   const effectiveBaseCgpa = cgpa.overall_cgpa > 0 ? cgpa.overall_cgpa : rawBase.gpa;
-  const effectiveBaseCredits = rawBase.totalCredits > 0 ? rawBase.totalCredits : cgpa.total_credits;
+  const effectiveBaseCredits =
+    rawBase.totalCredits > 0 ? rawBase.totalCredits : cgpa.obtained_credits ?? cgpa.total_credits;
 
   const splitCfg =
     defaultSplit === "50/50"
@@ -330,17 +331,11 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
   const solverInputs: SgpaCourseInput[] = whatIfCourses.map((wc) => {
     const ac = activeCourseByCode.get(wc.course_code.trim().toUpperCase());
     const stats = computeFilledInternalStats(ac?.components);
-    const liveInternalGained =
-      stats.internalGained !== null
-        ? stats.internalGained
-        : ac && ac.total_weighted > 0
-          ? ac.total_weighted
-          : null;
     return {
       course_code: wc.course_code,
       course_name: wc.course_name,
       credits: wc.credits,
-      internalScored: liveInternalGained,
+      internalScored: stats.internalGained,
       filledInternalWeight: stats.filledInternalWeight,
       internalMax: ac?.evaluation_plan?.internal_max || null,
       externalMax: ac?.evaluation_plan?.external_max || null,
@@ -1708,7 +1703,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                           {theoryMarks !== null && theoryMarks !== undefined && (
                                             <span>{theoryMarks}T</span>
                                           )}
-                                          {theoryMarks !== null && labMarks !== null && <span>+</span>}
+                                          {theoryMarks != null && labMarks != null && <span>+</span>}
                                           {labMarks !== null && labMarks !== undefined && (
                                             <span>{labMarks}L</span>
                                           )}

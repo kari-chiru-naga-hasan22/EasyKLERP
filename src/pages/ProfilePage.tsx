@@ -297,7 +297,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                   currentSection.tables.every((t) => t.rows.length === 0)))) && (
               <div className="rounded-xl border border-hairline bg-canvas p-10 text-center">
                 <div className="text-xs text-ink-muted">
-                  No records recorded for {activeTab} in official KLERP.
+                  {currentSection?.load_failed
+                    ? "The ERP did not send this section. Refresh to try again."
+                    : `The ERP has no ${activeTab} records for you.`}
                 </div>
               </div>
             )}

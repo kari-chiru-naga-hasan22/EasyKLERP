@@ -115,8 +115,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
       .then((data) => {
         if (!isMounted) return;
         setBookletData(data);
-        if (!isDemo && data.pdf_proxy_url) {
+        if (!isDemo) {
           setViewMode("pdf");
+          if (!data.pdf_proxy_url) setError("The ERP has no scan of this answer script yet.");
         }
         setLoading(false);
       })
@@ -141,7 +142,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
         return;
       }
 
-      const total = bookletData?.total_pages || 1;
+      const total = 1;
 
       switch (e.key) {
         case "Escape":
@@ -248,9 +249,8 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
   if (!isOpen) return null;
 
-  const totalPages = bookletData?.total_pages || (isDemo ? 5 : 1);
-  const currentPageObj = bookletData?.pages?.find((p) => p.page_number === currentPage);
-  const imageSrc = currentPageObj?.image_proxy_url || "";
+  const totalPages = isDemo ? 5 : 1;
+  const imageSrc = "";
 
   return (
     <div
@@ -333,17 +333,6 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 <span className="hidden sm:inline">
                   {showScorecard ? "Hide Marks" : `Score (${bookletData.summary.total_obtained}/${bookletData.summary.attempted_max})`}
                 </span>
-              </button>
-            )}
-
-            {bookletData?.pdf_proxy_url && (
-              <button
-                onClick={() => setViewMode((m) => (m === "pdf" ? "image" : "pdf"))}
-                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-ink-secondary hover:text-ink-primary hover:border-emerald/50 transition-colors"
-                title="Toggle between Canvas view and Native PDF Reader"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{viewMode === "pdf" ? "Canvas" : "Native PDF"}</span>
               </button>
             )}
 
@@ -511,10 +500,10 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               )}
 
               {!loading && !error && (
-                !isDemo && (viewMode === "pdf" || imageError) && bookletData?.pdf_proxy_url ? (
+                !isDemo ? (
                   <div className="w-full h-full flex flex-col p-1 sm:p-2 select-text min-h-0 flex-1">
                     <iframe
-                      src={`${bookletData.pdf_proxy_url}#page=${currentPage}&toolbar=1&navpanes=1`}
+                      src={`${bookletData?.pdf_proxy_url}#page=${currentPage}&toolbar=1&navpanes=1`}
                       title={`Evaluated Answer Booklet - Page ${currentPage}`}
                       className="w-full flex-1 h-full min-h-[72vh] rounded-lg border border-hairline bg-white shadow-xl min-h-0"
                     />

@@ -4,7 +4,6 @@ import {
   DEMO_CGPA,
   DEMO_COUNSELLING,
   DEMO_COURSES,
-  DEMO_EXAMS,
   DEMO_FEE_CATALOG,
   DEMO_FEES,
   DEMO_HALLTICKET,
@@ -16,6 +15,7 @@ import {
   DEMO_QP_PAPER,
   DEMO_SUBJECTS_CURRENT,
   DEMO_TIMETABLE,
+  getDemoExams,
   getDemoTodayStatus,
 } from "./demoData";
 import type {
@@ -45,6 +45,7 @@ export type ApiErrorCode =
   | "OFFLINE"
   | "KLERP_TIMEOUT"
   | "KLERP_UNAVAILABLE"
+  | "KLERP_PAGE_ERROR"
   | "EASYKLERP_UNREACHABLE"
   | "INVALID_CREDENTIALS"
   | "CAPTCHA_FAILED"
@@ -419,7 +420,7 @@ export const api = {
   },
 
   exams: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<ExamsResponse> => {
-    if (demo) return { ...DEMO_EXAMS, synced_at: new Date().toISOString() };
+    if (demo) return getDemoExams(yearId, semId);
     const params: Record<string, string> = { year_id: yearId, sem_id: semId };
     if (refresh) params.refresh = "true";
     const qs = new URLSearchParams(params);
@@ -453,8 +454,7 @@ export const api = {
     refresh = false
   ): Promise<QpCourseItem[]> => {
     if (demo) {
-      const key = `${yearId}-${semId}`;
-      return DEMO_QP_COURSES[key] || DEMO_QP_COURSES["29-1"] || [];
+      return DEMO_QP_COURSES[`${yearId}-${semId}`] || [];
     }
     const params: Record<string, string> = { year_id: yearId, sem_id: semId, exam_type: examType };
     if (refresh) params.refresh = "true";
@@ -472,8 +472,10 @@ export const api = {
     refresh = false
   ): Promise<QpListResponse> => {
     if (demo) {
+      const course = (DEMO_QP_COURSES[`${yearId}-${semId}`] || []).find((c) => c.id === courseId);
       return {
         ...DEMO_QP_LIST,
+        ...(course && { course_code: course.code, course_name: course.name }),
         synced_at: new Date().toISOString(),
       };
     }

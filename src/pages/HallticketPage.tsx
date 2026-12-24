@@ -6,6 +6,8 @@ interface HallticketPageProps {
   data: HallticketResponse | null;
   loading: boolean;
   regularity: string;
+  yearId: string;
+  semId: string;
   onRegularityChange?: (reg: string) => void;
 }
 
@@ -13,8 +15,21 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
   data,
   loading,
   regularity,
+  yearId,
+  semId,
   onRegularityChange,
 }) => {
+  const exams = data?.exams || [];
+  // A column can be missing in the first row, so all rows are looked at
+  const columns = Array.from(new Set(exams.flatMap((row) => Object.keys(row)))).filter(
+    (k) => !k.endsWith("_href")
+  );
+  const fileUrl = `/api/hallticket/file?${new URLSearchParams({
+    year_id: yearId,
+    sem_id: semId,
+    regularity,
+  })}`;
+
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-hairline">
@@ -38,7 +53,17 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
             <option value="Supplementary">Supplementary</option>
           </select>
 
-          {data?.published && (
+          {data?.has_file && (
+            <a
+              href={fileUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas"
+            >
+              Open hall ticket PDF
+            </a>
+          )}
+          {data?.published && exams.length > 0 && (
             <button
               onClick={() => window.print()}
               className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity"
@@ -82,26 +107,21 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
-                  {data.exams.length > 0 &&
-                    Object.keys(data.exams[0])
-                      .filter((k) => !k.endsWith("_href"))
-                      .map((h) => (
-                        <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">
-                          {h}
-                        </th>
-                      ))}
+                  {columns.map((h) => (
+                    <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-hairline font-mono tabular-nums">
-                {data.exams.map((row, idx) => (
+                {exams.map((row, idx) => (
                   <tr key={idx}>
-                    {Object.keys(data.exams[0])
-                      .filter((k) => !k.endsWith("_href"))
-                      .map((h) => (
-                        <td key={h} className="px-3 py-2.5 text-ink-primary">
-                          {row[h]}
-                        </td>
-                      ))}
+                    {columns.map((h) => (
+                      <td key={h} className="px-3 py-2.5 text-ink-primary">
+                        {row[h]}
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>

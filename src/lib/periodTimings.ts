@@ -14,15 +14,6 @@ export const KL_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
   11: { start: "16:40", end: "17:30" },
 };
 
-export function getPeriodTimeRange(
-  startPeriod: number,
-  endPeriod: number = startPeriod
-): { start: string; end: string } {
-  const s = KL_PERIOD_TIMES[startPeriod]?.start || "09:20";
-  const e = KL_PERIOD_TIMES[endPeriod]?.end || KL_PERIOD_TIMES[startPeriod]?.end || "10:10";
-  return { start: s, end: e };
-}
-
 const DAY_KEYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
 
 export function parseTimeToMinutes(hhmm: string): number {
@@ -31,14 +22,15 @@ export function parseTimeToMinutes(hhmm: string): number {
   return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
 }
 
+/** Clock times of a class. Periods after the known ones have no time: "" and -1. */
 export function getSlotTimeRange(slot: TimetableSlot): {
   startTime: string;
   endTime: string;
   startMin: number;
   endMin: number;
 } {
-  const fallbackStart = KL_PERIOD_TIMES[slot.period_start]?.start || "09:20";
-  const fallbackEnd = KL_PERIOD_TIMES[slot.period_end]?.end || "10:10";
+  const fallbackStart = KL_PERIOD_TIMES[slot.period_start]?.start || "";
+  const fallbackEnd = KL_PERIOD_TIMES[slot.period_end]?.end || "";
   const startTime =
     slot.start_time && /^\d{1,2}:\d{2}/.test(slot.start_time) ? slot.start_time : fallbackStart;
   const endTime =
@@ -49,6 +41,24 @@ export function getSlotTimeRange(slot: TimetableSlot): {
     startMin: parseTimeToMinutes(startTime),
     endMin: parseTimeToMinutes(endTime),
   };
+}
+
+/** Earliest class first; classes without a known time come last. */
+export function compareSlots(a: TimetableSlot, b: TimetableSlot): number {
+  const order = (slot: TimetableSlot) => {
+    const { startMin } = getSlotTimeRange(slot);
+    return startMin >= 0 ? startMin : 24 * 60 + slot.period_start;
+  };
+  return order(a) - order(b);
+}
+
+/** "9:20 to 10:10", or "Period 15 to 16" when the time is not known. */
+export function formatSlotTime(slot: TimetableSlot): string {
+  const { startTime, endTime } = getSlotTimeRange(slot);
+  if (startTime && endTime) return `${startTime.replace(/^0/, "")} to ${endTime.replace(/^0/, "")}`;
+  return slot.period_end > slot.period_start
+    ? `Period ${slot.period_start} to ${slot.period_end}`
+    : `Period ${slot.period_start}`;
 }
 
 export function getIstDateParts(now = new Date()): {
@@ -73,9 +83,7 @@ export function getTodaySchedule(
   now = new Date()
 ): { dayKey: (typeof DAY_KEYS)[number]; slots: TimetableSlot[] } {
   const { dayKey } = getIstDateParts(now);
-  const slots = [...(weekly?.[dayKey] || [])].sort(
-    (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-  );
+  const slots = [...(weekly?.[dayKey] || [])].sort(compareSlots);
   return { dayKey, slots };
 }
 
@@ -99,9 +107,7 @@ export function resolveLiveOrNextClass(
 
   const todaySlots =
     dayKey !== "SUN" && weekly?.[dayKey]
-      ? [...weekly[dayKey]].sort(
-          (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-        )
+      ? [...weekly[dayKey]].sort(compareSlots)
       : [];
 
   for (const slot of todaySlots) {
@@ -136,9 +142,7 @@ export function resolveLiveOrNextClass(
     const nextKey = DAY_KEYS[nextIdx];
     const nextSlots = weekly?.[nextKey];
     if (Array.isArray(nextSlots) && nextSlots.length > 0) {
-      const sorted = [...nextSlots].sort(
-        (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-      );
+      const sorted = [...nextSlots].sort(compareSlots);
       const first = sorted[0];
       const { startTime } = getSlotTimeRange(first);
       return {

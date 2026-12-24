@@ -5,6 +5,7 @@ import {
   type KlGrade,
 } from "./cgpaMath";
 import { KLU_GRADE_CUTOFFS_PCT } from "./gradeScale";
+import type { InternalComponent } from "./types";
 
 export const GRADE_CUTOFFS_PCT: Record<KlGrade, number> = KLU_GRADE_CUTOFFS_PCT;
 
@@ -149,26 +150,16 @@ export function computeCourseMarkRequirements(
 }
 
 export function computeFilledInternalStats(
-  components: Array<{
-    weight: number;
-    total_marks: number;
-    weighted_marks: number;
-    co_breakdown?: Array<{ co: string; marks: number }>;
-  }> = []
+  components: Array<Pick<InternalComponent, "posted" | "weight" | "weighted_marks">> = []
 ): { internalGained: number | null; filledInternalWeight: number } {
   let gained = 0;
   let filledWt = 0;
   let hasAny = false;
   for (const c of components) {
-    const isGraded =
-      (typeof c.weighted_marks === "number" && c.weighted_marks > 0) ||
-      (typeof c.total_marks === "number" && c.total_marks > 0) ||
-      (Array.isArray(c.co_breakdown) && c.co_breakdown.length > 0);
-    if (isGraded) {
-      hasAny = true;
-      gained += Math.max(0, c.weighted_marks || 0);
-      filledWt += Math.max(0, c.weight || 0);
-    }
+    if (!c.posted) continue;
+    hasAny = true;
+    gained += Math.max(0, c.weighted_marks || 0);
+    filledWt += Math.max(0, c.weight || 0);
   }
   return {
     internalGained: hasAny ? Math.round(gained * 100) / 100 : null,

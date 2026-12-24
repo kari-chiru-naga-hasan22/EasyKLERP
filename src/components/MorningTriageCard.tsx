@@ -16,7 +16,7 @@ interface MorningTriageCardProps {
   weekly: Record<string, TimetableSlot[]> | undefined | null;
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
-  todayStatuses?: Record<string, TodayHourStatus[]>;
+  todayStatuses?: Record<string, TodayHourStatus[] | null>;
   collapsedByDefault?: boolean;
 }
 

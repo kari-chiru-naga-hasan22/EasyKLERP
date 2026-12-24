@@ -100,7 +100,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
               summary.nodue_cleared ? "text-status-safe" : "text-status-warn"
             }`}
           >
-            {summary.nodue_cleared ? "Cleared" : "Pending"}
+            {summary.nodue_cleared === null ? "Unknown" : summary.nodue_cleared ? "Cleared" : "Pending"}
           </div>
         </div>
       </div>

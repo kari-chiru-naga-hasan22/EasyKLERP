@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   KL_PERIOD_TIMES,
-  getPeriodTimeRange,
+  compareSlots,
+  formatSlotTime,
   resolveLiveOrNextClass,
 } from "../periodTimings";
 import type { TimetableSlot } from "../types";
@@ -21,10 +22,16 @@ describe("KL University canonical period timings (P1-P11)", () => {
     expect(KL_PERIOD_TIMES[11]).toEqual({ start: "16:40", end: "17:30" });
   });
 
-  it("computes merged consecutive multi-period blocks", () => {
-    expect(getPeriodTimeRange(3, 4)).toEqual({ start: "09:20", end: "11:00" });
-    expect(getPeriodTimeRange(7, 8)).toEqual({ start: "13:00", end: "14:40" });
-    expect(getPeriodTimeRange(10, 11)).toEqual({ start: "15:50", end: "17:30" });
+  it("shows the time of a class, or its period when the time is not known", () => {
+    const slot = (period_start: number, period_end: number) =>
+      ({ period_start, period_end, course_code: "C", label: "C" }) as TimetableSlot;
+    expect(formatSlotTime(slot(3, 4))).toBe("9:20 to 11:00");
+    expect(formatSlotTime(slot(10, 11))).toBe("15:50 to 17:30");
+    expect(formatSlotTime(slot(15, 16))).toBe("Period 15 to 16");
+    expect([slot(15, 16), slot(3, 4)].sort(compareSlots)[0].period_start).toBe(3);
+    // Never shown as the class that is on right now
+    const now = new Date("2026-12-07T09:30:00+05:30");
+    expect(resolveLiveOrNextClass({ MON: [slot(15, 16)] }, now).state).toBe("wrapped");
   });
 
   it("resolves live class, break, and wrapped states at IST boundaries", () => {

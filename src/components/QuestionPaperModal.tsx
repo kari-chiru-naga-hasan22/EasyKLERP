@@ -130,8 +130,8 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
     const lines: string[] = [
       `# ${paper.course_code || courseCode} - ${paper.course_name || courseName}`,
       `**Exam:** ${paper.degree || examName} | **Set No:** ${paper.set_no ?? setNo ?? "—"}`,
-      `**Academic Year:** ${paper.academic_year || "—"} | **Time:** ${paper.time || "—"} | **Max Marks:** ${paper.max_marks || 50}`,
-      `**Instructions:** ${paper.instructions || "Answer All Questions"}`,
+      `**Academic Year:** ${paper.academic_year || "—"} | **Time:** ${paper.time || "—"} | **Max Marks:** ${paper.max_marks || "—"}`,
+      ...(paper.instructions ? [`**Instructions:** ${paper.instructions}`] : []),
       "",
       "---",
       "",
@@ -272,7 +272,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
 
               <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted px-0.5">
                 <span>{paper?.questions?.length || 0} Questions Total</span>
-                <span>Max {paper?.max_marks || 50} Marks</span>
+                {paper?.max_marks && <span>Max {paper.max_marks} marks</span>}
               </div>
             </div>
 
@@ -348,7 +348,15 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
               </div>
             )}
 
-            {!loading && !error && paper && (
+            {!loading && !error && paper?.pdf_url && (
+              <iframe
+                src={paper.pdf_url}
+                title={`Question paper, ${courseName}`}
+                className="h-full min-h-[70vh] w-full rounded-lg border border-hairline bg-white"
+              />
+            )}
+
+            {!loading && !error && paper && !paper.pdf_url && (
               <div className="max-w-4xl mx-auto space-y-6">
                 {/* Official University Paper Header Card */}
                 <div
@@ -365,9 +373,11 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                     <div className="text-base sm:text-lg font-bold font-display tracking-tight">
                       {paper.degree || examName}
                     </div>
-                    <div className="text-xs font-mono opacity-80">
-                      Academic Year: {paper.academic_year || "2025-2026"}
-                    </div>
+                    {paper.academic_year && (
+                      <div className="text-xs font-mono opacity-80">
+                        Academic Year: {paper.academic_year}
+                      </div>
+                    )}
                     <div className="text-base sm:text-xl font-bold font-mono tracking-tight text-brass pt-1">
                       {paper.course_code || courseCode} — {paper.course_name || courseName}
                     </div>
@@ -380,15 +390,15 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
 
                   <div className="flex items-center justify-between text-xs font-mono border-b pb-3 mb-3 border-current/15">
                     <div>
-                      <strong>Time:</strong> {paper.time || "90 Minutes"}
+                      <strong>Time:</strong> {paper.time || "Not given"}
                     </div>
                     <div>
-                      <strong>Max. Marks:</strong> {paper.max_marks || 50}
+                      <strong>Max. Marks:</strong> {paper.max_marks || "Not given"}
                     </div>
                   </div>
 
                   <div className="text-center text-xs font-mono italic opacity-85">
-                    {paper.instructions || "Answer All Questions"}
+                    {paper.instructions}
                   </div>
                 </div>
 

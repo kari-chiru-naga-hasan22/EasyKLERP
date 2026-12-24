@@ -46,7 +46,7 @@ export function detectExamWeek(
 
   const windows: Array<{ name: string; startDate: string; endDate: string }> = [];
   for (const ex of calendar.exclusions || []) {
-    if (ex.startDate && ex.endDate) {
+    if (ex.enabled && ex.startDate && ex.endDate) {
       windows.push({
         name: ex.name,
         startDate: ex.startDate,

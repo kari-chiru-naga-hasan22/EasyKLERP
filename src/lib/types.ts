@@ -72,6 +72,8 @@ export interface AttendanceSubject {
 
 export interface AttendanceResponse {
   synced_at: string;
+  /** True when a part could not be read, so the answer should not be saved. */
+  partial?: boolean;
   subjects: AttendanceSubject[];
   options: TermOptionsBundle;
 }
@@ -84,7 +86,8 @@ export interface TodayHourStatus {
 export interface TodayAttendanceStatusResponse {
   date: string;
   checked_at: string;
-  statuses: Record<string, TodayHourStatus[]>;
+  /** null when the register of that class could not be read. */
+  statuses: Record<string, TodayHourStatus[] | null>;
 }
 
 export interface CoMark {
@@ -94,6 +97,11 @@ export interface CoMark {
 
 export interface InternalComponent {
   name: string;
+  /** False until marks are uploaded. A posted 0 is a real 0. */
+  posted: boolean;
+  absent: boolean;
+  /** True when the ERP page with this component's marks could not be read. */
+  load_failed?: boolean;
   max_marks: number;
   weight: number;
   total_marks: number;
@@ -140,24 +148,26 @@ export interface CourseItem {
   course_code: string;
   course_name: string;
   faculty: string;
+  department?: string;
   handout_url: string;
   credits?: number | null;
   handout_summary?: string[];
   handout_detail?: HandoutDetail;
   components: InternalComponent[];
   evaluation_plan?: HandoutEvaluationPlan;
+  /** Weighted marks of the components posted so far. */
   total_weighted: number;
+  /** Weight of the components posted so far. */
+  posted_weight: number;
   max_weighted: number;
+  /** Rounded up like the ERP does; null while nothing is posted. */
+  internal_marks: number | null;
 }
 
 export interface CoursesResponse {
   synced_at: string;
+  partial?: boolean;
   courses: CourseItem[];
-}
-
-export interface BookletPage {
-  page_number: number;
-  image_proxy_url: string;
 }
 
 export interface BookletQuestion {
@@ -184,8 +194,6 @@ export interface BookletResponse {
   student_name: string;
   pdf_url?: string;
   pdf_proxy_url?: string;
-  total_pages: number;
-  pages: BookletPage[];
   questions: BookletQuestion[];
   summary: BookletSummary;
 }
@@ -237,9 +245,16 @@ export interface EndResultItem extends ConsolidateMarks {
   [key: string]: any;
 }
 
+export type ExamPart = "end_results" | "seating" | "answer_scripts" | "online_exams";
+
 export interface ExamsResponse {
   synced_at: string;
+  partial?: boolean;
+  /** Parts the ERP did not return this time. */
+  failed_parts?: ExamPart[];
   end_results: EndResultItem[];
+  /** The ERP's own words when it lists no results for the term. */
+  end_results_message?: string;
   end_results_summary?: EndResultsSummary;
   end_results_options?: {
     academic_years: QpOptionItem[];
@@ -300,23 +315,21 @@ export interface QpQuestionItem {
   html_content: string;
 }
 
+/** Papers uploaded as a PDF only carry `pdf_url`. */
 export interface QpPaperResponse {
-  title: string;
-  degree: string;
-  academic_year: string;
-  course_code: string;
-  course_name: string;
-  set_no: number | null;
-  time: string;
-  max_marks: number;
-  instructions: string;
-  total_questions: number;
+  title?: string;
+  degree?: string;
+  academic_year?: string;
+  course_code?: string;
+  course_name?: string;
+  set_no?: number | null;
+  time?: string;
+  max_marks?: number;
+  instructions?: string;
+  total_questions?: number;
   questions: QpQuestionItem[];
-  raw_html?: string;
-  is_pdf?: boolean;
   pdf_url?: string;
 }
-
 
 export interface FeeStructureTable {
   title: string;
@@ -326,7 +339,10 @@ export interface FeeStructureTable {
 
 export interface FeesResponse {
   synced_at: string;
+  partial?: boolean;
   payments: Record<string, string>[];
+  /** What is still to pay, by kind of fee. */
+  dues?: Record<string, string>;
   sem_fee_structure: FeeStructureTable[];
 }
 
@@ -359,12 +375,14 @@ export interface ProfileSummary {
 }
 
 export interface ProfileTabSection {
+  load_failed?: boolean;
   fields: Record<string, string>;
   tables: { headers: string[]; rows: Record<string, string>[] }[];
 }
 
 export interface ProfileResponse {
   synced_at: string;
+  partial?: boolean;
   summary: ProfileSummary;
   tabs: Record<string, ProfileTabSection>;
   tab_order: string[];
@@ -423,8 +441,15 @@ export interface CgpaSemesterSummary {
 
 export interface CgpaResponse {
   synced_at: string;
+  partial?: boolean;
   overall_cgpa: number;
+  /** Credits of courses with a published result. */
   total_credits: number;
+  registered_credits?: number;
+  obtained_credits?: number;
+  /** Courses taken whose result is not out yet. */
+  awaiting_credits?: number;
+  awaiting_courses?: string[];
   trend: CgpaTrendPoint[];
   semester_summaries?: CgpaSemesterSummary[];
   courses: CgpaCourseRow[];
@@ -437,8 +462,17 @@ export interface CgpaMarksResponse {
 
 export interface CounsellingResponse {
   synced_at: string;
+  partial?: boolean;
   counselor?: { name: string; department: string; email: string; cabin: string };
   entries: Record<string, string>[];
+}
+
+export interface HallticketTerm {
+  id: string;
+  label: string;
+  year_id: string;
+  sem_id: string;
+  study_year: string;
 }
 
 export interface HallticketResponse {
@@ -447,7 +481,10 @@ export interface HallticketResponse {
   message: string;
   student_info?: string;
   exams: Record<string, string>[];
-  options?: TermOptionsBundle;
+  /** True when the ERP answers with a PDF to download. */
+  has_file?: boolean;
+  /** The terms the ERP can print a hall ticket for. */
+  terms?: HallticketTerm[];
 }
 
 export interface BootstrapResponse {
@@ -483,11 +520,15 @@ export interface LibraryNodueItem {
 
 export interface LibraryResponse {
   synced_at: string;
+  partial?: boolean;
   summary: {
     issued_count: number;
     overdue_count: number;
+    /** null when the ERP did not say. */
+    library_fine_inr: number | null;
     total_fine_inr: number;
-    nodue_cleared: boolean;
+    /** null when the ERP did not say. */
+    nodue_cleared: boolean | null;
   };
   issued_books: LibraryBookItem[];
   history: LibraryBookItem[];
