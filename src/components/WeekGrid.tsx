@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { inferSlotLtps } from "@/lib/morningTriage";
 import { formatSlotTime, getSlotTimeRange } from "@/lib/periodTimings";
 import { classTypeName, readableName } from "@/lib/text";
@@ -12,16 +12,44 @@ interface WeekGridProps {
   className?: string;
 }
 
-const PX_PER_MIN = 1.4;
+/** Below this a one-hour class could not show its name and room. */
+const MIN_PX_PER_MIN = 0.66;
+const MAX_PX_PER_MIN = 1.4;
+/** Space kept free under the table. */
+const BELOW = 16;
 const COLUMNS = "grid grid-cols-[3.75rem_repeat(6,minmax(0,1fr))]";
 
-/** The week on a time scale, so free hours are visible as empty space. */
+/** The height left on the screen from the top of the element to the bottom of the window. */
+function useRoomBelow() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => {
+      if (!ref.current?.offsetParent) return; // Hidden on phones
+      setRoom(window.innerHeight - (ref.current.getBoundingClientRect().top + window.scrollY) - BELOW);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    // Notices above the table and late fonts move it
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", measure);
+      observer.disconnect();
+    };
+  }, []);
+  return [ref, room] as const;
+}
+
+/** The week on a time scale, so free hours are visible as empty space. It fills the screen without scrolling. */
 export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, className = "" }) => {
   const placed = days.map((d) => layoutDay(d.slots));
   const all = placed.flatMap((p) => p.timed);
   const from = Math.min(...all.map((p) => p.startMin));
   const to = Math.max(...all.map((p) => p.endMin));
-  const y = (min: number) => (min - from) * PX_PER_MIN;
+  const [gridRef, room] = useRoomBelow();
+  const pxPerMin = Math.min(MAX_PX_PER_MIN, Math.max(MIN_PX_PER_MIN, room / (to - from || 1)));
+  const y = (min: number) => (min - from) * pxPerMin;
 
   // The scale shows when classes start. Starts too close together would print over each other.
   const starts = [...new Set(all.map((p) => p.startMin))]
@@ -32,19 +60,21 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
   const block = ({ slot, startMin, endMin, lane, lanes }: PlacedSlot, key: number, isToday: boolean) => {
     const percent = percentOf(slot);
     const isLive = slot === liveSlot;
-    const tall = endMin - startMin >= 80;
+    const height = Math.max((endMin - startMin) * pxPerMin - 3, 24);
+    const tall = height >= 82;
+    const nameLines = height >= 58 ? "line-clamp-2" : "truncate";
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
     const soft = isLive ? "" : "text-ink-secondary";
     return (
       <li
         key={key}
         title={`${name}, ${formatSlotTime(slot)}`}
-        className={`absolute flex flex-col overflow-hidden rounded-lg px-2.5 text-xs ${tall ? "py-2" : "py-1.5"} ${
+        className={`absolute flex flex-col overflow-hidden rounded-lg px-2.5 text-xs leading-[1.25] ${tall ? "py-2" : height < 40 ? "justify-center py-0" : "py-1"} ${
           isLive ? "bg-accent text-accent-fg" : isToday ? "slab" : "bg-surface-1 dark:bg-surface-2"
         }`}
         style={{
           top: y(startMin) + 1,
-          height: Math.max((endMin - startMin) * PX_PER_MIN - 3, 24),
+          height,
           left: `calc(${(lane / lanes) * 100}% + 4px)`,
           width: `calc(${100 / lanes}% - 8px)`,
         }}
@@ -53,11 +83,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
           {formatSlotTime(slot)}
           {isLive && ", now"}
         </p>
-        <p className={`font-semibold ${tall ? "line-clamp-3" : "line-clamp-2"}`}>{name}</p>
-        <p className={`mt-auto flex items-end justify-between gap-2 ${soft}`}>
-          <span className={tall ? "min-w-0" : "truncate"}>
-            {classTypeName(inferSlotLtps(slot))}
-            {slot.room && `, ${slot.room}`}
+        <p className={`shrink-0 font-semibold ${nameLines}`}>{name}</p>
+        <p className={`flex items-end justify-between gap-2 ${height < 40 ? "" : "mt-auto"} ${soft}`}>
+          <span className="truncate">
+            {/* The room first: on a narrow column the end is cut */}
+            {[slot.room, classTypeName(inferSlotLtps(slot))].filter(Boolean).join(", ")}
           </span>
           {percent && (
             <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
@@ -73,7 +103,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
         <div className={`${COLUMNS} border-b border-hairline`}>
           <span />
           {days.map((d) => (
-            <h2 key={d.key} className={`px-3 py-3 text-xl font-medium tracking-[-0.02em] ${d.isToday ? "text-accent" : ""}`}>
+            <h2 key={d.key} className={`px-3 pb-2 text-lg font-medium tracking-[-0.02em] ${d.isToday ? "text-accent" : ""}`}>
               {d.name}
               {d.isToday && <span className="sr-only">, today</span>}
             </h2>
@@ -82,7 +112,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
         {all.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-secondary">No classes with a known time.</p>
         ) : (
-          <div className={`${COLUMNS} relative my-3`} style={{ height: y(to) }}>
+          <div ref={gridRef} className={`${COLUMNS} relative mt-2`} style={{ height: y(to) }}>
             {starts.map((min) => (
               <div
                 key={min}

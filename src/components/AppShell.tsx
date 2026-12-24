@@ -293,8 +293,10 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         )}
         <ErpStatusBanner lastSynced={lastSynced} />
         <main
-          className={`mx-auto w-full flex-1 px-4 pb-32 pt-5 md:px-6 lg:pb-16 lg:pt-8 ${
-            route === "timetable" ? "max-w-[1320px]" : "max-w-[1160px]"
+          className={`mx-auto w-full flex-1 px-4 pb-32 pt-5 md:px-6 ${
+            route === "timetable"
+              ? "max-w-[1800px] lg:pb-16 lg:pt-8 xl:pb-4 xl:pt-3"
+              : "max-w-[1160px] lg:pb-16 lg:pt-8"
           }`}
         >
           {props.children}

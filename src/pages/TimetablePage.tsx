@@ -69,7 +69,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 xl:space-y-4 xl:[&_.display]:text-[2.25rem] xl:[&_header_p]:mt-1 xl:[&_header_p]:text-sm">
       <PageTitle title="Timetable" note={`${plural(total, "class", "classes")} a week`}>
         {onOpenFreeSlots && <Button onClick={onOpenFreeSlots}>Free time with friends</Button>}
         <Button
