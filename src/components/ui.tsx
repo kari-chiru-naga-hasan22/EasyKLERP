@@ -372,7 +372,9 @@ export function useKey(key: string, handler: () => void, active = true): void {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.ctrlKey || e.metaKey || e.altKey || el?.closest("input, textarea, select")) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // Letters typed in a field are text, but Escape always closes
+      if (key !== "Escape" && el?.closest("input, textarea, select")) return;
       if (e.key.toLowerCase() === key.toLowerCase()) {
         e.preventDefault();
         latest.current();
