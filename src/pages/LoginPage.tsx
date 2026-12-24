@@ -12,6 +12,7 @@ interface LoginPageProps {
   sessionExpired?: boolean;
 }
 
+const WRONG_CREDENTIALS = "Incorrect ERP username or password.";
 const OUTAGE_CODES = ["KLERP_TIMEOUT", "KLERP_UNAVAILABLE", "OFFLINE", "EASYKLERP_UNREACHABLE"];
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired = false }) => {
@@ -74,6 +75,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
     } catch (err) {
       showProblem(err);
       setCaptcha("");
+      // The captcha could not be filled in: show the picture, so the student can type it
+      const refused = err instanceof ApiError && err.status === 401 && err.message !== WRONG_CREDENTIALS;
+      if (payload.auto_solve_captcha && refused) setAutoSolve(false);
       void loadCaptcha();
       setSubmitting(false);
     }
@@ -165,6 +169,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
             <div className="flex items-end gap-2">
               <Field label="Characters in the picture" className="min-w-0 flex-1">
                 <input
+                  autoFocus={Boolean(problem)}
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
