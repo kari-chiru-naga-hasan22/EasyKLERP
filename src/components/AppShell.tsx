@@ -5,14 +5,14 @@ import {
 } from "lucide-react";
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
-import { MalAvatarPicker } from "@/components/MalAvatarPicker";
+import { AniListAvatarPicker } from "@/components/AniListAvatarPicker";
 import { useOnlineStatus } from "@/components/OfflineBanner";
 import { Button, Dialog, Field, IconButton, inputClass, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { formatRelativeTime } from "@/lib/cache";
-import { saveAvatar } from "@/lib/malAvatars";
+import { saveAvatar } from "@/lib/anilistAvatars";
 import { studentYears } from "@/lib/terms";
 import { readableName } from "@/lib/text";
 import { LOOKS, type Look, type ThemeMode } from "@/lib/themes";
@@ -201,7 +201,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           ))}
         </div>
       </div>
-      <MalAvatarPicker />
+      <AniListAvatarPicker />
       <Switch
         label="Hide marks and personal details"
         hint="Shift + P"

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { StudentPicture } from "@/components/StudentPicture";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { useCharacter } from "@/lib/characters";
-import { getSavedAvatar, subscribeAvatar, type MalCharacter } from "@/lib/malAvatars";
+import { getSavedAvatar, subscribeAvatar, type AniListCharacter } from "@/lib/anilistAvatars";
 import type { ProfileSummary } from "@/lib/types";
 import { readableName } from "@/lib/text";
 
@@ -17,13 +17,13 @@ interface IdCardProps {
 export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className = "" }) => {
   const { privacyBlur } = usePrivacy();
   const character = useCharacter();
-  const [noMalPhoto, setNoMalPhoto] = useState(false);
-  const [customAvatar, setCustomAvatar] = useState<MalCharacter | null>(() => getSavedAvatar());
+  const [noAvatarPhoto, setNoAvatarPhoto] = useState(false);
+  const [customAvatar, setCustomAvatar] = useState<AniListCharacter | null>(() => getSavedAvatar());
   const blur = privacyBlur ? "privacy-blur" : "";
   const name = readableName(profile.name);
 
   useEffect(() => subscribeAvatar(setCustomAvatar), []);
-  useEffect(() => setNoMalPhoto(false), [customAvatar?.imageUrl]);
+  useEffect(() => setNoAvatarPhoto(false), [customAvatar?.imageUrl]);
 
   return (
     <div className={`id-card w-[208px] ${className}`}>
@@ -33,13 +33,13 @@ export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className =
         <div className="flex h-14 items-end bg-accent px-4 pb-2.5 text-sm font-semibold text-accent-fg">EasyKLERP</div>
         <div className="p-4">
           <div className="h-[76px] w-[64px] overflow-hidden rounded-lg bg-surface-2">
-            {customAvatar?.imageUrl && !noMalPhoto ? (
+            {customAvatar?.imageUrl && !noAvatarPhoto ? (
               <img
                 src={customAvatar.imageUrl}
                 alt={customAvatar.name}
                 loading="lazy"
                 referrerPolicy="no-referrer"
-                onError={() => setNoMalPhoto(true)}
+                onError={() => setNoAvatarPhoto(true)}
                 className="h-full w-full object-cover object-top"
               />
             ) : (

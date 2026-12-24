@@ -1,50 +1,50 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Grid2x2, Loader2, RotateCcw, Search, X } from "lucide-react";
 import {
-  fetchTopCharacters,
+  AniListRateLimitError,
+  DEFAULT_PER_PAGE,
+  fetchPopularCharacters,
+  getCachedPopular7,
   getSavedAvatar,
-  JikanRateLimitError,
-  POPULAR_MAL_CHARACTERS,
   QUICK_CHARACTER_EXAMPLES,
   saveAvatar,
   searchCharacters,
   subscribeAvatar,
-  type MalCharacter,
-} from "@/lib/malAvatars";
+  type AniListCharacter,
+} from "@/lib/anilistAvatars";
 import { Button, Dialog, inputClass } from "./ui";
 
 const DEBOUNCE_MS = 350;
 
-export const MalAvatarPicker: React.FC = () => {
-  const [selected, setSelected] = useState<MalCharacter | null>(() => getSavedAvatar());
-  const [popular, setPopular] = useState<MalCharacter[]>(POPULAR_MAL_CHARACTERS);
+export const AniListAvatarPicker: React.FC = () => {
+  const [selected, setSelected] = useState<AniListCharacter | null>(() => getSavedAvatar());
+  const [popular, setPopular] = useState<AniListCharacter[]>(() => getCachedPopular7());
+  const [loadingPopular, setLoadingPopular] = useState<boolean>(() => getCachedPopular7().length === 0);
   const [browserOpen, setBrowserOpen] = useState(false);
 
-  // Sync live if avatar changes anywhere else
   useEffect(() => subscribeAvatar(setSelected), []);
 
-  // Refresh Popular 7 softly from Jikan (never triggers ERP health errors)
   useEffect(() => {
     const controller = new AbortController();
-    fetchTopCharacters(1, 7, controller.signal)
+    fetchPopularCharacters(1, 7, controller.signal)
       .then((res) => {
-        if (res.items.length >= 7) {
+        if (res.items.length > 0) {
           setPopular(res.items.slice(0, 7));
         }
       })
       .catch(() => {
-        // Keep curated fallback silently
+        // Keep cached Popular 7 silently
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingPopular(false);
+        }
       });
     return () => controller.abort();
   }, []);
 
-  const handleSelect = (char: MalCharacter) => {
-    saveAvatar(char);
-  };
-
-  const handleReset = () => {
-    saveAvatar(null);
-  };
+  const handleSelect = (char: AniListCharacter) => saveAvatar(char);
+  const handleReset = () => saveAvatar(null);
 
   return (
     <div className="space-y-2.5">
@@ -64,42 +64,49 @@ export const MalAvatarPicker: React.FC = () => {
 
       {/* Popular 7 + More */}
       <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-        {popular.map((char) => {
-          const isActive = selected?.malId === char.malId;
-          return (
-            <button
-              key={char.malId}
-              type="button"
-              title={char.name}
-              aria-label={`Use ${char.name}`}
-              aria-pressed={isActive}
-              onClick={() => handleSelect(char)}
-              className={`group relative aspect-[3/4] overflow-hidden rounded-xl bg-surface-2 transition-all ${
-                isActive
-                  ? "ring-2 ring-accent ring-offset-2 ring-offset-surface-1"
-                  : "border border-hairline-strong hover:border-accent"
-              }`}
-            >
-              <img
-                src={char.imageUrl}
-                alt={char.name}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                className="h-full w-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+        {loadingPopular && popular.length === 0
+          ? Array.from({ length: 7 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="aspect-[3/4] animate-pulse rounded-xl bg-surface-2"
               />
-              {isActive && (
-                <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm">
-                  <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden />
-                </span>
-              )}
-            </button>
-          );
-        })}
+            ))
+          : popular.map((char) => {
+              const isActive = selected?.id === char.id;
+              return (
+                <button
+                  key={char.id}
+                  type="button"
+                  title={char.animeTitle ? `${char.name} · ${char.animeTitle}` : char.name}
+                  aria-label={`Use ${char.name}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelect(char)}
+                  className={`group relative aspect-[3/4] overflow-hidden rounded-xl bg-surface-2 transition-all ${
+                    isActive
+                      ? "ring-2 ring-accent ring-offset-2 ring-offset-surface-1"
+                      : "border border-hairline-strong hover:border-accent"
+                  }`}
+                >
+                  <img
+                    src={char.imageUrl}
+                    alt={char.name}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-cover object-top transition-transform duration-200 group-hover:scale-105"
+                  />
+                  {isActive && (
+                    <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent text-accent-fg shadow-sm">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3} aria-hidden />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
 
         <button
           type="button"
           onClick={() => setBrowserOpen(true)}
-          aria-label="Browse more MyAnimeList characters"
+          aria-label="Browse more AniList characters"
           title="More characters"
           className="flex aspect-[3/4] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-hairline-strong bg-surface-2/60 text-xs font-medium text-ink-secondary transition-colors hover:border-accent hover:text-accent"
         >
@@ -111,11 +118,12 @@ export const MalAvatarPicker: React.FC = () => {
       {selected && (
         <p className="text-xs text-ink-secondary truncate">
           Selected: <span className="font-medium text-ink-primary">{selected.name}</span>
+          {selected.animeTitle ? ` · ${selected.animeTitle}` : ""}
         </p>
       )}
 
       {browserOpen && (
-        <MalAvatarBrowserDialog
+        <AniListAvatarBrowserDialog
           selected={selected}
           onSelect={(char) => {
             handleSelect(char);
@@ -132,14 +140,14 @@ export const MalAvatarPicker: React.FC = () => {
   );
 };
 
-interface MalAvatarBrowserDialogProps {
-  selected: MalCharacter | null;
-  onSelect: (char: MalCharacter) => void;
+interface AniListAvatarBrowserDialogProps {
+  selected: AniListCharacter | null;
+  onSelect: (char: AniListCharacter) => void;
   onReset: () => void;
   onClose: () => void;
 }
 
-const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
+const AniListAvatarBrowserDialog: React.FC<AniListAvatarBrowserDialogProps> = ({
   selected,
   onSelect,
   onReset,
@@ -147,7 +155,7 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
 }) => {
   const [input, setInput] = useState("");
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<MalCharacter[]>([]);
+  const [items, setItems] = useState<AniListCharacter[]>([]);
   const [page, setPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -156,8 +164,10 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const pageRef = useRef(1);
+  const hasNextRef = useRef(false);
+  const busyRef = useRef(false);
 
-  // Debounce search input
   useEffect(() => {
     const t = window.setTimeout(() => setQuery(input.trim()), DEBOUNCE_MS);
     return () => window.clearTimeout(t);
@@ -165,9 +175,13 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
 
   const loadPage = useCallback(
     async (targetQuery: string, targetPage: number, append: boolean) => {
-      abortRef.current?.abort();
+      if (append && busyRef.current) return;
+      if (!append) {
+        abortRef.current?.abort();
+      }
       const controller = new AbortController();
       abortRef.current = controller;
+      busyRef.current = true;
 
       if (append) {
         setLoadingMore(true);
@@ -178,34 +192,39 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
 
       try {
         const res = targetQuery
-          ? await searchCharacters(targetQuery, targetPage, 24, controller.signal)
-          : await fetchTopCharacters(targetPage, 24, controller.signal);
+          ? await searchCharacters(targetQuery, targetPage, DEFAULT_PER_PAGE, controller.signal)
+          : await fetchPopularCharacters(targetPage, DEFAULT_PER_PAGE, controller.signal);
 
         if (controller.signal.aborted) return;
+
         setItems((prev) => {
           if (!append) return res.items;
-          const seen = new Set(prev.map((c) => c.malId));
+          const seen = new Set(prev.map((c) => c.id));
           const merged = [...prev];
           for (const nextItem of res.items) {
-            if (!seen.has(nextItem.malId)) {
-              seen.add(nextItem.malId);
+            if (!seen.has(nextItem.id)) {
+              seen.add(nextItem.id);
               merged.push(nextItem);
             }
           }
           return merged;
         });
+
+        pageRef.current = res.page;
+        hasNextRef.current = res.hasNextPage;
         setPage(res.page);
         setHasNextPage(res.hasNextPage);
         setError(null);
       } catch (err: any) {
         if (controller.signal.aborted || err?.name === "AbortError") return;
-        if (err instanceof JikanRateLimitError) {
+        if (err instanceof AniListRateLimitError) {
           setError(err.message);
         } else {
-          setError(err?.message || "Could not load characters from MyAnimeList.");
+          setError(err?.message || "Could not load characters from AniList.");
         }
       } finally {
         if (!controller.signal.aborted) {
+          busyRef.current = false;
           setLoading(false);
           setLoadingMore(false);
         }
@@ -216,21 +235,26 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
 
   // Initial load & search change
   useEffect(() => {
+    pageRef.current = 1;
+    hasNextRef.current = false;
     void loadPage(query, 1, false);
-    return () => abortRef.current?.abort();
+    return () => {
+      abortRef.current?.abort();
+      busyRef.current = false;
+    };
   }, [query, loadPage]);
 
-  // Infinite scroll observer
+  // Infinite scroll past Page 1
   useEffect(() => {
     const node = sentinelRef.current;
     if (!node || !hasNextPage || loading || loadingMore || error) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
-          void loadPage(query, page + 1, true);
+        if (entries[0]?.isIntersecting && hasNextRef.current && !busyRef.current) {
+          void loadPage(query, pageRef.current + 1, true);
         }
       },
-      { rootMargin: "240px" }
+      { rootMargin: "320px" }
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -239,7 +263,7 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
   return (
     <Dialog
       title="Choose an ID card picture"
-      note="Powered by MyAnimeList (Jikan API)"
+      note="Powered by AniList"
       size="lg"
       onClose={onClose}
       footer={
@@ -265,7 +289,7 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Search any anime character (e.g. Gojo, Levi, Naruto)…"
+            placeholder="Search character or anime (e.g. Gojo, L, Demon Slayer)…"
             autoFocus
             className={`${inputClass} pl-9 pr-9`}
           />
@@ -325,7 +349,7 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
         {/* Loading skeleton */}
         {loading ? (
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
-            {Array.from({ length: 10 }).map((_, idx) => (
+            {Array.from({ length: 12 }).map((_, idx) => (
               <div
                 key={idx}
                 className="aspect-[3/4] animate-pulse rounded-xl bg-surface-2"
@@ -339,10 +363,10 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
         ) : (
           <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5">
             {items.map((char) => {
-              const isActive = selected?.malId === char.malId;
+              const isActive = selected?.id === char.id;
               return (
                 <button
-                  key={char.malId}
+                  key={char.id}
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => onSelect(char)}
@@ -370,6 +394,11 @@ const MalAvatarBrowserDialog: React.FC<MalAvatarBrowserDialogProps> = ({
                     <p className="truncate text-xs font-medium text-ink-primary">
                       {char.name}
                     </p>
+                    {char.animeTitle && (
+                      <p className="truncate text-[10px] text-ink-muted">
+                        {char.animeTitle}
+                      </p>
+                    )}
                   </div>
                 </button>
               );
