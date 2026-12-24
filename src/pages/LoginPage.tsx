@@ -161,7 +161,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           ))}
         </div>
         <div>
-          <p className="display max-w-[11ch]">Know which class you can skip.</p>
+          <p className="display max-w-[14ch] lg:text-[2.75rem]">Know which class you can skip.</p>
           <p className="mt-4 max-w-[46ch] text-ink-secondary">
             Your KL University attendance, timetable, marks and exam seats in one place.
           </p>

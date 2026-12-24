@@ -3,10 +3,10 @@ import { ChevronDown, Minus, Plus } from "lucide-react";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
 import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
+import { SkipChips } from "@/components/SkipChips";
 import { SubjectSemPlanner } from "@/components/SubjectSemPlanner";
 import { Button, Field, Figure, IconButton, Meter, PageTitle, Panel, Segmented, STATUS_TEXT } from "@/components/ui";
 import { resolveCalendarConfig, saveAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
-import { attendanceAdvice } from "@/lib/attendanceAdvice";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { calculateBunkAndRecovery, getComponentWeight, hasClasses, simulateAttendance } from "@/lib/attendanceMath";
 import { inferSlotLtps } from "@/lib/morningTriage";
@@ -212,6 +212,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                 tcbrImprovedCount > 0 &&
                 ` ${plural(tcbrImprovedCount, "subject")} would be higher without all cancelled classes.`}
             </p>
+            <p className="text-sm text-ink-secondary">L is lecture, T tutorial, P practical and S skill, counted in hours.</p>
           </div>
 
           <Panel flush>
@@ -241,13 +242,13 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                       onClick={() => toggleExpand(subj.course_code)}
                       className="block w-full px-4 py-4 text-left hover:bg-surface-2/40 md:px-5"
                     >
-                      <span className="flex items-start justify-between gap-4">
+                      <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
                         <span className="min-w-0">
                           <span className="block font-medium">{readableName(subj.course_name) || subj.course_code}</span>
                           <span className="block text-sm text-ink-secondary">{subj.course_code}</span>
                         </span>
-                        <span className="flex shrink-0 items-center gap-2">
-                          <span className={`figure text-3xl ${STATUS_TEXT[status]}`}>
+                        <span className="flex items-center justify-end gap-2 self-start md:order-2 md:min-w-[6rem] md:self-center">
+                          <span className={`figure text-[1.625rem] leading-none ${STATUS_TEXT[status]}`}>
                             {sim ? `${sim.percentage}%` : started ? `${m.percentage}%` : "New"}
                           </span>
                           <ChevronDown
@@ -255,30 +256,34 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                             aria-hidden
                           />
                         </span>
-                      </span>
-                      <Meter
-                        className="mt-3"
-                        value={sim ? Math.max(sim.percentage, started ? m.percentage : 0) : started ? m.percentage : null}
-                        after={sim && started && sim.percentage < m.percentage ? sim.percentage : null}
-                        status={status}
-                      />
-                      <span className="mt-2 block text-sm text-ink-secondary">
-                        {sim ? (started ? `Your plan below changes ${m.percentage}% to ${sim.percentage}%.` : `Your plan below gives ${sim.percentage}%.`) : attendanceAdvice(m)}
-                        {!sim && forecast && forecast.estimatedRemainingWeightedDenom > 0 && (
-                          <>
-                            {" "}
-                            {forecast.maxPossibleFinalPct >= 85
-                              ? `Until the last day you can miss about ${forecast.maxSafeBunks85} ${classTypeName(
-                                  forecast.skipUnit
-                                ).toLowerCase()} hours and still finish at 85%.`
-                              : `Attending everything from now on gives ${forecast.maxPossibleFinalPct}% at the end.`}
-                          </>
+                        <Meter
+                          className="col-span-full md:order-3"
+                          value={sim ? Math.max(sim.percentage, started ? m.percentage : 0) : started ? m.percentage : null}
+                          after={sim && started && sim.percentage < m.percentage ? sim.percentage : null}
+                          status={status}
+                        />
+                        {sim ? (
+                          <span className="col-span-full text-sm text-ink-secondary md:order-1 md:col-span-1">
+                            {started ? `Your plan: ${m.percentage}% to ${sim.percentage}%` : `Your plan: ${sim.percentage}%`}
+                          </span>
+                        ) : (
+                          <SkipChips metrics={m} className="col-span-full md:order-1 md:col-span-1 md:justify-end" />
                         )}
                       </span>
                     </button>
 
                     {isOpen && (
                       <div className="space-y-6 border-t border-hairline bg-surface-2/30 px-4 py-5 md:px-5">
+                        {forecast && forecast.estimatedRemainingWeightedDenom > 0 && (
+                          <p className="text-sm text-ink-secondary">
+                            {forecast.maxPossibleFinalPct >= 85
+                              ? `Until the last day you can miss about ${plural(
+                                  forecast.maxSafeBunks85,
+                                  `${classTypeName(forecast.skipUnit).toLowerCase()} hour`
+                                )} and still finish at 85%.`
+                              : `Attending everything from now on gives ${forecast.maxPossibleFinalPct}% at the end.`}
+                          </p>
+                        )}
                         {subj.components.length > 0 && (
                           <div>
                             <h3 className="font-semibold">Hours counted by the ERP</h3>
