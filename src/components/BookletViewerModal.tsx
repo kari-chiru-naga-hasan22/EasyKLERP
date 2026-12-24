@@ -122,7 +122,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
             {sum && (
               <div className="shrink-0 space-y-3 border-b border-hairline p-4">
                 <p>
-                  <span className="figure text-3xl">{sum.total_obtained}</span>
+                  <span className="figure text-2xl">{sum.total_obtained}</span>
                   <span className="text-ink-secondary"> of {sum.attempted_max} for the questions you answered</span>
                 </p>
                 <p className="text-sm text-ink-secondary">

@@ -151,8 +151,8 @@
 @layer components {
   .display {
     font-weight: 500;
-    font-size: clamp(2.5rem, 5.4vw, 4.25rem);
-    line-height: 1;
+    font-size: clamp(1.75rem, 2.8vw, 2.25rem);
+    line-height: 1.1;
     letter-spacing: -0.04em;
     word-spacing: 0.08em;
     text-wrap: balance;
@@ -160,7 +160,7 @@
 
   .section-title {
     font-weight: 500;
-    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    font-size: clamp(1.25rem, 1.8vw, 1.5rem);
     line-height: 1.1;
     letter-spacing: -0.03em;
     word-spacing: 0.05em;

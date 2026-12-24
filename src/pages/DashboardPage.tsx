@@ -3,10 +3,10 @@ import { ChevronRight } from "lucide-react";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { IdCard } from "@/components/IdCard";
 import { MorningTriageCard } from "@/components/MorningTriageCard";
+import { SkipChips } from "@/components/SkipChips";
 import { Button, Meter, Notice, PageTitle, Panel, STATUS_TEXT } from "@/components/ui";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
-import { attendanceAdvice } from "@/lib/attendanceAdvice";
 import { hasClasses } from "@/lib/attendanceMath";
 import { getSeatDateText, pickNextSeat } from "@/lib/examSeating";
 import { detectExamWeek } from "@/lib/examWeekDetector";
@@ -255,11 +255,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 return (
                   <li key={s.course_code} className="panel flex flex-col p-5">
                     <p className="font-medium leading-snug">{readableName(s.course_name) || s.course_code}</p>
-                    <p className={`figure mt-auto pt-6 text-4xl ${STATUS_TEXT[status]}`}>
+                    <p className={`figure mt-auto pt-4 text-[1.625rem] leading-none ${STATUS_TEXT[status]}`}>
                       {s.started ? `${s.m.percentage}%` : "New"}
                     </p>
                     <Meter className="mt-3" value={s.started ? s.m.percentage : null} status={status} />
-                    <p className="mt-3 text-sm text-ink-secondary">{attendanceAdvice(s.m)}</p>
+                    <SkipChips metrics={s.m} className="mt-3" />
                   </li>
                 );
               })}
@@ -280,7 +280,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               >
                 <span className="w-24 shrink-0 text-sm md:w-48 text-ink-secondary">{g.label}</span>
                 <span className={`min-w-0 flex-1 ${g.private ? blur : ""}`}>
-                  <span className="figure text-2xl">{g.value}</span>
+                  <span className="figure text-xl">{g.value}</span>
                   {g.note && <span className="block truncate text-sm text-ink-secondary">{g.note}</span>}
                 </span>
                 <ChevronRight className="h-5 w-5 shrink-0 text-ink-muted" aria-hidden />

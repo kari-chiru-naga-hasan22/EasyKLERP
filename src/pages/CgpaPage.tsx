@@ -499,10 +499,10 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
 
       <section className="slab flex flex-wrap items-end justify-between gap-x-8 gap-y-6 rounded-2xl px-5 py-6 md:px-8 md:py-8">
         <div>
-          <p className={`figure text-[clamp(5rem,14vw,9rem)] leading-[0.85] ${privacyBlur ? "privacy-blur" : ""}`}>
+          <p className={`figure text-[clamp(2.75rem,5vw,3.75rem)] leading-none ${privacyBlur ? "privacy-blur" : ""}`}>
             <AnimatedNumber value={effectiveBaseCgpa} decimals={2} />
           </p>
-          <p className="mt-5 text-ink-secondary">
+          <p className="mt-3 text-ink-secondary">
             <span className={privacyBlur ? "privacy-blur" : ""}>
               <AnimatedNumber value={eqPct} decimals={2} suffix="%" />
             </span>{" "}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attendanceAdvice } from "../attendanceAdvice";
+import { attendanceAdvice, attendanceChips } from "../attendanceAdvice";
 import { calculateSubjectModeMetrics, simulateAttendance } from "../attendanceMath";
 import type { AttendanceComponent } from "../types";
 
@@ -23,6 +23,19 @@ describe("attendanceAdvice", () => {
     expect(attendanceAdvice(metrics(part("L", 20, 20), part("P", 20, 20)))).toMatch(
       /^You can miss \d+ lecture hours or \d+ practical hours and stay at 85%\.$/
     );
+  });
+
+  it("says the same in the short form", () => {
+    expect(attendanceChips(metrics(part("L", 0, 0)))).toEqual(["No class yet"]);
+    expect(attendanceChips(metrics(part("L", 1, 1)))).toEqual(["Skip 0 (≥85%)"]);
+    for (const m of [
+      metrics(part("L", 20, 20), part("P", 20, 20)),
+      metrics(part("L", 10, 20)),
+      metrics(part("L", 16, 20)),
+    ]) {
+      const counts = (text: string) => text.match(/\d+(?= (?:[LTPS] |\w+ hour))/g);
+      expect(counts(attendanceChips(m).join(" "))).toEqual(counts(attendanceAdvice(m)));
+    }
   });
 
   it("aims for 75% first when the student is below it", () => {

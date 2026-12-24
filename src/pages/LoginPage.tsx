@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { Button, Field, IconButton, Meter, Notice, STATUS_TEXT, Switch } from "@/components/ui";
@@ -13,6 +13,8 @@ interface LoginPageProps {
 }
 
 const WRONG_CREDENTIALS = "Incorrect ERP username or password.";
+/** The ERP forgets a picture after a while, so an unused one is replaced before that. */
+const PICTURE_LASTS_MS = 10 * 60_000;
 const OUTAGE_CODES = ["KLERP_TIMEOUT", "KLERP_UNAVAILABLE", "OFFLINE", "EASYKLERP_UNREACHABLE"];
 
 const EXAMPLE = [
@@ -36,6 +38,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
   /** Signed in on this device before: only the captcha is needed. */
   const [remembered, setRemembered] = useState<string | null>(null);
   const [terminalUser, setTerminalUser] = useState<string | null>(null);
+  const captchaInput = useRef<HTMLInputElement>(null);
+  const pictureAt = useRef(0);
   const { slowPending } = useErpHealth();
 
   const readCaptcha = Boolean(remembered) || !autoSolve || !ocrAvailable;
@@ -51,6 +55,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
     try {
       const res = await api.initAuth();
       setCaptchaImg(res.captcha_image);
+      setCaptcha(""); // What was typed belonged to the old picture
+      pictureAt.current = Date.now();
       setOcrAvailable(res.ocr_available);
     } catch (err) {
       setCaptchaImg(null);
@@ -70,6 +76,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Coming back to a tab that was open for long: get a fresh picture before anyone types the old one
+  useEffect(() => {
+    const refreshOld = () => {
+      const old = pictureAt.current > 0 && Date.now() - pictureAt.current > PICTURE_LASTS_MS;
+      if (document.visibilityState === "visible" && old && !submitting) void loadCaptcha();
+    };
+    document.addEventListener("visibilitychange", refreshOld);
+    window.addEventListener("focus", refreshOld);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshOld);
+      window.removeEventListener("focus", refreshOld);
+    };
+  }, [submitting]);
 
   const signIn = async (payload: Parameters<typeof api.login>[0], name: string, keepSignedIn: boolean) => {
     setSubmitting(true);
@@ -141,7 +161,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           ))}
         </div>
         <div>
-          <p className="display max-w-[11ch]">Know which class you can skip.</p>
+          <p className="display max-w-[14ch] lg:text-[2.75rem]">Know which class you can skip.</p>
           <p className="mt-4 max-w-[46ch] text-ink-secondary">
             Your KL University attendance, timetable, marks and exam seats in one place.
           </p>
@@ -196,10 +216,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           )}
 
           {readCaptcha && (
+            <div>
             <div className="flex items-end gap-2">
               <Field label="Characters in the picture" className="min-w-0 flex-1">
                 <input
-                  autoFocus={Boolean(problem)}
+                  ref={captchaInput}
+                  autoFocus={Boolean(problem || remembered)}
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -208,13 +230,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
                 />
               </Field>
               {captchaImg ? (
-                <img src={captchaImg} alt="Captcha" className="h-11 rounded-lg bg-white px-1 md:h-[38px]" />
+                <img src={captchaImg} alt="Captcha" className="h-14 rounded-lg bg-white px-1" />
               ) : (
-                <span className="flex h-11 items-center text-xs text-ink-muted md:h-[38px]">No picture</span>
+                <span className="flex h-14 items-center text-xs text-ink-muted">No picture</span>
               )}
-              <IconButton label="Get another picture" disabled={loadingCaptcha} onClick={() => void loadCaptcha()}>
+              <IconButton label="Get another picture" disabled={loadingCaptcha} onClick={() => void loadCaptcha().then(() => captchaInput.current?.focus())}>
                 <RefreshCw className={`h-4 w-4 ${loadingCaptcha ? "animate-spin" : ""}`} />
               </IconButton>
+            </div>
+            <p className="mt-2 text-xs text-ink-secondary">Capital or small letters, both work.</p>
             </div>
           )}
 
