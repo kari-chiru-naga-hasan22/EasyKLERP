@@ -10,13 +10,15 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Filter, Search, Award, Plus, Trash2, Target, Sparkles, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw, BookOpen, ChevronDown, ChevronUp, HelpCircle, SlidersHorizontal } from "lucide-react";
+import { Filter, Search, Award, Plus, Trash2, Target, CheckCircle2, AlertTriangle, Copy, Check, Lock, Unlock, RotateCcw, BookOpen, ChevronDown, ChevronUp, HelpCircle, SlidersHorizontal } from "lucide-react";
 import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { GradePlannerGuideModal } from "@/components/GradePlannerGuideModal";
 import { usePrivacy } from "@/context/PrivacyContext";
-import { launchSubtleConfetti } from "@/lib/confetti";
+import { dataStore } from "@/lib/cache";
 import { CGPA_MARKS_PREFIX } from "@/lib/cache";
 import { copyToClipboard, formatResultsCgpaWhatsApp } from "@/lib/whatsappCopy";
+import { Notice } from "@/components/ui";
+import { plural, readableName } from "@/lib/text";
 import type { AttendanceSubject, CgpaResponse, ConsolidateMarks, CourseItem } from "@/lib/types";
 import { api } from "@/lib/api";
 import {
@@ -65,7 +67,7 @@ const hasAnyMark = (m?: ConsolidateMarks | null) =>
 function readSavedMarks(storageKey: string | null): Record<string, ConsolidateMarks> {
   if (!storageKey) return {};
   try {
-    const parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    const parsed = JSON.parse(dataStore().getItem(storageKey) || "{}");
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch {
     return {};
@@ -86,14 +88,14 @@ const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, a
         onMouseLeave={() => setOpen(false)}
         onBlur={() => setOpen(false)}
         aria-label={text}
-        className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-ink-muted hover:text-emerald focus:outline-none focus:text-emerald"
+        className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full text-ink-muted hover:text-accent focus:outline-none focus:text-accent"
       >
         <HelpCircle className="h-3 w-3" />
       </button>
       {open && (
         <span
           role="tooltip"
-          className={`absolute bottom-full mb-1.5 z-30 w-56 max-w-[min(14rem,calc(100vw-2rem))] rounded-lg border border-hairline-strong bg-surface-1 px-2.5 py-2 text-[10px] font-sans font-normal normal-case tracking-normal text-ink-secondary shadow-xl leading-relaxed pointer-events-none ${
+          className={`absolute bottom-full mb-1.5 z-30 w-56 max-w-[min(14rem,calc(100vw-2rem))] rounded-lg border border-hairline-strong bg-surface-1 px-2.5 py-2 text-xs font-sans font-normal normal-case tracking-normal text-ink-secondary shadow-xl leading-relaxed pointer-events-none ${
             align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"
           }`}
         >
@@ -107,7 +109,7 @@ const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, a
 export const CgpaPage: React.FC<CgpaPageProps> = ({ cgpa, loading, ...rest }) => {
   if (!cgpa) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
         {loading ? "Loading CGPA & semester history..." : "CGPA data unavailable."}
       </div>
     );
@@ -140,8 +142,6 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
   const [capBreakdownOpen, setCapBreakdownOpen] = useState(false);
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [simulateCompletedAnyway, setSimulateCompletedAnyway] = useState(false);
-  const celebratedRef = useRef<{ p75: boolean; p90: boolean }>({ p75: false, p90: false });
-  const prevProjRef = useRef<number | null>(null);
 
   const buildOfficialWhatIfList = (prevList: WhatIfCourseItem[] = []): WhatIfCourseItem[] => {
     const prevByCode = new Map<string, WhatIfCourseItem>();
@@ -292,7 +292,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
           setMarksCache((prev) => ({ ...prev, ...found }));
           if (marksStorageKey) {
             try {
-              localStorage.setItem(
+              dataStore().setItem(
                 marksStorageKey,
                 JSON.stringify({ ...readSavedMarks(marksStorageKey), ...found })
               );
@@ -402,20 +402,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
     cgpa.total_credits
   );
 
-  // Subtle confetti celebration once when What-If CGPA crosses 7.50 or 9.00
   const projVal = whatIfProj.newCgpa;
-  useEffect(() => {
-    const prev = prevProjRef.current;
-    prevProjRef.current = projVal;
-    if (prev === null || projVal === prev) return;
-    if (prev < 7.5 && projVal >= 7.5 && !celebratedRef.current.p75) {
-      celebratedRef.current.p75 = true;
-      launchSubtleConfetti();
-    } else if (prev < 9.0 && projVal >= 9.0 && !celebratedRef.current.p90) {
-      celebratedRef.current.p90 = true;
-      launchSubtleConfetti();
-    }
-  }, [projVal]);
 
   // Leave room below the lowest semester; a fixed 6-10 axis hid anything under 6
   const trend = cgpa.trend || [];
@@ -510,23 +497,17 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
     <div className="space-y-6">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-4 border-b border-hairline">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            Academic Trajectory · KL Credit-Weighted Engine
-          </div>
-          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
-            My CGPA &amp; Grade Planner
-          </h1>
+          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">CGPA</h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+        <div className="flex flex-wrap items-center gap-2 tabular-nums text-xs">
           {onOpenWrapped && (
             <button
               type="button"
               onClick={onOpenWrapped}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-emerald font-semibold hover:bg-emerald/20 active:scale-95 transition-all"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-accent font-semibold hover:bg-accent/20 transition-all"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>KL Wrapped</span>
+              <span>Semester recap</span>
             </button>
           )}
           <button
@@ -546,31 +527,37 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 setTimeout(() => setCopiedWa(false), 2000);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary hover:bg-surface-2 active:scale-95 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary hover:bg-surface-2 transition-all"
             title="Copy CGPA summary for WhatsApp"
           >
-            {copiedWa ? <Check className="h-3.5 w-3.5 text-emerald" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedWa ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
             <span>{copiedWa ? "Copied!" : "WhatsApp"}</span>
           </button>
-          <span className={`rounded-lg border border-brass/40 bg-brass/10 px-3 py-1.5 text-brass ${privacyBlur ? "privacy-blur" : ""}`}>
+          <span className={`rounded-lg border border-status-warn/40 bg-status-warn/10 px-3 py-1.5 text-status-warn ${privacyBlur ? "privacy-blur" : ""}`}>
             CGPA: <strong><AnimatedNumber value={effectiveBaseCgpa} decimals={2} /></strong> ({effectiveBaseCredits} cr)
           </span>
           <span className={`rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary ${privacyBlur ? "privacy-blur" : ""}`}>
             Eq: <strong><AnimatedNumber value={eqPct} decimals={2} suffix="%" /></strong>
           </span>
-          <span className="rounded-lg border border-emerald/40 bg-emerald/10 px-3 py-1.5 text-emerald font-semibold">
+          <span className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-accent font-semibold">
             {degreeClass}
           </span>
         </div>
       </div>
 
-      {/* SGPA vs Cumulative CGPA Trend */}
+      {Boolean(cgpa.awaiting_courses?.length) && (
+        <Notice title={`${plural(cgpa.awaiting_courses!.length, "course")} without a result yet`}>
+          {formatCredits(cgpa.awaiting_credits || 0)} credits are not part of your CGPA until the ERP publishes them.
+        </Notice>
+      )}
+
+      {/* SGPA by semester */}
       <section className="rounded-xl border border-hairline bg-surface-1 p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="font-display text-base font-semibold text-ink-primary">
-              SGPA vs Cumulative CGPA Trend
+            <h2 className="text-base font-semibold text-ink-primary">
+              Semester by semester
             </h2>
-            <span className="font-mono text-[11px] text-ink-muted">
+            <span className="tabular-nums text-xs text-ink-muted">
               {trend.length} {trend.length === 1 ? "Semester" : "Semesters"}
             </span>
           </div>
@@ -605,12 +592,13 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     borderRadius: "8px",
                     color: "rgb(var(--text-primary))",
                     fontSize: "12px",
-                    fontFamily: '"JetBrains Mono", monospace',
+                    fontFamily: 'Archivo, sans-serif',
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: "12px" }} />
                 <Area
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="cgpa"
                   name="Cumulative CGPA"
                   stroke="rgb(var(--accent-primary))"
@@ -620,11 +608,12 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 />
                 <Line
                   type="monotone"
+                  isAnimationActive={false}
                   dataKey="sgpa"
                   name="Semester SGPA"
-                  stroke="rgb(var(--accent-brass))"
+                  stroke="rgb(var(--status-warn))"
                   strokeWidth={2.5}
-                  dot={{ r: 4, fill: "rgb(var(--accent-brass))" }}
+                  dot={{ r: 4, fill: "rgb(var(--status-warn))" }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -634,23 +623,23 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
       {/* Course-Level Current Semester "What-If" & Target SGPA Grade Planner */}
       <section className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
         {completedTerm.isCompleted && !simulateCompletedAnyway ? (
-          <div className="rounded-xl border border-emerald/35 bg-emerald/10 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="rounded-xl border border-accent/35 bg-accent/10 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="rounded-md bg-emerald px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-canvas">
+                <span className="rounded-md bg-accent px-2 py-0.5 tabular-nums text-xs font-bold text-accent-fg">
                   Term Already Completed
                 </span>
-                <span className="font-mono text-xs text-ink-secondary">
+                <span className="tabular-nums text-xs text-ink-secondary">
                   {completedTerm.termLabel}
                 </span>
               </div>
-              <div className="font-display text-lg font-bold text-ink-primary">
+              <div className="text-lg font-bold text-ink-primary">
                 Official Earned SGPA:{" "}
-                <span className={`font-mono text-emerald tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+                <span className={`tabular-nums text-accent ${privacyBlur ? "privacy-blur" : ""}`}>
                   {completedTerm.earnedSgpa !== null ? completedTerm.earnedSgpa.toFixed(2) : "—"}
                 </span>{" "}
-                <span className="font-mono text-xs font-normal text-ink-secondary tabular-nums">
-                  ({formatCredits(completedTerm.earnedCredits)} credits · Updated CGPA {effectiveBaseCgpa.toFixed(2)})
+                <span className="tabular-nums text-xs font-normal text-ink-secondary">
+                  ({formatCredits(completedTerm.earnedCredits)} credits, Updated CGPA {effectiveBaseCgpa.toFixed(2)})
                 </span>
               </div>
               <p className="text-xs text-ink-secondary">
@@ -662,7 +651,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 <button
                   type="button"
                   onClick={onSwitchToActiveTerm}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3.5 py-2 font-mono text-xs font-bold text-canvas hover:opacity-90 active:scale-95 transition-all"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 tabular-nums text-xs font-bold text-accent-fg hover:opacity-90 transition-all"
                 >
                   <Target className="h-3.5 w-3.5" />
                   <span>Plan Next / Active Semester</span>
@@ -671,7 +660,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               <button
                 type="button"
                 onClick={() => setSimulateCompletedAnyway(true)}
-                className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 font-mono text-xs text-ink-secondary hover:text-ink-primary"
+                className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 tabular-nums text-xs text-ink-secondary hover:text-ink-primary"
               >
                 Simulate hypotheticals anyway
               </button>
@@ -680,7 +669,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
         ) : (
         <>
         {completedTerm.isCompleted && simulateCompletedAnyway && (
-          <div className="flex items-center justify-between rounded-lg border border-brass/35 bg-brass/10 px-3.5 py-2 text-xs font-mono text-brass">
+          <div className="flex items-center justify-between rounded-lg border border-status-warn/35 bg-status-warn/10 px-3.5 py-2 text-xs tabular-nums text-status-warn">
             <span>Simulating hypotheticals on completed term ({completedTerm.termLabel}).</span>
             <button
               type="button"
@@ -695,16 +684,15 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <Sparkles className="h-4 w-4 text-brass shrink-0" />
-              <h2 className="font-display text-base font-semibold text-ink-primary">
-                Current Semester &ldquo;What-If&rdquo; Grade Planner
+              <h2 className="text-base font-semibold text-ink-primary">
+                Plan this semester
               </h2>
-              <span className="font-mono text-xs text-ink-secondary tabular-nums">
-                · {formatCredits(whatIfProj.semCredits)} cr
+              <span className="tabular-nums text-xs text-ink-secondary">
+                {formatCredits(whatIfProj.semCredits)} cr
               </span>
             </div>
             <p className="text-xs text-ink-secondary mt-0.5">
-              Pick a Target SGPA to balance grades &amp; compute Min Internal / Min External marks.
+              Pick the SGPA you want and see the marks each course needs.
             </p>
           </div>
 
@@ -712,21 +700,21 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-brass/50 bg-brass/15 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] font-semibold text-brass hover:bg-brass/25 active:scale-95 transition-all"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-status-warn/50 bg-status-warn/15 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs font-semibold text-status-warn hover:bg-status-warn/25 transition-all"
               title="Open complete guide for Target SGPA & Grade Planner"
             >
               <BookOpen className="h-3.5 w-3.5" />
-              <span>How It Works</span>
+              <span>How it works</span>
             </button>
 
             <button
               type="button"
               onClick={() => setCustomizeOpen((v) => !v)}
               aria-expanded={customizeOpen}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs font-medium transition-colors ${
                 customizeOpen
-                  ? "border-emerald/50 bg-emerald/10 text-emerald"
-                  : "border-hairline bg-surface-2 text-ink-primary hover:border-emerald/40"
+                  ? "border-accent/50 bg-accent/10 text-accent"
+                  : "border-hairline bg-surface-2 text-ink-primary hover:border-accent/40"
               }`}
               title="Split mode, Re-Auto-Balance, Unlock credits, Cutoffs & Add Course"
             >
@@ -742,7 +730,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 setManualGrades({});
                 setWhatIfCourses(buildOfficialWhatIfList([]));
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs sm:text-[11px] text-ink-secondary hover:text-ink-primary"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs text-ink-secondary hover:text-ink-primary"
               title="Reset grades and official KLERP credits"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -756,7 +744,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
           <div className="rounded-xl border border-hairline bg-canvas p-3.5 sm:p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-0.5 font-mono text-xs">
+                <div className="inline-flex rounded-lg border border-hairline bg-surface-1 p-0.5 tabular-nums text-xs">
                   {(["60/40", "50/50"] as const).map((sp) => (
                     <button
                       key={sp}
@@ -764,7 +752,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       onClick={() => setDefaultSplit(sp)}
                       className={`rounded-md px-2.5 py-1.5 min-h-[38px] sm:min-h-0 sm:py-1 transition-colors ${
                         defaultSplit === sp
-                          ? "bg-emerald text-canvas font-bold"
+                          ? "bg-accent text-accent-fg font-bold"
                           : "text-ink-secondary hover:text-ink-primary"
                       }`}
                     >
@@ -797,7 +785,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       }))
                     );
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/10 px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 font-mono text-[11px] font-semibold text-emerald hover:bg-emerald/20 transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 tabular-nums text-xs font-semibold text-accent hover:bg-accent/20 transition-colors"
                   title="Re-auto-balance grades to hit Target SGPA"
                 >
                   <Target className="h-3.5 w-3.5" />
@@ -807,9 +795,9 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 <button
                   type="button"
                   onClick={() => setUnlockCredits((u) => !u)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 font-mono text-[11px] transition-colors ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 min-h-[40px] sm:min-h-0 sm:py-1 tabular-nums text-xs transition-colors ${
                     unlockCredits
-                      ? "border-brass/50 bg-brass/15 text-brass"
+                      ? "border-status-warn/50 bg-status-warn/15 text-status-warn"
                       : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
                   }`}
                   title="Unlock official KLERP credits for hypothetical editing"
@@ -820,7 +808,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               </div>
 
               {/* Placement Cutoff Badges */}
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+              <div className="flex flex-wrap items-center gap-1.5 tabular-nums text-xs">
                 <span className="text-ink-muted mr-1 inline-flex items-center">
                   Cutoffs
                   <InfoTip text="Live milestone checks showing which cumulative CGPA thresholds your New Overall CGPA clears." />
@@ -855,7 +843,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 value={newCourseCode}
                 onChange={(e) => setNewCourseCode(e.target.value)}
                 placeholder="Code (e.g. 24CS01)"
-                className="w-32 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-base sm:text-xs text-ink-primary focus:border-emerald focus:outline-none"
+                className="w-32 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-base sm:text-xs text-ink-primary focus:border-accent focus:outline-none"
                 required
               />
               <input
@@ -863,7 +851,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 value={newCourseName}
                 onChange={(e) => setNewCourseName(e.target.value)}
                 placeholder="Course name (optional)"
-                className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary focus:border-emerald focus:outline-none"
+                className="flex-1 min-w-[140px] rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary focus:border-accent focus:outline-none"
               />
               <input
                 type="number"
@@ -872,12 +860,12 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 step={0.5}
                 value={newCourseCredits}
                 onChange={(e) => setNewCourseCredits(Number(e.target.value) || 3)}
-                className="w-20 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-base sm:text-xs text-center text-ink-primary focus:border-emerald focus:outline-none"
+                className="w-20 rounded-lg border border-hairline bg-surface-1 px-2.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-base sm:text-xs text-center text-ink-primary focus:border-accent focus:outline-none"
                 title="Credits"
               />
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs font-semibold text-accent-fg hover:bg-accent/90 transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Course</span>
@@ -891,7 +879,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
           <div className="lg:col-span-7 rounded-xl border border-hairline bg-canvas p-4 flex flex-col justify-between gap-3">
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <span className="font-mono text-xs font-semibold text-ink-primary">
+                <span className="tabular-nums text-xs font-semibold text-ink-primary">
                   Target Semester SGPA
                 </span>
                 <div className="flex items-center gap-2">
@@ -906,10 +894,10 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       setTargetSemSgpa(val);
                       setManualGrades({});
                     }}
-                    className="w-24 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-0 sm:w-20 sm:py-1 text-right font-mono text-base sm:text-xs font-bold text-brass focus:border-emerald focus:outline-none tabular-nums"
+                    className="w-24 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 min-h-[44px] sm:min-h-0 sm:w-20 sm:py-1 text-right tabular-nums text-base sm:text-xs font-bold text-status-warn focus:border-accent focus:outline-none"
                   />
-                  <span className="font-mono text-[11px] text-ink-muted tabular-nums inline-flex items-center">
-                    Achieved: <strong className="text-emerald ml-1">{whatIfProj.semSgpa.toFixed(2)}</strong>
+                  <span className="tabular-nums text-xs text-ink-muted inline-flex items-center">
+                    Achieved: <strong className="text-accent ml-1">{whatIfProj.semSgpa.toFixed(2)}</strong>
                     <InfoTip
                       align="right"
                       text="Exact credit-weighted SGPA of the grades currently shown in the table. May sit slightly above Target (whole integer grade points) or below Target if filled internals cap subjects."
@@ -928,7 +916,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                   setTargetSemSgpa(val);
                   setManualGrades({});
                 }}
-                className="w-full accent-emerald"
+                className="w-full accent-accent"
               />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -940,9 +928,9 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     setTargetSemSgpa(preset);
                     setManualGrades({});
                   }}
-                  className={`rounded-md border px-2.5 py-1 font-mono text-xs transition-colors tabular-nums ${
+                  className={`rounded-md border px-2.5 py-1 tabular-nums text-xs transition-colors ${
                     Math.abs(targetSemSgpa - preset) < 0.03
-                      ? "border-emerald bg-emerald text-canvas font-bold"
+                      ? "border-accent bg-accent text-accent-fg font-bold"
                       : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
                   }`}
                 >
@@ -952,16 +940,16 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             </div>
 
             {isSgpaCapped && (
-              <div className="rounded-lg border border-brass/45 bg-brass/10 p-3 space-y-2">
+              <div className="rounded-lg border border-status-warn/45 bg-status-warn/10 p-3 space-y-2">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-brass">
+                    <div className="flex items-center gap-1.5 tabular-nums text-xs font-bold text-status-warn">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span>
-                        Capped at {maxReachableSgpa.toFixed(2)} SGPA — max possible with your filled internals
+                        Capped at {maxReachableSgpa.toFixed(2)} SGPA, max possible with your filled internals
                       </span>
                     </div>
-                    <p className="text-[11px] text-ink-secondary leading-relaxed">
+                    <p className="text-xs text-ink-secondary leading-relaxed">
                       Even scoring full {splitCfg.externalMax}/{splitCfg.externalMax} in Externals, subjects with
                       &ldquo;All filled&rdquo; internals below{" "}
                       {Math.round(0.9 * (splitCfg.internalMax + splitCfg.externalMax) - splitCfg.externalMax)}/
@@ -969,12 +957,12 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
                   {cappedSubjects.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setCapBreakdownOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 text-brass hover:underline font-semibold"
+                      className="inline-flex items-center gap-1 text-status-warn hover:underline font-semibold"
                     >
                       {capBreakdownOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                       <span>See why (per-subject cap)</span>
@@ -983,23 +971,23 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                   <button
                     type="button"
                     onClick={() => setGuideOpen(true)}
-                    className="inline-flex items-center gap-1 text-emerald hover:underline font-semibold"
+                    className="inline-flex items-center gap-1 text-accent hover:underline font-semibold"
                   >
-                    <span>How It Works →</span>
+                    <span>How it works</span>
                   </button>
                 </div>
                 {capBreakdownOpen && cappedSubjects.length > 0 && (
-                  <div className="mt-1.5 space-y-1.5 border-t border-brass/25 pt-2 font-mono text-[11px] tabular-nums">
+                  <div className="mt-1.5 space-y-1.5 border-t border-status-warn/25 pt-2 tabular-nums text-xs">
                     {cappedSubjects.map((cs) => (
                       <div key={cs.course_code} className="text-ink-primary leading-relaxed">
-                        <span className="font-bold text-brass">{cs.course_code}</span> ({formatCredits(cs.credits)} cr) ·{" "}
+                        <span className="font-bold text-ink-secondary">{cs.course_code}</span> ({formatCredits(cs.credits)} cr),{" "}
                         {cs.gained.toFixed(1)}/{cs.internalMax} filled + {cs.externalMax} max ext ={" "}
                         <span className="font-semibold">{cs.maxTotal.toFixed(1)}/{cs.internalMax + cs.externalMax}</span>{" "}
-                        → <span className="text-emerald font-bold">Max {cs.grade} ({cs.gradePoints})</span> · short of{" "}
+                        → <span className="text-accent font-bold">Max {cs.grade} ({cs.gradePoints})</span>, short of{" "}
                         {cs.nextG} by {cs.shortBy.toFixed(1)} marks
                       </div>
                     ))}
-                    <p className="font-sans text-[10px] text-ink-muted pt-1">
+                    <p className="font-sans text-xs text-ink-muted pt-1">
                       Note: This uses KL University&apos;s official absolute cutoffs (O≥90, A+≥80, A≥70). If relative grading lowers a
                       subject&apos;s cutoff after End-Sems, your actual grade can still be higher.
                     </p>
@@ -1009,21 +997,21 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             )}
           </div>
 
-          <div className="lg:col-span-5 rounded-xl border border-emerald/40 bg-emerald/10 p-4 flex flex-col justify-between gap-3">
-            <div className="flex items-center justify-between border-b border-emerald/20 pb-2.5">
+          <div className="lg:col-span-5 rounded-xl border border-accent/40 bg-accent/10 p-4 flex flex-col justify-between gap-3">
+            <div className="flex items-center justify-between border-b border-accent/20 pb-2.5">
               <div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                <div className="tabular-nums text-xs text-ink-secondary">
                   Projected Sem SGPA
                 </div>
-                <div className="font-mono text-2xl font-bold text-brass tabular-nums mt-0.5">
+                <div className="tabular-nums text-2xl font-bold text-status-warn mt-0.5">
                   {whatIfProj.semSgpa.toFixed(2)}
                 </div>
               </div>
               <div className="text-right">
-                <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                <div className="tabular-nums text-xs text-ink-secondary">
                   Sem Credits
                 </div>
-                <div className="font-mono text-lg font-bold text-ink-primary tabular-nums mt-0.5">
+                <div className="tabular-nums text-lg font-bold text-ink-primary mt-0.5">
                   {formatCredits(whatIfProj.semCredits)}
                 </div>
               </div>
@@ -1032,16 +1020,16 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             <div>
               <div className="flex items-baseline justify-between gap-2">
                 <div>
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-ink-secondary">
+                  <div className="tabular-nums text-xs text-ink-secondary">
                     New Overall CGPA
                   </div>
-                  <div className="font-mono text-3xl font-extrabold text-emerald tabular-nums">
+                  <div className="tabular-nums text-3xl font-extrabold text-accent">
                     {whatIfProj.newCgpa.toFixed(2)}
                   </div>
                 </div>
                 <div className="text-right">
                   <span
-                    className={`inline-block rounded px-2 py-0.5 font-mono text-xs font-semibold tabular-nums ${
+                    className={`inline-block rounded px-2 py-0.5 tabular-nums text-xs font-semibold ${
                       whatIfProj.delta >= 0
                         ? "bg-status-safe/20 text-status-safe"
                         : "bg-status-danger/20 text-status-danger"
@@ -1050,13 +1038,13 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     {whatIfProj.delta >= 0 ? "+" : ""}
                     {whatIfProj.delta.toFixed(2)}
                   </span>
-                  <div className="mt-1 text-[11px] font-medium text-emerald">
+                  <div className="mt-1 text-xs font-medium text-accent">
                     {whatIfProj.classification}
                   </div>
                 </div>
               </div>
-              <div className="mt-1.5 font-mono text-[11px] text-ink-secondary tabular-nums">
-                Equivalent %: <strong className="text-ink-primary">{whatIfProj.equivalentPct.toFixed(2)}%</strong> ·{" "}
+              <div className="mt-1.5 tabular-nums text-xs text-ink-secondary">
+                Equivalent %: <strong className="text-ink-primary">{whatIfProj.equivalentPct.toFixed(2)}%</strong>,{" "}
                 {formatCredits(whatIfProj.baseCredits + whatIfProj.semCredits)} total cr
               </div>
             </div>
@@ -1071,7 +1059,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               <button
                 type="button"
                 onClick={() => setCustomizeOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3 py-2 min-h-[44px] sm:min-h-0 font-mono text-xs font-semibold text-canvas hover:bg-emerald/90"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 min-h-[44px] sm:min-h-0 tabular-nums text-xs font-semibold text-accent-fg hover:bg-accent/90"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Custom Course</span>
@@ -1083,7 +1071,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-hairline font-mono text-[10px] uppercase text-ink-muted">
+                    <tr className="border-b border-hairline tabular-nums text-xs text-ink-muted">
                       <th className="py-2 pr-2 font-medium">
                         Course
                         <InfoTip text="High Credit highlights ≥4-credit courses where a +1 grade jump moves your SGPA fastest." />
@@ -1118,7 +1106,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       <th className="py-2 pl-2 font-medium text-right"></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                  <tbody className="divide-y divide-hairline tabular-nums">
                     {effectiveWhatIfCourses.map((wc, idx) => {
                       const code = wc.course_code.trim().toUpperCase();
                       const crNum = wc.credits ?? 0;
@@ -1132,20 +1120,20 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                         <tr key={`${wc.course_code}-${idx}`} className="hover:bg-surface-2/40">
                           <td className="py-2.5 pr-2">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-bold text-brass">{wc.course_code}</span>
+                              <span className="font-bold text-ink-secondary">{wc.course_code}</span>
                               {isHighLeverage && (
-                                <span className="rounded border border-emerald/40 bg-emerald/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald">
+                                <span className="rounded border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-xs font-semibold text-accent">
                                   High Credit
                                 </span>
                               )}
                               {wc.isPublished && (
-                                <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[9px] text-ink-muted">
+                                <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted">
                                   Published
                                 </span>
                               )}
                             </div>
-                            <div className="font-sans text-[11px] text-ink-secondary truncate max-w-[240px]">
-                              {wc.course_name}
+                            <div className="font-sans text-xs text-ink-secondary truncate max-w-[240px]">
+                              {readableName(wc.course_name)}
                             </div>
                           </td>
                           <td className="py-2.5 px-2 text-center">
@@ -1153,17 +1141,17 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               <span className="inline-block h-5 w-14 animate-pulse rounded bg-surface-2 align-middle" />
                             ) : isZeroCredit && !isEditable ? (
                               <span
-                                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-0.5 text-[10px] text-ink-muted"
+                                className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface-2 px-2 py-0.5 text-xs text-ink-muted"
                                 title="Exact credits assigned in KLERP (Non-GPA)"
                               >
-                                0 cr · Non-GPA
+                                0 cr, Non-GPA
                               </span>
                             ) : wc.isOfficial && wc.credits !== null && !isEditable ? (
                               <span
-                                className="inline-flex items-center gap-1.5 rounded-md border border-emerald/30 bg-emerald/10 px-2 py-0.5 text-[11px] font-semibold text-emerald"
+                                className="inline-flex items-center gap-1.5 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-xs font-semibold text-accent"
                                 title="Exact credits assigned in KLERP"
                               >
-                                <span className="h-1.5 w-1.5 rounded-full bg-emerald" />
+                                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
                                 {formatCredits(wc.credits)} cr
                               </span>
                             ) : (
@@ -1181,13 +1169,13 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                     prev.map((item, i) => (i === idx ? { ...item, credits: val } : item))
                                   );
                                 }}
-                                className="w-16 rounded border border-hairline bg-canvas px-2 py-1 text-center text-xs text-ink-primary focus:border-emerald focus:outline-none"
+                                className="w-16 rounded border border-hairline bg-canvas px-2 py-1 text-center text-xs text-ink-primary focus:border-accent focus:outline-none"
                               />
                             )}
                           </td>
                           <td className="py-2.5 px-2 text-center">
                             {isZeroCredit ? (
-                              <span className="inline-block rounded border border-hairline bg-surface-2 px-2 py-1 text-[10px] text-ink-muted">
+                              <span className="inline-block rounded border border-hairline bg-surface-2 px-2 py-1 text-xs text-ink-muted">
                                 Pass (40/100)
                               </span>
                             ) : (
@@ -1205,7 +1193,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                     prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
                                   );
                                 }}
-                                className="rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold text-emerald cursor-pointer focus:border-emerald focus:outline-none"
+                                className="rounded border border-hairline bg-canvas px-2.5 py-1 text-xs font-bold text-accent cursor-pointer focus:border-accent focus:outline-none"
                               >
                                 {SELECTABLE_GRADES.map((g) => (
                                   <option key={g} value={g} className="bg-surface-1 text-ink-primary">
@@ -1219,10 +1207,10 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                             if (isZeroCredit || !req) {
                               return (
                                 <>
-                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
-                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
-                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">—</td>
-                                  <td className="py-2.5 px-2 text-right text-[11px] text-ink-muted">40/100 · Non-GPA</td>
+                                  <td className="py-2.5 px-2 text-right text-xs text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-xs text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-xs text-ink-muted">—</td>
+                                  <td className="py-2.5 px-2 text-right text-xs text-ink-muted">40/100, Non-GPA</td>
                                 </>
                               );
                             }
@@ -1230,37 +1218,37 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               <>
                                 {/* MIN INTERNAL — Constant benchmark */}
                                 <td
-                                  className="py-2.5 px-2 text-right text-[11px] text-ink-primary"
+                                  className="py-2.5 px-2 text-right text-xs text-ink-primary"
                                   title={`Constant internal benchmark for ${displayGrade} (${req.totalTargetMarks}/${req.internalMax + req.externalMax})`}
                                 >
                                   {req.minInternalTarget}/{req.internalMax}
                                 </td>
                                 {/* INTERNAL GAINED — Live KLERP progress */}
-                                <td className="py-2.5 px-2 text-right text-[11px]">
+                                <td className="py-2.5 px-2 text-right text-xs">
                                   {req.internalGained !== null ? (
                                     <div>
-                                      <span className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary font-semibold"}>
+                                      <span className={req.isInternalComplete ? "text-accent font-semibold" : "text-ink-primary font-semibold"}>
                                         {req.internalGained.toFixed(1)}/{req.internalMax}
                                       </span>
-                                      <div className={`text-[9px] ${req.isInternalComplete ? "text-emerald" : "text-ink-muted"}`}>
+                                      <div className={`text-xs ${req.isInternalComplete ? "text-accent" : "text-ink-muted"}`}>
                                         {req.isInternalComplete ? "● All filled" : `${req.filledInternalWeight}/${req.internalMax} filled`}
                                       </div>
                                     </div>
                                   ) : (
                                     <div>
                                       <span className="text-ink-muted">—/{req.internalMax}</span>
-                                      <div className="text-[9px] text-ink-muted">Not uploaded</div>
+                                      <div className="text-xs text-ink-muted">Not uploaded</div>
                                     </div>
                                   )}
                                 </td>
                                 {/* MIN EXTERNAL — Two-phase */}
                                 <td
-                                  className={`py-2.5 px-2 text-right text-[11px] font-semibold ${
+                                  className={`py-2.5 px-2 text-right text-xs font-semibold ${
                                     req.unreachable
                                       ? "text-status-danger"
                                       : req.isMinPassExternal
-                                        ? "text-emerald"
-                                        : "text-brass"
+                                        ? "text-accent"
+                                        : "text-status-warn"
                                   }`}
                                   title={`Min External pass floor: ≥${req.minExternalPass}/${req.externalMax}`}
                                 >
@@ -1269,14 +1257,14 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                   ) : req.isMinPassExternal ? (
                                     <span>
                                       {req.minExternalTarget}/{req.externalMax}{" "}
-                                      <span className="text-[9px] font-normal">Min Pass</span>
+                                      <span className="text-xs font-normal">Min Pass</span>
                                     </span>
                                   ) : (
                                     `${req.minExternalTarget}/${req.externalMax}`
                                   )}
                                 </td>
                                 {/* TOTAL TARGET */}
-                                <td className="py-2.5 px-2 text-right text-[11px] text-ink-secondary">
+                                <td className="py-2.5 px-2 text-right text-xs text-ink-secondary">
                                   {req.totalTargetMarks}/{req.internalMax + req.externalMax}
                                 </td>
                               </>
@@ -1302,7 +1290,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               </div>
 
               {/* Mobile Cards (<md) */}
-              <div className="md:hidden space-y-2.5 font-mono tabular-nums">
+              <div className="md:hidden space-y-2.5 tabular-nums">
                 {effectiveWhatIfCourses.map((wc, idx) => {
                   const code = wc.course_code.trim().toUpperCase();
                   const crNum = wc.credits ?? 0;
@@ -1315,24 +1303,24 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       <div className="flex items-start justify-between gap-2.5">
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-brass">{wc.course_code}</span>
+                            <span className="font-bold text-ink-secondary">{wc.course_code}</span>
                             {wc.isPublished && (
-                              <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[9px] text-ink-muted">
+                              <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-xs text-ink-muted">
                                 Published
                               </span>
                             )}
                           </div>
                           <div className="mt-0.5 font-sans text-xs font-medium text-ink-primary truncate">
-                            {wc.course_name}
+                            {readableName(wc.course_name)}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-ink-muted">
+                          <div className="mt-0.5 text-xs text-ink-muted">
                             {isZeroCredit
-                              ? "0 cr · Non-GPA"
-                              : `${formatCredits(wc.credits)} cr${isHighLeverage ? " · High Credit" : ""}`}
+                              ? "0 cr, Non-GPA"
+                              : `${formatCredits(wc.credits)} cr${isHighLeverage ? ", High Credit" : ""}`}
                           </div>
                         </div>
                         {isZeroCredit ? (
-                          <span className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-2 text-[10px] text-ink-muted shrink-0">
+                          <span className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-2 text-xs text-ink-muted shrink-0">
                             Pass (40/100)
                           </span>
                         ) : (
@@ -1351,7 +1339,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                 prev.map((item, i) => (i === idx ? { ...item, grade: g } : item))
                               );
                             }}
-                            className="rounded-lg border border-hairline bg-surface-1 px-3 py-2 min-h-[44px] text-base font-bold text-emerald shrink-0 focus:border-emerald focus:outline-none"
+                            className="rounded-lg border border-hairline bg-surface-1 px-3 py-2 min-h-[44px] text-base font-bold text-accent shrink-0 focus:border-accent focus:outline-none"
                           >
                             {SELECTABLE_GRADES.map((g) => (
                               <option key={g} value={g}>{g}</option>
@@ -1361,19 +1349,19 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       </div>
                       {!isZeroCredit && req && (
                         <>
-                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-[11px]">
+                          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-hairline text-xs">
                             <div>
-                              <div className="text-[10px] uppercase text-ink-muted">Min Int</div>
+                              <div className="text-xs text-ink-muted">Min Int</div>
                               <div className="font-semibold text-ink-primary">
                                 {req.minInternalTarget}/{req.internalMax}
                               </div>
                             </div>
                             <div>
-                              <div className="text-[10px] uppercase text-ink-muted">Gained</div>
-                              <div className={req.isInternalComplete ? "text-emerald font-semibold" : "text-ink-primary font-semibold"}>
+                              <div className="text-xs text-ink-muted">Gained</div>
+                              <div className={req.isInternalComplete ? "text-accent font-semibold" : "text-ink-primary font-semibold"}>
                                 {req.internalGained !== null ? `${req.internalGained.toFixed(1)}/${req.internalMax}` : `—/${req.internalMax}`}
                               </div>
-                              <div className={`text-[9px] ${req.isInternalComplete ? "text-emerald" : "text-ink-muted"}`}>
+                              <div className={`text-xs ${req.isInternalComplete ? "text-accent" : "text-ink-muted"}`}>
                                 {req.internalGained !== null
                                   ? req.isInternalComplete
                                     ? "All filled"
@@ -1382,14 +1370,14 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               </div>
                             </div>
                             <div className="text-right">
-                              <div className="text-[10px] uppercase text-ink-muted">Min Ext</div>
+                              <div className="text-xs text-ink-muted">Min Ext</div>
                               <div
                                 className={`font-semibold ${
                                   req.unreachable
                                     ? "text-status-danger"
                                     : req.isMinPassExternal
-                                      ? "text-emerald"
-                                      : "text-brass"
+                                      ? "text-accent"
+                                      : "text-status-warn"
                                 }`}
                               >
                                 {req.unreachable
@@ -1400,7 +1388,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center justify-between pt-1.5 border-t border-hairline/60 text-[11px] text-ink-secondary">
+                          <div className="flex items-center justify-between pt-1.5 border-t border-hairline/60 text-xs text-ink-secondary">
                             <span>
                               Target: {req.totalTargetMarks}/{req.internalMax + req.externalMax}
                             </span>
@@ -1431,7 +1419,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             <button
               type="button"
               onClick={() => setQuickGuideOpen((v) => !v)}
-              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 font-mono text-xs sm:text-[11px] font-semibold text-ink-secondary hover:text-ink-primary transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 tabular-nums text-xs sm:text-xs font-semibold text-ink-secondary hover:text-ink-primary transition-colors"
             >
               {quickGuideOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               <span>Quick Guide: Why SGPA caps &amp; Two-Phase Min External</span>
@@ -1439,24 +1427,24 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
-              className="font-mono text-[11px] font-semibold text-emerald hover:underline"
+              className="tabular-nums text-xs font-semibold text-accent hover:underline"
             >
-              Open Full Guide →
+              Open Full Guide
             </button>
           </div>
           {quickGuideOpen && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-hairline text-[11px] text-ink-secondary leading-relaxed">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-2 border-t border-hairline text-xs text-ink-secondary leading-relaxed">
               <div>
-                <strong className="text-ink-primary font-mono">Why SGPA Caps:</strong> Once 60/60 internals are filled, max total is{" "}
-                <span className="font-mono">Internal Gained + 40</span>. An <span className="font-mono">O (90)</span> requires ≥50/60 internals.
+                <strong className="text-ink-primary tabular-nums">Why SGPA Caps:</strong> Once 60/60 internals are filled, max total is{" "}
+                <span className="tabular-nums">Internal Gained + 40</span>. An <span className="tabular-nums">O (90)</span> requires ≥50/60 internals.
               </div>
               <div>
-                <strong className="text-ink-primary font-mono">Two-Phase Min External:</strong> Uses <span className="font-mono">Min Internal</span> until 60/60 filled, then locks onto <span className="font-mono">Internal Gained</span> (with ≥16/40 external pass floor).
+                <strong className="text-ink-primary tabular-nums">Two-Phase Min External:</strong> Uses <span className="tabular-nums">Min Internal</span> until 60/60 filled, then locks onto <span className="tabular-nums">Internal Gained</span> (with ≥16/40 external pass floor).
               </div>
               <div>
-                <strong className="text-ink-primary font-mono">Formulas:</strong>{" "}
-                <span className="font-mono">SGPA = Σ(Cr×GP)÷ΣCr</span> ·{" "}
-                <span className="font-mono">Eq% = (10×CGPA)−7.5</span>. Official KLU cutoffs (<span className="font-mono">O≥90, A+≥80, A≥70...</span>).
+                <strong className="text-ink-primary tabular-nums">Formulas:</strong>{" "}
+                <span className="tabular-nums">SGPA = Σ(Cr×GP)÷ΣCr</span>,{" "}
+                <span className="tabular-nums">Eq% = (10×CGPA)−7.5</span>. Official KLU cutoffs (<span className="tabular-nums">O≥90, A+≥80, A≥70...</span>).
               </div>
             </div>
           )}
@@ -1469,12 +1457,12 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
       <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden space-y-0">
         <div className="border-b border-hairline bg-surface-2/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="font-display text-sm font-semibold text-ink-primary flex items-center gap-2">
-              <Award className="h-4 w-4 text-emerald" />
-              <span>Completed Course Grades &amp; Marks Breakdown</span>
+            <div className="text-sm font-semibold text-ink-primary flex items-center gap-2">
+              <Award className="h-4 w-4 text-accent" />
+              <span>Results so far</span>
             </div>
-            <p className="text-[11px] text-ink-secondary mt-0.5">
-              Comprehensive grade card with internal marks, external marks, theory/lab splits, and grade points.
+            <p className="text-xs text-ink-secondary mt-0.5">
+              Internal and external marks, grades and points of every course.
             </p>
           </div>
 
@@ -1486,7 +1474,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               placeholder="Search code, course, grade..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-lg border border-hairline bg-surface-1 pl-8 pr-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
+              className="w-full rounded-lg border border-hairline bg-surface-1 pl-8 pr-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 text-base sm:text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent/60 focus:outline-none"
             />
           </div>
         </div>
@@ -1495,16 +1483,16 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
         {availableTerms.length > 0 && (
           <div className="px-4 py-2.5 border-b border-hairline bg-surface-1 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs min-w-0">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-ink-muted shrink-0 flex items-center gap-1 mr-1">
+              <span className="text-xs tabular-nums text-ink-muted shrink-0 flex items-center gap-1 mr-1">
                 <Filter className="h-3 w-3" />
                 <span className="hidden sm:inline">Term:</span>
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedTerm("ALL")}
-                className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 font-mono text-xs font-medium border transition-colors shrink-0 ${
+                className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 tabular-nums text-xs font-medium border transition-colors shrink-0 ${
                   selectedTerm === "ALL"
-                    ? "bg-emerald text-canvas border-emerald font-bold"
+                    ? "bg-accent text-accent-fg border-accent font-bold"
                     : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                 }`}
               >
@@ -1522,18 +1510,18 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     key={t}
                     type="button"
                     onClick={() => setSelectedTerm(t)}
-                    className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 font-mono text-xs font-medium border transition-colors shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
+                    className={`rounded-lg px-2.5 py-1.5 min-h-[36px] sm:min-h-0 sm:py-1 tabular-nums text-xs font-medium border transition-colors shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
                       isSelected
-                        ? "bg-emerald text-canvas border-emerald font-bold"
+                        ? "bg-accent text-accent-fg border-accent font-bold"
                         : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                     }`}
                   >
                     <span>{shortLabel}</span>
-                    <span className={`text-[10px] ${isSelected ? "text-canvas/80" : "text-ink-muted"}`}>
+                    <span className={`text-xs ${isSelected ? "text-canvas/80" : "text-ink-muted"}`}>
                       ({count})
                     </span>
                     {isHydrating && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-brass animate-pulse" title="Hydrating marks..." />
+                      <span className="h-1.5 w-1.5 rounded-full bg-status-warn " title="Loading marks" />
                     )}
                   </button>
                 );
@@ -1550,7 +1538,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                   });
                   setExpandedGroups(next);
                 }}
-                className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 font-mono text-[11px] text-ink-secondary hover:text-ink-primary transition-colors"
+                className="hidden sm:inline-flex shrink-0 items-center gap-1 rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 tabular-nums text-xs text-ink-secondary hover:text-ink-primary transition-colors"
               >
                 {allGroupsExpanded ? "Collapse All" : "Expand All"}
               </button>
@@ -1590,15 +1578,15 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       className="flex w-full items-center justify-between gap-3 px-4 py-3 min-h-[48px] text-left hover:bg-surface-2/50 transition-colors"
                     >
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
-                        <span className="font-display text-sm font-bold text-ink-primary">
+                        <span className="text-sm font-bold text-ink-primary">
                           {group.termLabel}
                         </span>
-                        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                          {group.courseCount} {group.courseCount === 1 ? "course" : "courses"} · {formatCredits(group.credits)} cr
+                        <span className="tabular-nums text-xs text-ink-muted">
+                          {group.courseCount} {group.courseCount === 1 ? "course" : "courses"}, {formatCredits(group.credits)} cr
                         </span>
                       </div>
                       <div className="flex items-center gap-2.5 shrink-0">
-                        <span className="rounded-md border border-emerald/40 bg-emerald/10 px-2 py-0.5 font-mono text-xs font-bold text-emerald tabular-nums">
+                        <span className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 tabular-nums text-xs font-bold text-accent">
                           SGPA {group.sgpa.toFixed(2)}
                         </span>
                         {isOpen ? (
@@ -1616,7 +1604,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       <div className="hidden md:block overflow-x-auto border-t border-hairline/60">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-hairline bg-surface-2/40 text-ink-muted font-mono uppercase text-[10px]">
+                            <tr className="border-b border-hairline bg-surface-2/40 text-ink-muted tabular-nums text-xs">
                               <th className="px-4 py-2.5 font-medium whitespace-nowrap">Code</th>
                               <th className="px-4 py-2.5 font-medium whitespace-nowrap min-w-[200px]">Course Name</th>
                               <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Internal</th>
@@ -1627,7 +1615,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               <th className="px-4 py-2.5 font-medium whitespace-nowrap text-right">Points</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                          <tbody className="divide-y divide-hairline tabular-nums">
                             {group.items.map((c, idx) => {
                               const cachedMarks = marksCache[marksKey(c)] || {};
                               const internal =
@@ -1668,12 +1656,12 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                               return (
                                 <tr key={`${c.course_code}-${idx}`} className="hover:bg-surface-2/60 transition-colors">
                                   <td className="px-4 py-3">
-                                    <span className="font-semibold text-brass px-2 py-0.5 rounded bg-surface-2 border border-hairline">
+                                    <span className="font-semibold text-ink-secondary px-2 py-0.5 rounded bg-surface-2 border border-hairline">
                                       {c.course_code}
                                     </span>
                                   </td>
                                   <td className="px-4 py-3 font-sans text-ink-primary font-medium text-xs leading-snug">
-                                    {c.course_name}
+                                    {readableName(c.course_name)}
                                   </td>
                                   <td className="px-4 py-3 text-right font-bold text-ink-primary">
                                     {internal !== undefined && internal !== null ? (
@@ -1697,7 +1685,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                       </span>
                                       {hasSplit && (
                                         <div
-                                          className="text-[10px] font-mono text-ink-muted flex items-center gap-1 mt-0.5"
+                                          className="text-xs tabular-nums text-ink-muted flex items-center gap-1 mt-0.5"
                                           title={`Theory: ${theoryMarks ?? "—"} (${theoryStatus || "—"}), Lab: ${labMarks ?? "—"} (${labStatus || "—"})`}
                                         >
                                           {theoryMarks !== null && theoryMarks !== undefined && (
@@ -1713,7 +1701,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                   </td>
                                   <td className="px-4 py-3 text-right font-bold">
                                     {total !== undefined && total !== null ? (
-                                      <span className="text-emerald">{total}</span>
+                                      <span className="text-accent">{total}</span>
                                     ) : isHydrating ? (
                                       <span className="inline-block h-3 w-6 rounded bg-surface-2 animate-pulse" />
                                     ) : (
@@ -1723,15 +1711,15 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                   <td className="px-4 py-3 text-right text-ink-primary">{c.credits}</td>
                                   <td className="px-4 py-3 text-center">
                                     <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border ${
+                                      className={`inline-flex items-center px-2 py-0.5 rounded tabular-nums text-xs font-bold border ${
                                         isOutstanding
-                                          ? "bg-emerald/20 text-emerald border-emerald/50"
+                                          ? "bg-accent/20 text-accent border-accent/50"
                                           : isA
-                                          ? "bg-emerald/15 text-emerald border-emerald/40"
+                                          ? "bg-accent/15 text-accent border-accent/40"
                                           : isB
-                                          ? "bg-brass/20 text-brass border-brass/50"
+                                          ? "bg-status-warn/20 text-status-warn border-status-warn/50"
                                           : isFail
-                                          ? "bg-red-500/15 text-red-500 border-red-500/40"
+                                          ? "bg-status-danger/15 text-status-danger border-status-danger/40"
                                           : "bg-surface-2 text-ink-primary border-hairline"
                                       }`}
                                     >
@@ -1749,7 +1737,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                       </div>
 
                       {/* Mobile Cards (< 768px) */}
-                      <div className="md:hidden space-y-2 p-3 border-t border-hairline/60 bg-canvas/40 font-mono tabular-nums">
+                      <div className="md:hidden space-y-2 p-3 border-t border-hairline/60 bg-canvas/40 tabular-nums">
                         {group.items.map((c, idx) => {
                           const cachedMarks = marksCache[marksKey(c)] || {};
                           const internal =
@@ -1787,41 +1775,41 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">
-                                  <span className="font-bold text-brass">{c.course_code}</span>
+                                  <span className="font-bold text-ink-secondary">{c.course_code}</span>
                                   <div className="font-sans text-xs font-medium text-ink-primary truncate mt-0.5">
-                                    {c.course_name}
+                                    {readableName(c.course_name)}
                                   </div>
                                 </div>
                                 <span
-                                  className={`inline-flex items-center px-2 py-0.5 rounded font-mono text-xs font-bold border shrink-0 ${
+                                  className={`inline-flex items-center px-2 py-0.5 rounded tabular-nums text-xs font-bold border shrink-0 ${
                                     isOutstanding
-                                      ? "bg-emerald/20 text-emerald border-emerald/50"
+                                      ? "bg-accent/20 text-accent border-accent/50"
                                       : isA
-                                      ? "bg-emerald/15 text-emerald border-emerald/40"
+                                      ? "bg-accent/15 text-accent border-accent/40"
                                       : isB
-                                      ? "bg-brass/20 text-brass border-brass/50"
+                                      ? "bg-status-warn/20 text-status-warn border-status-warn/50"
                                       : isFail
-                                      ? "bg-red-500/15 text-red-500 border-red-500/40"
+                                      ? "bg-status-danger/15 text-status-danger border-status-danger/40"
                                       : "bg-surface-2 text-ink-primary border-hairline"
                                   }`}
                                 >
                                   {c.grade} ({c.grade_points})
                                 </span>
                               </div>
-                              <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.55fr)_minmax(0,0.95fr)_minmax(0,0.65fr)] gap-2 items-start pt-1.5 border-t border-hairline/70 text-[11px]">
+                              <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,1.55fr)_minmax(0,0.95fr)_minmax(0,0.65fr)] gap-2 items-start pt-1.5 border-t border-hairline/70 text-xs">
                                 <div>
-                                  <div className="text-[9px] uppercase text-ink-muted">Int</div>
+                                  <div className="text-xs text-ink-muted">Int</div>
                                   <div className="font-semibold text-ink-primary">
                                     {internal !== undefined && internal !== null ? internal : "—"}
                                   </div>
                                 </div>
                                 <div>
-                                  <div className="text-[9px] uppercase text-ink-muted">Ext</div>
+                                  <div className="text-xs text-ink-muted">Ext</div>
                                   <div className="font-semibold text-ink-primary">
                                     {external !== undefined && external !== null ? external : "—"}
                                   </div>
                                   {hasSplit && (
-                                    <div className="text-[10px] leading-tight font-mono tabular-nums text-ink-muted whitespace-nowrap mt-0.5">
+                                    <div className="text-xs leading-tight tabular-nums text-ink-muted whitespace-nowrap mt-0.5">
                                       {theoryMarks !== null && theoryMarks !== undefined ? `${theoryMarks}T` : ""}
                                       {theoryMarks !== null && theoryMarks !== undefined && labMarks !== null && labMarks !== undefined
                                         ? " + "
@@ -1831,13 +1819,13 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                   )}
                                 </div>
                                 <div>
-                                  <div className="text-[9px] uppercase text-ink-muted">Total</div>
-                                  <div className="font-semibold text-emerald">
+                                  <div className="text-xs text-ink-muted">Total</div>
+                                  <div className="font-semibold text-accent">
                                     {total !== undefined && total !== null ? total : "—"}
                                   </div>
                                 </div>
                                 <div className="text-right">
-                                  <div className="text-[9px] uppercase text-ink-muted">Cr</div>
+                                  <div className="text-xs text-ink-muted">Cr</div>
                                   <div className="font-semibold text-ink-primary">{c.credits}</div>
                                 </div>
                               </div>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Download, EyeOff, Share2, Sparkles, X } from "lucide-react";
+import { useKey } from "./ui";
+import { Download, EyeOff, Share2, X } from "lucide-react";
 import { hasClasses } from "@/lib/attendanceMath";
 import { computeStudentMetrics } from "@/lib/studentMetrics";
 import { getAccentPalette, type StudioAccentId } from "@/lib/themes";
@@ -73,9 +74,9 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       topName = String(best.course_name || best["Course Name"] || "");
       const grade = best.grade || best["Grade"] || "";
       const tot = best.total_marks ?? best["Total"];
-      topMeta = [grade ? `GRADE ${grade}` : "", tot ? `${tot}/100` : ""]
+      topMeta = [grade ? `Grade ${grade}` : "", tot ? `${tot}/100` : ""]
         .filter(Boolean)
-        .join(" · ");
+        .join(", ");
     } else if (cgpaData?.courses?.length) {
       const sorted = [...cgpaData.courses].sort(
         (a, b) => (b.grade_points || 0) - (a.grade_points || 0)
@@ -83,7 +84,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       const best = sorted[0];
       topCode = best.course_code;
       topName = best.course_name;
-      topMeta = `GRADE ${best.grade} · ${best.grade_points} GP`;
+      topMeta = `Grade ${best.grade}, ${best.grade_points} points`;
     } else if (subjects.some((s) => hasClasses(s.modes[tcbrMode]))) {
       const bestAtt = subjects.filter((s) => hasClasses(s.modes[tcbrMode])).sort(
         (a, b) =>
@@ -135,6 +136,8 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
     void renderWrappedPosterCanvas(canvasRef.current, posterData, format);
   }, [isOpen, posterData, format]);
 
+  useKey("Escape", onClose, isOpen);
+
   if (!isOpen) return null;
 
   const handleDownload = async () => {
@@ -147,7 +150,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `EasyKLERP-Wrapped-${format}.png`;
+        a.download = `EasyKLERP-recap-${format}.png`;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -167,12 +170,12 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       await renderWrappedPosterCanvas(canvasRef.current, posterData, format);
       const blob = await canvasToBlob(canvasRef.current);
       if (blob && navigator.share && navigator.canShare) {
-        const file = new File([blob], `EasyKLERP-Wrapped-${format}.png`, {
+        const file = new File([blob], `EasyKLERP-recap-${format}.png`, {
           type: "image/png",
         });
         if (navigator.canShare({ files: [file] })) {
           await navigator.share({
-            title: "My KL Semester Wrapped",
+            title: "My Semester recap",
             text: "Generated with EasyKLERP",
             files: [file],
           });
@@ -190,7 +193,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div
@@ -199,19 +202,15 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline bg-surface-2">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="h-4 w-4 text-emerald" />
-            <h3 className="font-display text-base font-bold text-ink-primary">
-              KL Semester Wrapped
+            <h3 className="text-base font-bold text-ink-primary">
+              Semester recap
             </h3>
-            <span className="rounded-full border border-hairline bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
-              100% Client-Side Canvas
-            </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="rounded-lg p-1.5 text-ink-muted hover:text-ink-primary hover:bg-surface-1"
-            aria-label="Close KL Wrapped modal"
+            aria-label="Close the recap"
           >
             <X className="h-4 w-4" />
           </button>
@@ -221,33 +220,33 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
           {/* Controls */}
           <div className="md:col-span-5 space-y-4">
             <div className="rounded-xl border border-hairline bg-surface-2/60 p-4 space-y-3">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                Poster Format
+              <div className="tabular-nums text-xs text-ink-muted">
+                Size
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => setFormat("story")}
-                  className={`rounded-lg border px-3 py-2 text-left transition-all active:scale-95 ${
+                  className={`rounded-lg border px-3 py-2 text-left transition-all ${
                     format === "story"
-                      ? "border-emerald bg-emerald/15 text-ink-primary"
+                      ? "border-accent bg-accent/15 text-ink-primary"
                       : "border-hairline bg-surface-1 text-ink-secondary"
                   }`}
                 >
-                  <div className="font-mono text-xs font-bold">Story / Status</div>
-                  <div className="font-mono text-[10px] text-ink-muted">1080 × 1920</div>
+                  <div className="tabular-nums text-xs font-bold">Story</div>
+                  <div className="tabular-nums text-xs text-ink-muted">1080 × 1920</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => setFormat("portrait")}
-                  className={`rounded-lg border px-3 py-2 text-left transition-all active:scale-95 ${
+                  className={`rounded-lg border px-3 py-2 text-left transition-all ${
                     format === "portrait"
-                      ? "border-emerald bg-emerald/15 text-ink-primary"
+                      ? "border-accent bg-accent/15 text-ink-primary"
                       : "border-hairline bg-surface-1 text-ink-secondary"
                   }`}
                 >
-                  <div className="font-mono text-xs font-bold">Portrait Post</div>
-                  <div className="font-mono text-[10px] text-ink-muted">1080 × 1350</div>
+                  <div className="tabular-nums text-xs font-bold">Post</div>
+                  <div className="tabular-nums text-xs text-ink-muted">1080 × 1350</div>
                 </button>
               </div>
             </div>
@@ -257,10 +256,10 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
                 <EyeOff className="h-4 w-4 text-ink-muted" />
                 <div>
                   <div className="text-xs font-semibold text-ink-primary">
-                    Hide Name &amp; Roll No.
+                    Hide my name and ID
                   </div>
-                  <div className="text-[11px] text-ink-muted">
-                    Share stats anonymously
+                  <div className="text-xs text-ink-muted">
+                    Only the numbers are shown
                   </div>
                 </div>
               </div>
@@ -268,7 +267,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
                 type="checkbox"
                 checked={hideIdentity}
                 onChange={(e) => setHideIdentity(e.target.checked)}
-                className="h-4 w-4 accent-emerald rounded"
+                className="h-4 w-4 accent-accent rounded"
               />
             </label>
 
@@ -277,22 +276,22 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={handleDownload}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-2.5 font-mono text-xs font-bold text-canvas hover:opacity-90 active:scale-95 transition-all disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 tabular-nums text-xs font-bold text-accent-fg hover:opacity-90 transition-all disabled:opacity-50"
               >
                 <Download className="h-4 w-4" />
-                <span>Download PNG</span>
+                <span>Download</span>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleShare}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-4 py-2.5 font-mono text-xs font-semibold text-ink-primary hover:bg-surface-1 active:scale-95 transition-all disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-4 py-2.5 tabular-nums text-xs font-semibold text-ink-primary hover:bg-surface-1 transition-all disabled:opacity-50"
               >
                 <Share2 className="h-4 w-4" />
-                <span>Share Poster</span>
+                <span>Share</span>
               </button>
               {statusMsg && (
-                <div className="text-center font-mono text-[11px] text-emerald">
+                <div className="text-center tabular-nums text-xs text-accent">
                   {statusMsg}
                 </div>
               )}

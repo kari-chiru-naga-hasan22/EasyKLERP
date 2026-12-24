@@ -322,8 +322,8 @@ export const AdminPage: React.FC = () => {
   if (checking) {
     return (
       <div className="min-h-screen bg-canvas text-ink-secondary flex items-center justify-center px-4">
-        <div className="flex items-center gap-2.5 font-mono text-xs">
-          <RefreshCw className="h-4 w-4 animate-spin text-emerald" />
+        <div className="flex items-center gap-2.5 tabular-nums text-xs">
+          <RefreshCw className="h-4 w-4 animate-spin text-accent" />
           <span>Verifying session…</span>
         </div>
       </div>
@@ -347,27 +347,27 @@ export const AdminPage: React.FC = () => {
 
         <div className="w-full max-w-sm rounded-2xl border border-hairline bg-surface-1 p-6 sm:p-7 shadow-sm space-y-5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-surface-2 text-emerald">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-surface-2 text-accent">
               <Lock className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-display text-lg font-bold tracking-tight text-ink-primary">
+              <h1 className="text-lg font-bold text-ink-primary">
                 EasyKLERP Admin
               </h1>
-              <p className="text-[11px] font-mono text-ink-muted">
+              <p className="text-xs tabular-nums text-ink-muted">
                 Restricted telemetry console
               </p>
             </div>
           </div>
 
           {!configured ? (
-            <div className="rounded-xl border border-brass/30 bg-brass/10 p-4 text-xs text-ink-primary space-y-1.5">
-              <div className="flex items-center gap-2 font-mono font-semibold text-brass">
+            <div className="rounded-xl border border-status-warn/30 bg-status-warn/10 p-4 text-xs text-ink-primary space-y-1.5">
+              <div className="flex items-center gap-2 tabular-nums font-semibold text-status-warn">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>Not Configured</span>
               </div>
               <p className="text-ink-secondary leading-relaxed">
-                Set <code className="font-mono text-[11px] text-ink-primary">ADMIN_SECRET</code> (12+
+                Set <code className="tabular-nums text-xs text-ink-primary">ADMIN_SECRET</code> (12+
                 characters) in your backend environment variables to unlock this dashboard.
               </p>
             </div>
@@ -376,7 +376,7 @@ export const AdminPage: React.FC = () => {
               <div className="space-y-1.5">
                 <label
                   htmlFor="admin-secret-input"
-                  className="block text-[11px] font-mono uppercase tracking-wider text-ink-secondary"
+                  className="block text-xs tabular-nums text-ink-secondary"
                 >
                   Admin Secret
                 </label>
@@ -389,7 +389,7 @@ export const AdminPage: React.FC = () => {
                     placeholder="Enter server secret"
                     autoComplete="current-password"
                     disabled={submitting || lockoutSeconds > 0}
-                    className="w-full rounded-xl border border-hairline bg-surface-2 px-3.5 py-2.5 pr-10 text-sm font-mono text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none disabled:opacity-60"
+                    className="w-full rounded-xl border border-hairline bg-surface-2 px-3.5 py-2.5 pr-10 text-sm tabular-nums text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none disabled:opacity-60"
                   />
                   <button
                     type="button"
@@ -404,9 +404,9 @@ export const AdminPage: React.FC = () => {
 
               {(authError || lockoutSeconds > 0) && (
                 <div
-                  className={`rounded-lg border px-3 py-2 text-xs font-mono ${
+                  className={`rounded-lg border px-3 py-2 text-xs tabular-nums ${
                     lockoutSeconds > 0
-                      ? "border-brass/30 bg-brass/10 text-brass"
+                      ? "border-status-warn/30 bg-status-warn/10 text-status-warn"
                       : "border-status-danger/30 bg-status-danger/10 text-status-danger"
                   }`}
                 >
@@ -419,7 +419,7 @@ export const AdminPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting || !secretInput.trim() || lockoutSeconds > 0}
-                className="w-full inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-emerald px-4 py-2.5 text-xs font-mono font-bold text-[var(--accent-fg)] hover:opacity-95 transition-opacity disabled:opacity-50"
+                className="w-full inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-xs tabular-nums font-bold text-[var(--accent-fg)] hover:opacity-95 transition-opacity disabled:opacity-50"
               >
                 {submitting ? (
                   <>
@@ -450,21 +450,21 @@ export const AdminPage: React.FC = () => {
         <header className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-hairline pb-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink-primary">
+              <h1 className="text-xl sm:text-2xl font-bold text-ink-primary">
                 EasyKLERP Admin
               </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald/30 bg-emerald/10 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-emerald tabular-nums">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-xs tabular-nums font-semibold text-accent">
+                <span className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse" />
                 {fmtNum(stats?.activeNow)} active now
               </span>
               {stats && !stats.redisConnected && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-brass/30 bg-brass/10 px-2.5 py-0.5 text-[11px] font-mono text-brass">
+                <span className="inline-flex items-center gap-1 rounded-full border border-status-warn/30 bg-status-warn/10 px-2.5 py-0.5 text-xs tabular-nums text-status-warn">
                   <AlertTriangle className="h-3 w-3" />
                   Redis offline
                 </span>
               )}
             </div>
-            <p className="text-[11px] font-mono text-ink-muted">
+            <p className="text-xs tabular-nums text-ink-muted">
               IST telemetry (zero PII)
               {stats?.generatedAt ? ` · Updated ${fmtClock(stats.generatedAt)}` : ""}
             </p>
@@ -478,7 +478,7 @@ export const AdminPage: React.FC = () => {
                   key={d}
                   type="button"
                   onClick={() => setDays(d)}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-mono font-semibold transition-colors ${
+                  className={`rounded-md px-2.5 py-1.5 text-xs tabular-nums font-semibold transition-colors ${
                     days === d
                       ? "bg-surface-2 text-ink-primary border border-hairline-strong"
                       : "text-ink-muted hover:text-ink-primary border border-transparent"
@@ -494,7 +494,7 @@ export const AdminPage: React.FC = () => {
               onClick={() => void fetchStats(days)}
               disabled={loadingStats}
               aria-label="Refresh analytics"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 text-[11px] font-mono text-ink-secondary hover:text-ink-primary hover:border-hairline-strong transition-colors disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 text-xs tabular-nums text-ink-secondary hover:text-ink-primary hover:border-hairline-strong transition-colors disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingStats ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">Refresh</span>
@@ -512,7 +512,7 @@ export const AdminPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleLogout()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 text-[11px] font-mono text-ink-secondary hover:text-status-danger hover:border-status-danger/40 transition-colors"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 text-xs tabular-nums text-ink-secondary hover:text-status-danger hover:border-status-danger/40 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span>Sign Out</span>
@@ -521,7 +521,7 @@ export const AdminPage: React.FC = () => {
         </header>
 
         {statsError && (
-          <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs font-mono text-status-danger flex items-center justify-between gap-3">
+          <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs tabular-nums text-status-danger flex items-center justify-between gap-3">
             <span>{statsError}</span>
             <button
               type="button"
@@ -536,85 +536,85 @@ export const AdminPage: React.FC = () => {
         {/* 6-Card KPI Grid */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Live Active (15m)</span>
-              <Activity className="h-3.5 w-3.5 text-emerald" />
+              <Activity className="h-3.5 w-3.5 text-accent" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {fmtNum(stats?.activeNow)}
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary">
+            <p className="text-xs tabular-nums text-ink-secondary">
               Anonymous visitors active now
             </p>
           </div>
 
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Today&apos;s Visitors</span>
               <Users className="h-3.5 w-3.5 text-ink-secondary" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {fmtNum(stats?.today.visitors)}
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <p className="text-xs tabular-nums text-ink-secondary">
               {fmtNum(stats?.today.pageviews)} pageviews · {stats?.today.date || "IST"}
             </p>
           </div>
 
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Today&apos;s Logins</span>
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald" />
+              <ShieldCheck className="h-3.5 w-3.5 text-accent" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {fmtNum(stats?.today.uniqueStudents)}
-              <span className="ml-1.5 text-xs font-mono font-normal text-ink-muted">
+              <span className="ml-1.5 text-xs tabular-nums font-normal text-ink-muted">
                 unique
               </span>
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <p className="text-xs tabular-nums text-ink-secondary">
               {fmtNum(stats?.today.logins)} total · {fmtNum(stats?.today.failedLogins)} failed
             </p>
           </div>
 
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>All-Time Unique</span>
-              <Users className="h-3.5 w-3.5 text-brass" />
+              <Users className="h-3.5 w-3.5 text-status-warn" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {fmtNum(stats?.allTime.visitors)}
-              <span className="ml-1.5 text-xs font-mono font-normal text-ink-muted">
+              <span className="ml-1.5 text-xs tabular-nums font-normal text-ink-muted">
                 visitors
               </span>
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <p className="text-xs tabular-nums text-ink-secondary">
               {fmtNum(stats?.allTime.uniqueStudents)} students · {fmtNum(stats?.allTime.pageviews)} PV
             </p>
           </div>
 
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Telegram Alerts</span>
               <Send className="h-3.5 w-3.5 text-ink-secondary" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {fmtNum(stats?.allTime.telegramSubscribers)}
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <p className="text-xs tabular-nums text-ink-secondary">
               Active subscribers · {fmtNum(stats?.thisMonth.uniqueStudents)} students this mo
             </p>
           </div>
 
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-mono text-ink-muted uppercase tracking-wider">
+            <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>KLERP Uptime ({days}D)</span>
-              <Activity className="h-3.5 w-3.5 text-emerald" />
+              <Activity className="h-3.5 w-3.5 text-accent" />
             </div>
-            <div className="font-display text-2xl font-bold tabular-nums text-ink-primary">
+            <div className="text-2xl font-bold tabular-nums text-ink-primary">
               {rangeHealth ? `${rangeHealth.uptimePct.toFixed(1)}%` : "—"}
             </div>
-            <p className="text-[11px] font-mono text-ink-secondary tabular-nums">
+            <p className="text-xs tabular-nums text-ink-secondary">
               {rangeHealth ? `${fmtNum(rangeHealth.avgLatencyMs)} ms avg` : "No requests yet"} ·{" "}
               {fmtNum(rangeHealth?.total)} reqs
             </p>
@@ -625,20 +625,20 @@ export const AdminPage: React.FC = () => {
         <section className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
-              <h2 className="font-display text-sm font-bold text-ink-primary">
+              <h2 className="text-sm font-bold text-ink-primary">
                 Daily Traffic &amp; Student Activity ({days}D IST)
               </h2>
-              <p className="text-[11px] font-mono text-ink-muted">
+              <p className="text-xs tabular-nums text-ink-muted">
                 HyperLogLog unique visitors, unique student logins, and total pageviews
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-ink-secondary">
+            <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums text-ink-secondary">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald" />
+                <span className="h-2 w-2 rounded-full bg-accent" />
                 Visitors
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-brass" />
+                <span className="h-2 w-2 rounded-full bg-status-warn" />
                 Students
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -656,12 +656,12 @@ export const AdminPage: React.FC = () => {
               >
                 <defs>
                   <linearGradient id="adminVisitorsFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--accent)" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="var(--accent)" stopOpacity={0} />
+                    <stop offset="5%" stopColor="rgb(var(--accent-primary))" stopOpacity={0.28} />
+                    <stop offset="95%" stopColor="rgb(var(--accent-primary))" stopOpacity={0} />
                   </linearGradient>
                   <linearGradient id="adminStudentsFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="rgb(var(--accent-brass))" stopOpacity={0.24} />
-                    <stop offset="95%" stopColor="rgb(var(--accent-brass))" stopOpacity={0} />
+                    <stop offset="5%" stopColor="rgb(var(--status-warn))" stopOpacity={0.24} />
+                    <stop offset="95%" stopColor="rgb(var(--status-warn))" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid
@@ -671,14 +671,14 @@ export const AdminPage: React.FC = () => {
                 />
                 <XAxis
                   dataKey="label"
-                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "JetBrains Mono" }}
+                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Archivo" }}
                   axisLine={false}
                   tickLine={false}
                   minTickGap={18}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "JetBrains Mono" }}
+                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Archivo" }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -688,7 +688,7 @@ export const AdminPage: React.FC = () => {
                     borderColor: "var(--border-strong)",
                     borderRadius: "10px",
                     fontSize: "11px",
-                    fontFamily: "JetBrains Mono, monospace",
+                    fontFamily: "Archivo, monospace",
                     color: "rgb(var(--text-primary))",
                   }}
                   labelStyle={{ color: "rgb(var(--text-secondary))", marginBottom: 4 }}
@@ -706,7 +706,7 @@ export const AdminPage: React.FC = () => {
                   type="monotone"
                   dataKey="visitors"
                   name="Unique Visitors"
-                  stroke="var(--accent)"
+                  stroke="rgb(var(--accent-primary))"
                   strokeWidth={2}
                   fill="url(#adminVisitorsFill)"
                 />
@@ -714,7 +714,7 @@ export const AdminPage: React.FC = () => {
                   type="monotone"
                   dataKey="uniqueStudents"
                   name="Unique Students"
-                  stroke="rgb(var(--accent-brass))"
+                  stroke="rgb(var(--status-warn))"
                   strokeWidth={2}
                   fill="url(#adminStudentsFill)"
                 />
@@ -728,16 +728,16 @@ export const AdminPage: React.FC = () => {
           {/* Feature Usage */}
           <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-bold text-ink-primary">
+              <h2 className="text-sm font-bold text-ink-primary">
                 Feature Usage ({days}D)
               </h2>
-              <span className="text-[11px] font-mono text-ink-muted">
+              <span className="text-xs tabular-nums text-ink-muted">
                 Ranked by views
               </span>
             </div>
 
             {(stats?.featureBreakdown || []).length === 0 ? (
-              <p className="text-xs font-mono text-ink-muted py-6 text-center">
+              <p className="text-xs tabular-nums text-ink-muted py-6 text-center">
                 No view data recorded for this window yet.
               </p>
             ) : (
@@ -746,7 +746,7 @@ export const AdminPage: React.FC = () => {
                   const pctWidth = Math.max(4, Math.round((row.count / maxFeatureCount) * 100));
                   return (
                     <div key={row.view} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs font-mono">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
                         <span className="capitalize text-ink-primary">{row.view}</span>
                         <span className="text-ink-secondary tabular-nums">
                           {fmtNum(row.count)} ({row.sharePct.toFixed(1)}%)
@@ -754,7 +754,7 @@ export const AdminPage: React.FC = () => {
                       </div>
                       <div className="h-2 w-full rounded-full bg-surface-2 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-emerald transition-all"
+                          className="h-full rounded-full bg-accent transition-all"
                           style={{ width: `${pctWidth}%` }}
                         />
                       </div>
@@ -770,10 +770,10 @@ export const AdminPage: React.FC = () => {
             {/* Device Split */}
             <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-sm font-bold text-ink-primary">
+                <h2 className="text-sm font-bold text-ink-primary">
                   Device Split (Today)
                 </h2>
-                <span className="text-[11px] font-mono text-ink-muted tabular-nums">
+                <span className="text-xs tabular-nums text-ink-muted">
                   {fmtNum(deviceSplit.total)} views
                 </span>
               </div>
@@ -782,36 +782,36 @@ export const AdminPage: React.FC = () => {
                 {deviceSplit.total > 0 ? (
                   <>
                     <div
-                      className="h-full bg-emerald transition-all"
+                      className="h-full bg-accent transition-all"
                       style={{ width: `${deviceSplit.mobilePct}%` }}
                     />
                     <div
-                      className="h-full bg-brass transition-all"
+                      className="h-full bg-status-warn transition-all"
                       style={{ width: `${deviceSplit.desktopPct}%` }}
                     />
                   </>
                 ) : null}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 text-xs font-mono">
+              <div className="grid grid-cols-2 gap-3 text-xs tabular-nums">
                 <div className="flex items-center gap-2 rounded-lg border border-hairline bg-surface-2 px-3 py-2">
-                  <Smartphone className="h-3.5 w-3.5 text-emerald shrink-0" />
+                  <Smartphone className="h-3.5 w-3.5 text-accent shrink-0" />
                   <div className="min-w-0">
                     <div className="text-ink-primary font-semibold tabular-nums">
                       {deviceSplit.mobilePct}% Mobile
                     </div>
-                    <div className="text-[10px] text-ink-muted tabular-nums">
+                    <div className="text-xs text-ink-muted tabular-nums">
                       {fmtNum(deviceSplit.mobile)} views
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 rounded-lg border border-hairline bg-surface-2 px-3 py-2">
-                  <Monitor className="h-3.5 w-3.5 text-brass shrink-0" />
+                  <Monitor className="h-3.5 w-3.5 text-status-warn shrink-0" />
                   <div className="min-w-0">
                     <div className="text-ink-primary font-semibold tabular-nums">
                       {deviceSplit.desktopPct}% Desktop
                     </div>
-                    <div className="text-[10px] text-ink-muted tabular-nums">
+                    <div className="text-xs text-ink-muted tabular-nums">
                       {fmtNum(deviceSplit.desktop)} views
                     </div>
                   </div>
@@ -822,43 +822,43 @@ export const AdminPage: React.FC = () => {
             {/* KLERP Upstream Health */}
             <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-ink-primary">
+                <h2 className="text-sm font-bold text-ink-primary">
                   KLERP Upstream Health
                 </h2>
-                <span className="text-[11px] font-mono text-ink-muted tabular-nums">
+                <span className="text-xs tabular-nums text-ink-muted">
                   Today: {todayHealth ? `${todayHealth.uptimePct.toFixed(1)}%` : "—"} ·{" "}
                   {todayHealth ? `${fmtNum(todayHealth.avgLatencyMs)} ms` : "0 ms"}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs font-mono">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs tabular-nums">
                 <div className="rounded-lg border border-hairline bg-surface-2 p-2.5">
-                  <div className="text-[10px] text-ink-muted uppercase">OK</div>
-                  <div className="text-sm font-bold text-emerald tabular-nums">
+                  <div className="text-xs text-ink-muted ">OK</div>
+                  <div className="text-sm font-bold text-accent tabular-nums">
                     {fmtNum(rangeHealth?.ok)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-hairline bg-surface-2 p-2.5">
-                  <div className="text-[10px] text-ink-muted uppercase">Timeout 504</div>
-                  <div className="text-sm font-bold text-brass tabular-nums">
+                  <div className="text-xs text-ink-muted ">Timeout 504</div>
+                  <div className="text-sm font-bold text-status-warn tabular-nums">
                     {fmtNum(rangeHealth?.timeout)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-hairline bg-surface-2 p-2.5">
-                  <div className="text-[10px] text-ink-muted uppercase">Down 503</div>
+                  <div className="text-xs text-ink-muted ">Down 503</div>
                   <div className="text-sm font-bold text-status-danger tabular-nums">
                     {fmtNum(rangeHealth?.unavailable)}
                   </div>
                 </div>
                 <div className="rounded-lg border border-hairline bg-surface-2 p-2.5">
-                  <div className="text-[10px] text-ink-muted uppercase">Err 5xx</div>
+                  <div className="text-xs text-ink-muted ">Err 5xx</div>
                   <div className="text-sm font-bold text-status-danger tabular-nums">
                     {fmtNum(rangeHealth?.err5xx)}
                   </div>
                 </div>
               </div>
 
-              <p className="text-[11px] font-mono text-ink-muted tabular-nums">
+              <p className="text-xs tabular-nums text-ink-muted">
                 Range ({days}D): {fmtNum(rangeHealth?.total)} core ERP requests · Avg latency{" "}
                 {fmtNum(rangeHealth?.avgLatencyMs)} ms
               </p>
@@ -867,7 +867,7 @@ export const AdminPage: React.FC = () => {
         </section>
 
         {/* Footer Note */}
-        <footer className="border-t border-hairline pt-4 text-[11px] font-mono text-ink-muted text-center sm:text-left">
+        <footer className="border-t border-hairline pt-4 text-xs tabular-nums text-ink-muted text-center sm:text-left">
           Vercel Web Analytics (country, referrer, and edge views) is active in your Vercel
           dashboard alongside this anonymized Upstash Redis telemetry.
         </footer>

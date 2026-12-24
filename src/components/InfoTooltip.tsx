@@ -57,7 +57,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
           setOpen((prev) => !prev);
         }}
         aria-label={text}
-        className="inline-flex items-center justify-center rounded-full text-ink-muted hover:text-emerald focus:outline-none transition-colors"
+        className="inline-flex items-center justify-center rounded-full text-ink-muted hover:text-accent focus:outline-none transition-colors"
       >
         <HelpCircle className="h-3 w-3" />
       </button>
@@ -65,7 +65,7 @@ export const InfoTooltip: React.FC<InfoTooltipProps> = ({
       {open && (
         <span
           role="tooltip"
-          className={`absolute bottom-full mb-2 z-40 w-56 rounded-lg border border-hairline-strong bg-surface-2 px-2.5 py-2 text-[11px] font-sans font-normal normal-case tracking-normal leading-snug text-ink-primary shadow-xl pointer-events-none ${posClass}`}
+          className={`absolute bottom-full mb-2 z-40 w-56 rounded-lg border border-hairline-strong bg-surface-2 px-2.5 py-2 text-xs font-sans font-normal normal-case tracking-normal leading-snug text-ink-primary shadow-xl pointer-events-none ${posClass}`}
         >
           {text}
         </span>

@@ -29,7 +29,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
 
   if (loading && !profile) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
         Loading full multi-tab student profile...
       </div>
     );
@@ -49,14 +49,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            Official Biodata Dossier
-          </div>
-          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
-            Student Profile
-          </h1>
+          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Profile</h1>
         </div>
-        <span className="font-mono text-xs text-ink-secondary tabular-nums">
+        <span className="tabular-nums text-xs text-ink-secondary">
           {profile.tab_order.length} KLERP Profile Tabs
         </span>
       </div>
@@ -65,7 +60,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
         {/* Sticky Left Biodata Dossier Card */}
         <aside className="xl:col-span-4 xl:sticky xl:top-[76px] rounded-xl border border-hairline bg-surface-1 p-6">
           <div className="flex flex-col items-center text-center border-b border-hairline pb-5">
-            <div className={`flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald/60 bg-canvas overflow-hidden ${privacyBlur ? "privacy-blur" : ""}`}>
+            <div className={`flex h-20 w-20 items-center justify-center rounded-full border-2 border-accent/60 bg-canvas overflow-hidden ${privacyBlur ? "privacy-blur" : ""}`}>
               {s.photo_url && !imgError ? (
                 <img
                   key={`${s.university_id}-${s.photo_url}`}
@@ -75,11 +70,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <User className="h-9 w-9 text-emerald" />
+                <User className="h-9 w-9 text-accent" />
               )}
             </div>
-            <h2 className="mt-3 font-display text-lg font-bold text-ink-primary">{s.name}</h2>
-            <div className={`mt-0.5 font-mono text-xs text-brass tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
+            <h2 className="mt-3 text-lg font-bold text-ink-primary">{s.name}</h2>
+            <div className={`mt-0.5 tabular-nums text-xs text-status-warn ${privacyBlur ? "privacy-blur" : ""}`}>
               University ID: {s.university_id}
             </div>
           </div>
@@ -98,7 +93,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
               <div key={label} className="flex items-center justify-between gap-3">
                 <dt className="text-ink-secondary">{label}</dt>
                 <dd
-                  className={`font-mono text-ink-primary text-right truncate tabular-nums ${
+                  className={`tabular-nums text-ink-primary text-right truncate ${
                     privacyBlur && ["E-mail", "Date Of Birth"].includes(label) ? "privacy-blur" : ""
                   }`}
                 >
@@ -126,7 +121,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                     <motion.span
                       layoutId="profile-tab-pill"
                       transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                      className="absolute inset-0 rounded-lg bg-emerald"
+                      className="absolute inset-0 rounded-lg bg-accent"
                     />
                   )}
                   <span className="relative z-10">{tabName}</span>
@@ -137,11 +132,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
 
           <div className="p-5 space-y-5">
             <div className="flex items-center justify-between border-b border-hairline pb-3">
-              <h3 className="font-display text-base font-semibold text-ink-primary">
+              <h3 className="text-base font-semibold text-ink-primary">
                 {activeTab}
               </h3>
               {currentSection?.tables && currentSection.tables[0]?.rows && (
-                <span className="text-xs font-mono text-brass tabular-nums">
+                <span className="text-xs tabular-nums text-status-warn">
                   {currentSection.tables[0].rows.length}{" "}
                   {currentSection.tables[0].rows.length === 1 ? "Record" : "Records"}
                 </span>
@@ -155,7 +150,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                     key={k}
                     className="rounded-lg border border-hairline bg-canvas px-3.5 py-2.5"
                   >
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                    <div className="tabular-nums text-xs text-ink-muted">
                       {k}
                     </div>
                     <div
@@ -192,7 +187,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                   <div className="overflow-x-auto rounded-lg border border-hairline">
                     <table className="w-full text-left text-xs">
                       <thead>
-                        <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
+                        <tr className="border-b border-hairline bg-surface-2 text-ink-muted tabular-nums text-xs">
                           {visibleHeaders.map((h) => (
                             <th key={h} className="px-3.5 py-2.5 font-medium whitespace-nowrap">
                               {h}
@@ -206,7 +201,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                             {visibleHeaders.map((h) => (
                               <td
                                 key={h}
-                                className="px-3.5 py-2.5 font-mono text-ink-primary tabular-nums"
+                                className="px-3.5 py-2.5 tabular-nums text-ink-primary"
                               >
                                 {r[h] || "—"}
                               </td>
@@ -219,7 +214,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
 
                   {totalRows > ROWS_PER_PAGE && (
                     <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-1 text-xs">
-                      <div className="text-ink-secondary font-mono text-[11px] tabular-nums">
+                      <div className="text-ink-secondary tabular-nums text-xs">
                         {isViewAll ? (
                           <span>Showing all {totalRows} records</span>
                         ) : (
@@ -235,7 +230,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                           onClick={() =>
                             setViewAllByTable((prev) => ({ ...prev, [tableKey]: !isViewAll }))
                           }
-                          className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary hover:border-emerald/60 transition-colors"
+                          className="rounded-lg border border-hairline bg-surface-2 px-2.5 py-1 text-xs font-medium text-ink-primary hover:border-accent/60 transition-colors"
                         >
                           {isViewAll ? "Paginate (20/page)" : `View All (${totalRows})`}
                         </button>
@@ -260,9 +255,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                                 onClick={() =>
                                   setPageByTable((prev) => ({ ...prev, [tableKey]: pNum }))
                                 }
-                                className={`h-7 w-7 rounded-lg text-xs font-mono transition-colors ${
+                                className={`h-7 w-7 rounded-lg text-xs tabular-nums transition-colors ${
                                   currentPage === pNum
-                                    ? "bg-emerald text-canvas font-semibold"
+                                    ? "bg-accent text-accent-fg font-semibold"
                                     : "border border-hairline bg-canvas text-ink-secondary hover:text-ink-primary"
                                 }`}
                               >

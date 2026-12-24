@@ -343,6 +343,8 @@ export const api = {
     auto_solve_captcha: boolean;
     remember_me: boolean;
     use_saved_creds?: boolean;
+    /** Sign in with the details this browser keeps encrypted. */
+    use_remembered?: boolean;
   }) =>
     fetchJson<{ authenticated: boolean; username: string; auto_relogin_enabled: boolean }>(
       "/api/auth/login",
@@ -352,9 +354,12 @@ export const api = {
   logout: () => fetchJson<{ authenticated: boolean }>("/api/auth/logout", { method: "POST" }),
 
   status: () =>
-    fetchJson<{ authenticated: boolean; username: string | null; auto_relogin_enabled: boolean }>(
-      "/api/auth/status"
-    ),
+    fetchJson<{
+      authenticated: boolean;
+      username: string | null;
+      remembered_username?: string | null;
+      auto_relogin_enabled: boolean;
+    }>("/api/auth/status"),
 
   bootstrap: async (
     demo: boolean,

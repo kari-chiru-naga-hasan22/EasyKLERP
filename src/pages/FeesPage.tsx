@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowUpDown, Check, Copy, Search } from "lucide-react";
 import { usePrivacy } from "@/context/PrivacyContext";
+import { Notice } from "@/components/ui";
+import { parseAmountInr } from "@/lib/fees";
 import type { FeeCatalogResponse, FeesResponse } from "@/lib/types";
 
 interface FeesPageProps {
@@ -20,7 +22,8 @@ export const FeesPage: React.FC<FeesPageProps> = ({
   loadingCatalog,
 }) => {
   const { privacyBlur } = usePrivacy();
-  const [tab, setTab] = useState<FeeTab>("catalog");
+  const [tab, setTab] = useState<FeeTab>("payments");
+  const dues = Object.entries(fees?.dues || {}).filter(([, amount]) => parseAmountInr(amount) > 0);
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("ALL");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
@@ -64,21 +67,16 @@ export const FeesPage: React.FC<FeesPageProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-hairline">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            Financial Ledger &amp; Directory
-          </div>
-          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
-            Fee Payments &amp; Global Price Catalog
-          </h1>
+          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Fees</h1>
         </div>
 
         {/* Animated Sub-Tabs */}
         <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-surface-1 p-1 gap-1">
           {(
             [
-              { id: "catalog", label: `All Fee Prices (${catalog?.catalog.length || 0})` },
-              { id: "payments", label: `My Payments (${fees?.payments.length || 0})` },
-              { id: "structure", label: "My SEM Fee Structure" },
+              { id: "payments", label: `My payments (${fees?.payments.length || 0})` },
+              { id: "structure", label: "Semester fees" },
+              { id: "catalog", label: `Price list (${catalog?.catalog.length || 0})` },
             ] as { id: FeeTab; label: string }[]
           ).map((t) => {
             const active = tab === t.id;
@@ -94,7 +92,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                   <motion.span
                     layoutId="fee-tab-pill"
                     transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-emerald"
+                    className="absolute inset-0 rounded-lg bg-accent"
                   />
                 )}
                 <span className="relative z-10">{t.label}</span>
@@ -104,26 +102,32 @@ export const FeesPage: React.FC<FeesPageProps> = ({
         </div>
       </div>
 
+      {dues.length > 0 && (
+        <Notice title="Listed on the dues page of the ERP">
+          {dues.map(([name, amount]) => `${name}: ₹${parseAmountInr(amount).toLocaleString("en-IN")}`).join(", ")}. Check it on the ERP before you pay.
+        </Notice>
+      )}
+
       {/* TAB 1: GLOBAL PRICE CATALOG */}
       {tab === "catalog" && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-accent" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search Condonation, Revaluation, Coursera, Migration, Duplicate..."
-                className="w-full rounded-lg border border-hairline-strong bg-surface-1 pl-10 pr-4 py-2.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                className="w-full rounded-lg border border-hairline-strong bg-surface-1 pl-10 pr-4 py-2.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
               />
             </div>
             <button
               onClick={() => setSortAsc((s) => !s)}
-              className="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-1 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-brass/60 transition-colors"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-1 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-status-warn/60 transition-colors"
             >
-              <ArrowUpDown className="h-3.5 w-3.5 text-brass" />
-              <span className="font-mono">Price: {sortAsc ? "Low → High" : "High → Low"}</span>
+              <ArrowUpDown className="h-3.5 w-3.5 text-status-warn" />
+              <span className="tabular-nums">Price: {sortAsc ? "low to high" : "high to low"}</span>
             </button>
           </div>
 
@@ -131,14 +135,14 @@ export const FeesPage: React.FC<FeesPageProps> = ({
           <div className="flex flex-wrap gap-1.5">
             <button
               onClick={() => setSelectedCategory("ALL")}
-              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                 selectedCategory === "ALL"
-                  ? "border-emerald bg-emerald/15 text-ink-primary"
+                  ? "border-accent bg-accent/15 text-ink-primary"
                   : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
               }`}
             >
               <span>All Categories</span>
-              <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+              <span className="tabular-nums text-xs text-ink-muted">
                 {catalog?.catalog.length || 0}
               </span>
             </button>
@@ -146,14 +150,14 @@ export const FeesPage: React.FC<FeesPageProps> = ({
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                   selectedCategory === cat
-                    ? "border-emerald bg-emerald/15 text-ink-primary"
+                    ? "border-accent bg-accent/15 text-ink-primary"
                     : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
                 }`}
               >
                 <span>{cat}</span>
-                <span className="font-mono text-[10px] text-ink-muted tabular-nums">
+                <span className="tabular-nums text-xs text-ink-muted">
                   {categoryCounts[cat] || 0}
                 </span>
               </button>
@@ -162,7 +166,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
 
           <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
             {loadingCatalog && filteredCatalog.length === 0 ? (
-              <div className="p-8 text-center text-xs font-mono text-ink-secondary">
+              <div className="p-8 text-center text-xs tabular-nums text-ink-secondary">
                 Scanning ERP payment sections concurrently...
               </div>
             ) : filteredCatalog.length === 0 ? (
@@ -173,7 +177,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
               <div className="max-h-[60vh] overflow-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="sticky top-0 z-10 bg-surface-2 border-b border-hairline">
-                    <tr className="text-ink-muted font-mono uppercase text-[10px]">
+                    <tr className="text-ink-muted tabular-nums text-xs">
                       <th className="px-4 py-3 font-medium">Payment Item</th>
                       <th className="px-4 py-3 font-medium">ERP Section</th>
                       <th className="px-4 py-3 font-medium text-right">Fee Amount</th>
@@ -193,12 +197,12 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                         >
                           <td className="px-4 py-3 font-medium text-ink-primary">{item.item}</td>
                           <td className="px-4 py-3 text-ink-secondary">{item.category}</td>
-                          <td className="px-4 py-3 text-right font-mono font-semibold text-brass tabular-nums">
+                          <td className="px-4 py-3 text-right tabular-nums font-semibold text-status-warn">
                             {priceStr}
                           </td>
                           <td className="px-3 py-3 text-right">
                             <button
-                              onClick={() => handleCopy(idx, `${item.item} — ${priceStr}`)}
+                              onClick={() => handleCopy(idx, `${item.item}, ${priceStr}`)}
                               title="Copy item and fee"
                               className="rounded border border-hairline bg-canvas p-1 text-ink-muted hover:text-ink-primary"
                             >
@@ -224,7 +228,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
       {tab === "payments" && (
         <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
           {loading && !fees ? (
-            <div className="p-8 text-center text-xs font-mono text-ink-secondary">
+            <div className="p-8 text-center text-xs tabular-nums text-ink-secondary">
               Loading payment receipts...
             </div>
           ) : (fees?.payments.length || 0) === 0 ? (
@@ -233,7 +237,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-hairline bg-surface-2 text-ink-muted font-mono uppercase text-[10px]">
+                  <tr className="border-b border-hairline bg-surface-2 text-ink-muted tabular-nums text-xs">
                     {Object.keys(fees!.payments[0])
                       .filter((k) => !k.endsWith("_href"))
                       .map((col) => (
@@ -248,7 +252,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                       ))}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                <tbody className="divide-y divide-hairline tabular-nums">
                   {fees!.payments.map((row, idx) => (
                     <tr key={idx} className="hover:bg-surface-2/60">
                       {Object.keys(fees!.payments[0])
@@ -260,7 +264,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                               key={col}
                               className={`px-4 py-3 ${
                                 isAmt
-                                  ? `text-right font-semibold text-brass ${privacyBlur ? "privacy-blur" : ""}`
+                                  ? `text-right font-semibold text-status-warn ${privacyBlur ? "privacy-blur" : ""}`
                                   : "text-ink-primary"
                               }`}
                             >
@@ -285,13 +289,13 @@ export const FeesPage: React.FC<FeesPageProps> = ({
               key={idx}
               className="rounded-xl border border-hairline bg-surface-1 overflow-hidden"
             >
-              <div className="border-b border-hairline bg-surface-2 px-4 py-3 font-display text-sm font-semibold text-ink-primary">
+              <div className="border-b border-hairline bg-surface-2 px-4 py-3 text-sm font-semibold text-ink-primary">
                 {tbl.title}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
+                    <tr className="border-b border-hairline text-ink-muted tabular-nums text-xs">
                       {tbl.headers.map((h) => (
                         <th
                           key={h}
@@ -306,7 +310,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-hairline font-mono tabular-nums">
+                  <tbody className="divide-y divide-hairline tabular-nums">
                     {tbl.rows.map((r, rIdx) => (
                       <tr key={rIdx} className="hover:bg-surface-2/60">
                         {tbl.headers.map((h) => {
@@ -315,7 +319,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                             <td
                               key={h}
                               className={`px-4 py-2.5 ${
-                                isAmt ? "text-right font-semibold text-brass" : "text-ink-primary"
+                                isAmt ? "text-right font-semibold text-status-warn" : "text-ink-primary"
                               }`}
                             >
                               {r[h]}

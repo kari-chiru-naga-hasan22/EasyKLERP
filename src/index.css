@@ -4,38 +4,36 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: 11 13 12;          /* #0B0D0C Carbon Moss */
-  --bg-surface-1: 18 22 20;       /* #121614 */
-  --bg-surface-2: 25 31 28;       /* #191F1C */
-  --border-hairline: rgba(244, 241, 234, 0.08);
-  --border-strong: rgba(244, 241, 234, 0.16);
-  --text-primary: 244 241 234;    /* #F4F1EA Warm Chalk */
-  --text-secondary: 154 161 155;  /* #9AA19B */
-  --text-muted: 99 107 101;       /* #636B65 */
-  --accent-primary: 47 179 121;   /* #2FB379 Botanical Emerald */
-  --accent-brass: 229 169 60;     /* #E5A93C Burnished Brass */
-  --status-safe: 47 179 121;      /* #2FB379 */
-  --status-warn: 229 169 60;      /* #E5A93C */
-  --status-danger: 224 82 70;     /* #E05246 */
-  --grid-dot: rgba(244, 241, 234, 0.09);
+  --bg-canvas: 20 33 28;
+  --bg-surface-1: 27 43 36;
+  --bg-surface-2: 37 56 47;
+  --border-hairline: rgb(236 242 238 / 0.1);
+  --border-strong: rgb(236 242 238 / 0.24);
+  --text-primary: 236 242 238;
+  --text-secondary: 177 192 184;
+  --text-muted: 143 160 151;
+  --accent-primary: 84 203 146;
+  --accent-fg: 12 23 18;
+  --status-safe: 84 203 146;
+  --status-warn: 242 185 80;
+  --status-danger: 255 142 126;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg-canvas: 246 244 239;       /* #F6F4EF Swiss Archival Paper */
-  --bg-surface-1: 255 255 255;    /* #FFFFFF */
-  --bg-surface-2: 239 236 228;    /* #EFECE4 */
-  --border-hairline: #e2ddd3;
-  --border-strong: #cfc8ba;
-  --text-primary: 20 24 22;       /* #141816 */
-  --text-secondary: 86 94 89;     /* #565E59 */
-  --text-muted: 133 141 135;      /* #858D87 */
-  --accent-primary: 22 107 75;    /* #166B4B Racing Green */
-  --accent-brass: 184 121 20;     /* #B87914 Deep Ochre */
-  --status-safe: 22 121 79;       /* #16794F */
-  --status-warn: 180 116 9;       /* #B47409 */
-  --status-danger: 201 54 43;     /* #C9362B */
-  --grid-dot: rgba(20, 24, 22, 0.11);
+  --bg-canvas: 243 246 244;
+  --bg-surface-1: 255 255 255;
+  --bg-surface-2: 233 238 235;
+  --border-hairline: rgb(20 32 27 / 0.12);
+  --border-strong: rgb(20 32 27 / 0.28);
+  --text-primary: 20 32 27;
+  --text-secondary: 74 88 81;
+  --text-muted: 94 109 101;
+  --accent-primary: 14 122 79;
+  --accent-fg: 255 255 255;
+  --status-safe: 14 122 79;
+  --status-warn: 143 86 0;
+  --status-danger: 190 50 38;
   color-scheme: light;
 }
 
@@ -44,57 +42,72 @@
   body {
     background-color: rgb(var(--bg-canvas));
     color: rgb(var(--text-primary));
-    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-    transition: background-color 150ms ease, color 150ms ease;
+    font-family: Archivo, system-ui, -apple-system, sans-serif;
   }
 
   * {
     border-color: var(--border-hairline);
   }
 
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+  :focus-visible {
+    outline: 2px solid rgb(var(--accent-primary));
+    outline-offset: 2px;
   }
 
-  ::-webkit-scrollbar-track {
-    background: rgb(var(--bg-canvas));
+  h1:focus-visible {
+    outline: none;
   }
 
-  ::-webkit-scrollbar-thumb {
-    background: var(--border-strong);
-    border-radius: 4px;
+  dialog {
+    color: inherit;
   }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--text-muted));
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.55);
+  }
+
+  /* Phones zoom into fields with smaller text */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"], [type="radio"], [type="range"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+@layer components {
+  /* Big figures: slightly narrow, equal digit widths */
+  .figure {
+    font-stretch: 87%;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .meter-skip {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      currentColor 0 2px,
+      transparent 2px 5px
+    );
+  }
 }
 
 .privacy-blur {
   filter: blur(7px);
   user-select: none;
-  transition: filter 160ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-indeterminate {
-    animation: none !important;
-  }
-  .transition-all,
-  .transition-colors,
-  .transition-transform {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
-}
-
-.hairline-grid {
-  background-image: radial-gradient(var(--grid-dot) 1px, transparent 1px);
-  background-size: 20px 20px;
 }
 
 @media print {
@@ -109,25 +122,19 @@
     background: #ffffff !important;
     color: #111111 !important;
     border: 1px solid #cccccc !important;
-    box-shadow: none !important;
   }
 }
 
 @keyframes indeterminate-bar {
-  0% {
+  from {
     transform: translateX(-100%);
-    width: 25%;
   }
-  50% {
-    transform: translateX(120%);
-    width: 50%;
-  }
-  100% {
-    transform: translateX(350%);
-    width: 25%;
+  to {
+    transform: translateX(400%);
   }
 }
 
 .animate-indeterminate {
-  animation: indeterminate-bar 1.4s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+  width: 25%;
+  animation: indeterminate-bar 1.4s ease-in-out infinite;
 }

@@ -20,7 +20,6 @@ import {
   AlertCircle,
   Search,
   Printer,
-  Sparkles,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { BookletQuestion, BookletResponse } from "../lib/types";
@@ -254,7 +253,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md transition-all ${
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 transition-all ${
         isFullscreen ? "p-0" : "p-2 sm:p-4 lg:p-6"
       }`}
       onClick={onClose}
@@ -274,20 +273,20 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
         {/* Top Command Bar */}
         <div className="flex items-center justify-between border-b border-hairline px-4 py-3 bg-surface-2/80 shrink-0 gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-emerald shrink-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-accent shrink-0">
               <FileText className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="font-mono font-semibold text-brass">{courseCode}</span>
+                <span className="tabular-nums font-semibold text-status-warn">{courseCode}</span>
                 <span className="text-ink-muted">•</span>
-                <span className="rounded bg-surface-1 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary border border-hairline">
+                <span className="rounded bg-surface-1 px-1.5 py-0.5 tabular-nums text-xs text-ink-secondary border border-hairline">
                   {examName}
                 </span>
                 {bookletData?.student_name && (
                   <>
                     <span className="text-ink-muted hidden sm:inline">•</span>
-                    <span className="text-ink-muted text-[11px] hidden sm:inline">
+                    <span className="text-ink-muted text-xs hidden sm:inline">
                       Candidate: <strong className="text-ink-primary font-medium">{bookletData.student_name}</strong>
                     </span>
                   </>
@@ -312,7 +311,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Apply Revaluation on official KLERP portal (Strictly external/read-only)"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-brass/40 bg-brass/10 px-2.5 py-1 text-xs font-medium text-brass hover:bg-brass/20 transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 text-xs font-medium text-status-warn hover:bg-status-warn/20 transition-colors"
               >
                 <span>Revaluation Available</span>
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -322,10 +321,10 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
             {bookletData?.summary && (
               <button
                 onClick={() => setShowScorecard((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-mono font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs tabular-nums font-medium transition-colors ${
                   showScorecard
                     ? "bg-surface-1 text-ink-secondary border-hairline hover:text-ink-primary hover:border-hairline-strong"
-                    : "bg-brass/15 text-brass border-brass/40 hover:bg-brass/25 shadow-sm"
+                    : "bg-status-warn/15 text-status-warn border-status-warn/40 hover:bg-status-warn/25 shadow-sm"
                 }`}
                 title={showScorecard ? "Hide scorecard & expand booklet page to 100% width (M)" : "Show scorecard & questions marks table (M)"}
               >
@@ -342,7 +341,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 download="evaluated_booklet.pdf"
-                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-ink-secondary hover:text-ink-primary hover:border-emerald/50 transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-ink-secondary hover:text-ink-primary hover:border-accent/50 transition-colors"
                 title="Open raw PDF file"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -354,7 +353,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               onClick={toggleFullscreen}
               className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
                 isFullscreen
-                  ? "bg-emerald/20 text-emerald border-emerald/50 hover:bg-emerald/30"
+                  ? "bg-accent/20 text-accent border-accent/50 hover:bg-accent/30"
                   : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary hover:border-hairline-strong"
               }`}
               title={isFullscreen ? "Exit Fullscreen (F / Esc)" : "Fullscreen Mode (F)"}
@@ -392,9 +391,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <div className="flex items-center gap-1 px-2 font-mono text-[11px] text-ink-primary">
+                <div className="flex items-center gap-1 px-2 tabular-nums text-xs text-ink-primary">
                   <span>Page</span>
-                  <span className="font-semibold text-emerald">{currentPage}</span>
+                  <span className="font-semibold text-accent">{currentPage}</span>
                   <span className="text-ink-muted">/</span>
                   <span className="text-ink-muted">{totalPages}</span>
                 </div>
@@ -422,7 +421,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                     setZoom(1);
                     setPan({ x: 0, y: 0 });
                   }}
-                  className="px-2 py-1 rounded border border-hairline bg-surface-2 font-mono text-[11px] text-ink-secondary hover:text-ink-primary transition-colors"
+                  className="px-2 py-1 rounded border border-hairline bg-surface-2 tabular-nums text-xs text-ink-secondary hover:text-ink-primary transition-colors"
                   title="Reset Zoom (0)"
                 >
                   {Math.round(zoom * 100)}%
@@ -438,7 +437,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 <button
                   onClick={() => setRotation((r) => (r + 90) % 360)}
                   className={`p-1.5 rounded border border-hairline bg-surface-2 transition-colors ${
-                    rotation !== 0 ? "text-brass border-brass/40" : "text-ink-secondary hover:text-ink-primary"
+                    rotation !== 0 ? "text-status-warn border-status-warn/40" : "text-ink-secondary hover:text-ink-primary"
                   }`}
                   title="Rotate 90° (R)"
                 >
@@ -446,9 +445,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 </button>
                 <button
                   onClick={() => setInvertScan((v) => !v)}
-                  className={`px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+                  className={`px-2 py-1 rounded border tabular-nums text-xs transition-colors ${
                     invertScan
-                      ? "bg-emerald/20 text-emerald border-emerald/50"
+                      ? "bg-accent/20 text-accent border-accent/50"
                       : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                   }`}
                   title="Toggle Invert / High-contrast scan filter for faint pencil (I)"
@@ -459,7 +458,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 {!showScorecard && bookletData?.summary && (
                   <button
                     onClick={() => setShowScorecard(true)}
-                    className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-brass/30 bg-brass/10 px-2 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors ml-1"
+                    className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-status-warn/30 bg-status-warn/10 px-2 py-1 text-xs tabular-nums text-status-warn hover:bg-status-warn/20 transition-colors ml-1"
                     title="Click to view question-wise marks breakdown (M)"
                   >
                     <Sliders className="h-3 w-3" />
@@ -481,15 +480,15 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
             >
               {loading && (
                 <div className="flex flex-col items-center gap-3 text-ink-secondary text-sm">
-                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald border-t-transparent" />
+                  <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
                   <span>Loading evaluated booklet script...</span>
                 </div>
               )}
 
               {error && (
-                <div className="max-w-md rounded-xl border border-condonation-border bg-condonation-bg/40 p-5 text-center">
-                  <AlertCircle className="mx-auto h-8 w-8 text-condonation" />
-                  <h4 className="mt-2 text-sm font-semibold text-condonation">Script Booklet Unavailable</h4>
+                <div className="max-w-md rounded-xl border border-status-warn bg-status-warn/40 p-5 text-center">
+                  <AlertCircle className="mx-auto h-8 w-8 text-status-warn" />
+                  <h4 className="mt-2 text-sm font-semibold text-status-warn">Script Booklet Unavailable</h4>
                   <p className="mt-1 text-xs text-ink-muted">{error}</p>
                   {revaluationAvailable && (
                     <div className="mt-4 pt-3 border-t border-hairline text-xs text-ink-secondary">
@@ -530,10 +529,10 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                       />
                     ) : (
                     /* High-Fidelity Architectural Simulated Evaluated Sheet for Demo / Offline */
-                    <div className="w-[540px] h-[740px] rounded-lg border border-hairline bg-[#FAF8F5] dark:bg-[#151916] text-[#222] dark:text-[#EAE6DE] p-6 shadow-2xl relative flex flex-col justify-between font-mono select-none overflow-hidden">
+                    <div className="w-[540px] h-[740px] rounded-lg border border-hairline bg-[#FAF8F5] dark:bg-[#151916] text-[#222] dark:text-[#EAE6DE] p-6 shadow-2xl relative flex flex-col justify-between tabular-nums select-none overflow-hidden">
                       {/* Watermark */}
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-5 dark:opacity-[0.03]">
-                        <span className="text-7xl font-bold tracking-widest -rotate-45 font-display text-emerald">
+                        <span className="text-7xl font-bold -rotate-45 text-accent">
                           KLU EVALUATED
                         </span>
                       </div>
@@ -542,21 +541,21 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                       <div className="border-b-2 border-current pb-4">
                         <div className="flex items-center justify-between">
                           <div>
-                            <div className="text-[10px] tracking-wider text-ink-muted uppercase">
+                            <div className="text-xs text-ink-muted ">
                               K L Deemed to be University
                             </div>
-                            <div className="text-xs font-bold tracking-wide">
+                            <div className="text-xs font-bold ">
                               OFFICIAL EVALUATED ANSWER BOOKLET
                             </div>
                           </div>
-                          <div className="text-right text-[10px]">
+                          <div className="text-right text-xs">
                             <span className="border border-current px-1.5 py-0.5 rounded">
                               PAGE {currentPage} OF {totalPages}
                             </span>
                           </div>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-2 gap-2 text-[10px] bg-black/5 dark:bg-white/5 p-2 rounded">
+                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs bg-black/5 dark:bg-white/5 p-2 rounded">
                           <div>
                             <span className="text-ink-muted">Course:</span>{" "}
                             <strong>{courseCode}</strong>
@@ -571,7 +570,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                           </div>
                           <div>
                             <span className="text-ink-muted">Evaluation:</span>{" "}
-                            <strong className="text-emerald">VERIFIED BY EXAM CELL</strong>
+                            <strong className="text-accent">VERIFIED BY EXAM CELL</strong>
                           </div>
                         </div>
                       </div>
@@ -580,23 +579,23 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                       <div className="flex-1 my-4 space-y-4 text-xs font-sans text-ink-secondary/90 leading-relaxed relative">
                         {currentPage === 1 && (
                           <div className="space-y-3">
-                            <div className="flex items-center justify-between border-b border-emerald/30 pb-1">
-                              <span className="font-mono text-emerald font-semibold">Q1.A Solution</span>
-                              <span className="font-mono text-[10px] text-emerald bg-emerald/10 px-1 rounded">
+                            <div className="flex items-center justify-between border-b border-accent/30 pb-1">
+                              <span className="tabular-nums text-accent font-semibold">Q1.A Solution</span>
+                              <span className="tabular-nums text-xs text-accent bg-accent/10 px-1 rounded">
                                 [2 / 2 Marks] ✓
                               </span>
                             </div>
-                            <p className="text-xs italic pl-2 border-l-2 border-emerald/40 font-serif text-ink-primary">
+                            <p className="text-xs italic pl-2 border-l-2 border-accent/40 text-ink-primary">
                               "Sensor nodes consist of 4 core subsystems: Sensing unit (sensor + ADC), Processing unit (microcontroller + memory), Transceiver unit (RF module), and Power unit (battery). In energy-constrained environments, duty cycling is deployed."
                             </p>
 
-                            <div className="flex items-center justify-between border-b border-emerald/30 pb-1 pt-2">
-                              <span className="font-mono text-emerald font-semibold">Q1.B Solution</span>
-                              <span className="font-mono text-[10px] text-emerald bg-emerald/10 px-1 rounded">
+                            <div className="flex items-center justify-between border-b border-accent/30 pb-1 pt-2">
+                              <span className="tabular-nums text-accent font-semibold">Q1.B Solution</span>
+                              <span className="tabular-nums text-xs text-accent bg-accent/10 px-1 rounded">
                                 [2 / 2 Marks] ✓
                               </span>
                             </div>
-                            <p className="text-xs italic pl-2 border-l-2 border-emerald/40 font-serif text-ink-primary">
+                            <p className="text-xs italic pl-2 border-l-2 border-accent/40 text-ink-primary">
                               "LEACH (Low-Energy Adaptive Clustering Hierarchy) utilizes randomized rotation of local cluster heads to evenly distribute the energy load among sensor nodes in the network."
                             </p>
                           </div>
@@ -604,16 +603,16 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
                         {currentPage === 2 && (
                           <div className="space-y-3">
-                            <div className="flex items-center justify-between border-b border-emerald/30 pb-1">
-                              <span className="font-mono text-emerald font-semibold">Q2.A Derivation</span>
-                              <span className="font-mono text-[10px] text-emerald bg-emerald/10 px-1 rounded">
+                            <div className="flex items-center justify-between border-b border-accent/30 pb-1">
+                              <span className="tabular-nums text-accent font-semibold">Q2.A Derivation</span>
+                              <span className="tabular-nums text-xs text-accent bg-accent/10 px-1 rounded">
                                 [4 / 4 Marks] ✓
                               </span>
                             </div>
-                            <div className="p-3 bg-surface-2 rounded font-mono text-[11px] text-ink-primary space-y-1">
+                            <div className="p-3 bg-surface-2 rounded tabular-nums text-xs text-ink-primary space-y-1">
                               <div>T(n) = P / (1 - P * (r mod 1/P)) if n ∈ G</div>
                               <div className="text-ink-muted">where P = desired cluster percentage, r = current round</div>
-                              <div className="text-emerald font-semibold">Evaluator Remark: "Flawless probabilistic proof"</div>
+                              <div className="text-accent font-semibold">Evaluator Remark: "Flawless probabilistic proof"</div>
                             </div>
                           </div>
                         )}
@@ -621,14 +620,14 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                         {currentPage > 2 && (
                           <div className="space-y-4">
                             <div className="flex items-center justify-between border-b border-hairline pb-1">
-                              <span className="font-mono font-semibold text-ink-primary">
-                                Section Solution — Page {currentPage}
+                              <span className="tabular-nums font-semibold text-ink-primary">
+                                Section Solution, Page {currentPage}
                               </span>
-                              <span className="font-mono text-[10px] text-brass bg-brass/10 px-1 rounded">
+                              <span className="tabular-nums text-xs text-status-warn bg-status-warn/10 px-1 rounded">
                                 Evaluated
                               </span>
                             </div>
-                            <p className="text-xs italic pl-2 border-l-2 border-brass/40 font-serif text-ink-primary">
+                            <p className="text-xs italic pl-2 border-l-2 border-status-warn/40 text-ink-primary">
                               Detailed architectural diagrams, mathematical formulations, and energy consumption state transitions as evaluated by the faculty panel.
                             </p>
                             <div className="h-32 rounded border border-dashed border-hairline flex items-center justify-center text-xs text-ink-muted">
@@ -639,9 +638,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                       </div>
 
                       {/* Sheet Footer Rubric */}
-                      <div className="border-t border-hairline pt-3 flex items-center justify-between text-[10px] text-ink-muted">
+                      <div className="border-t border-hairline pt-3 flex items-center justify-between text-xs text-ink-muted">
                         <div>KL Deemed to be University • Examination Branch</div>
-                        <div className="font-mono text-emerald font-bold">SCRIPTPATH VALIDATED</div>
+                        <div className="tabular-nums text-accent font-bold">SCRIPTPATH VALIDATED</div>
                       </div>
                     </div>
                   )}
@@ -652,15 +651,15 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
             {/* Bottom Page Thumbnail Scrubber */}
             <div className="border-t border-hairline bg-surface-1 px-3 py-2 flex items-center gap-2 overflow-x-auto shrink-0">
-              <span className="text-[10px] font-mono text-ink-muted uppercase shrink-0">Jump To:</span>
+              <span className="text-xs tabular-nums text-ink-muted shrink-0">Jump To:</span>
               <div className="flex items-center gap-1.5 min-w-0">
                 {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
                   <button
                     key={pageNum}
                     onClick={() => setCurrentPage(pageNum)}
-                    className={`h-7 px-2.5 rounded font-mono text-xs font-medium border transition-colors ${
+                    className={`h-7 px-2.5 rounded tabular-nums text-xs font-medium border transition-colors ${
                       currentPage === pageNum
-                        ? "bg-emerald text-canvas border-emerald"
+                        ? "bg-accent text-accent-fg border-accent"
                         : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary hover:border-hairline-strong"
                     }`}
                   >
@@ -677,8 +676,8 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               {/* Scorecard Header KPI Summary */}
               <div className="border-b border-hairline p-4 bg-surface-2/60 shrink-0">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-mono text-ink-muted uppercase tracking-wider">Evaluation Score</span>
-                  <span className="text-xs font-mono text-emerald">
+                  <span className="text-xs tabular-nums text-ink-muted ">Evaluation Score</span>
+                  <span className="text-xs tabular-nums text-accent">
                     {bookletData?.summary
                       ? `${Math.round(
                           (bookletData.summary.total_obtained / Math.max(1, bookletData.summary.attempted_max)) * 100
@@ -688,34 +687,34 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                 </div>
 
                 <div className="mt-2 flex items-baseline gap-2">
-                  <span className="font-mono text-3xl font-bold text-ink-primary">
+                  <span className="tabular-nums text-3xl font-bold text-ink-primary">
                     {bookletData?.summary?.total_obtained ?? "—"}
                   </span>
-                  <span className="font-mono text-base text-ink-muted">
+                  <span className="tabular-nums text-base text-ink-muted">
                     / {bookletData?.summary?.attempted_max ?? "—"}
                   </span>
-                  <span className="text-xs font-mono text-ink-muted ml-auto">
+                  <span className="text-xs tabular-nums text-ink-muted ml-auto">
                     Paper Max: <strong>{bookletData?.summary?.paper_max ?? "—"}</strong>
                   </span>
                 </div>
 
                 {/* KPI Mini Pills */}
-                <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs font-mono">
+                <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs tabular-nums">
                   <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                    <div className="text-[10px] text-ink-muted">Attempted</div>
-                    <div className="font-bold text-emerald">
+                    <div className="text-xs text-ink-muted">Attempted</div>
+                    <div className="font-bold text-accent">
                       {bookletData?.summary?.attempted_count ?? "—"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                    <div className="text-[10px] text-ink-muted">Not Attempted</div>
+                    <div className="text-xs text-ink-muted">Not Attempted</div>
                     <div className="font-bold text-ink-muted">
                       {bookletData?.summary?.not_attempted_count ?? "—"}
                     </div>
                   </div>
                   <div className="rounded-lg border border-hairline bg-surface-1 p-1.5">
-                    <div className="text-[10px] text-ink-muted">Remarks</div>
-                    <div className="font-bold text-brass">
+                    <div className="text-xs text-ink-muted">Remarks</div>
+                    <div className="font-bold text-status-warn">
                       {bookletData?.summary?.remarks_count ?? "—"}
                     </div>
                   </div>
@@ -729,7 +728,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                     onClick={() => setActiveFilter("all")}
                     className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
                       activeFilter === "all"
-                        ? "bg-emerald/15 text-emerald border-emerald/40"
+                        ? "bg-accent/15 text-accent border-accent/40"
                         : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                     }`}
                   >
@@ -739,7 +738,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                     onClick={() => setActiveFilter("remarks")}
                     className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${
                       activeFilter === "remarks"
-                        ? "bg-brass/15 text-brass border-brass/40"
+                        ? "bg-status-warn/15 text-status-warn border-status-warn/40"
                         : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                     }`}
                   >
@@ -764,7 +763,7 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                     placeholder="Filter by question, remark, evaluator..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald/60 focus:outline-none"
+                    className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent/60 focus:outline-none"
                   />
                 </div>
               </div>
@@ -789,27 +788,27 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
                       >
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-sm text-ink-primary">
+                            <span className="tabular-nums font-bold text-sm text-ink-primary">
                               Q{q.question_no}
                             </span>
-                            <span className="text-ink-muted font-mono text-[11px]">
+                            <span className="text-ink-muted tabular-nums text-xs">
                               Max: {q.max_marks}
                             </span>
                           </div>
 
                           <div>
                             {q.not_attempted ? (
-                              <span className="rounded bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-muted border border-hairline">
+                              <span className="rounded bg-surface-2 px-2 py-0.5 tabular-nums text-xs text-ink-muted border border-hairline">
                                 Not Attempted
                               </span>
                             ) : (
                               <span
-                                className={`font-mono font-bold text-sm px-2 py-0.5 rounded border ${
+                                className={`tabular-nums font-bold text-sm px-2 py-0.5 rounded border ${
                                   isFullMarks
-                                    ? "bg-emerald/10 text-emerald border-emerald/30"
+                                    ? "bg-accent/10 text-accent border-accent/30"
                                     : isZero
-                                    ? "bg-amber-500/10 text-amber-500 border-amber-500/30"
-                                    : "bg-brass/10 text-brass border-brass/30"
+                                    ? "bg-status-warn/10 text-status-warn border-status-warn/30"
+                                    : "bg-status-warn/10 text-status-warn border-status-warn/30"
                                 }`}
                               >
                                 {q.obtained_marks} / {q.max_marks}
@@ -820,15 +819,15 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
 
                         {/* Evaluator remarks if present */}
                         {q.remarks && (
-                          <div className="rounded-lg border border-brass/30 bg-brass/5 p-2 text-ink-secondary text-[11px] leading-relaxed">
-                            <span className="font-semibold text-brass">Remarks:</span>{" "}
+                          <div className="rounded-lg border border-status-warn/30 bg-status-warn/5 p-2 text-ink-secondary text-xs leading-relaxed">
+                            <span className="font-semibold text-status-warn">Remarks:</span>{" "}
                             <span>{q.remarks}</span>
                           </div>
                         )}
 
                         {/* Evaluator identity badge */}
                         {(q.evaluator_name || q.evaluator_uniid) && (
-                          <div className="flex items-center justify-between text-[10px] text-ink-muted font-mono pt-1">
+                          <div className="flex items-center justify-between text-xs text-ink-muted tabular-nums pt-1">
                             <span>Evaluator: {q.evaluator_name || "—"}</span>
                             {q.evaluator_uniid && <span>UniID: {q.evaluator_uniid}</span>}
                           </div>
@@ -840,9 +839,9 @@ export const BookletViewerModal: React.FC<BookletViewerModalProps> = ({
               </div>
 
               {/* Scorecard Footer Tip */}
-              <div className="p-3 border-t border-hairline bg-surface-2/40 text-[11px] text-ink-muted flex items-center justify-between">
+              <div className="p-3 border-t border-hairline bg-surface-2/40 text-xs text-ink-muted flex items-center justify-between">
                 <span>Shortcuts: ←/→ (Page) • F (Fullscreen) • M (Toggle Marks) • +/- (Zoom) • R (Rotate)</span>
-                <span className="font-mono">EasyKLERP Exam Cell</span>
+                <span className="tabular-nums">EasyKLERP Exam Cell</span>
               </div>
             </div>
           )}
