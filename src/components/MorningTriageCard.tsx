@@ -244,7 +244,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
       )}
       {footer && <p className="border-t border-hairline pt-3 text-sm text-ink-secondary">{footer}</p>}
       </div>
-      {aside && <div className="hidden shrink-0 lg:block">{aside}</div>}
+      {aside && <div className="hidden shrink-0 pb-10 lg:block">{aside}</div>}
     </section>
   );
 };
