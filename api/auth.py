@@ -41,7 +41,7 @@ def get_terminal_erp_creds() -> Optional[dict[str, str]]:
 import httpx
 from bs4 import BeautifulSoup
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
 try:
@@ -862,7 +862,11 @@ async def auth_init(request: Request):
 
 
 @router.post("/login")
-async def auth_login(payload: LoginRequest, request: Request):
+async def auth_login(payload: LoginRequest, request: Request, background_tasks: BackgroundTasks):
+    from api.admin.auth import has_valid_admin_session
+    from api.analytics.store import record_login_failure, record_login_success
+
+    is_admin = has_valid_admin_session(request)
     username = (payload.username or "").strip()
     password = payload.password or ""
     auto_solve = payload.auto_solve_captcha
@@ -890,14 +894,22 @@ async def auth_login(payload: LoginRequest, request: Request):
         if not preauth or _token_age_s(request.cookies.get(COOKIE_PREAUTH)) > PREAUTH_MAX_AGE:
             raise HTTPException(status_code=400, detail="That picture has expired. Type the characters in the new one.")
 
-    cookies = await perform_klerp_login(
-        username=username,
-        password=password,
-        captcha=payload.captcha,
-        preauth=preauth,
-        auto_solve=auto_solve,
-        max_retries=6,
-    )
+    try:
+        cookies = await perform_klerp_login(
+            username=username,
+            password=password,
+            captcha=payload.captcha,
+            preauth=preauth,
+            auto_solve=auto_solve,
+            max_retries=6,
+        )
+    except HTTPException:
+        if not is_admin:
+            await record_login_failure()
+        raise
+
+    if not is_admin:
+        background_tasks.add_task(record_login_success, username)
 
     forget_session(request)
     save_session(request, username, cookies, remember=remember, password=password)

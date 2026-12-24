@@ -51,6 +51,7 @@ import {
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
 import { getIstTodayIso } from "@/lib/semesterEngine";
+import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
 import { getPreviousTerm } from "@/lib/terms";
 import {
   applyStudioAccent,
@@ -209,6 +210,20 @@ export const App: React.FC = () => {
       // Ignore storage errors
     }
   }, [theme, accentId]);
+
+  useEffect(() => {
+    if (checkingAuth) return;
+    const activeView = !authenticated ? "login" : demoMode ? "demo" : route;
+    sendTelemetryBeacon(activeView);
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        sendTelemetryBeacon(activeView, { force: true });
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [checkingAuth, authenticated, demoMode, route]);
 
   const activeUid = (bootstrap?.profile_summary?.university_id || "").trim();
   const yearLabel =

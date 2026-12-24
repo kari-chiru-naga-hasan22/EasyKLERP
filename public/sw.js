@@ -1,4 +1,4 @@
-const CACHE_NAME = "easyklerp-shell-v3";
+const CACHE_NAME = "easyklerp-shell-v5";
 const SHELL_ASSETS = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 const MAX_ENTRIES = 80;
 
@@ -80,9 +80,9 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // CRITICAL: Never cache POST requests or /api/* endpoints (preserve cookies & live data)
+  // Never touch live data, the site statistics or the private admin page
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
+  if (/^\/(api|_vercel|admin)(\/|$)/.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
     event.respondWith(openPage(request));

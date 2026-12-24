@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.middleware.gzip import GZipMiddleware
 
 from api.academic_calendar import CALENDAR_YEAR, TRACK_REGISTRY, get_academic_calendar_payload
@@ -68,6 +69,9 @@ from api.term_detector import (
     parse_admission_date,
     study_year_in,
 )
+from api.admin import router as admin_router
+from api.analytics import router as analytics_router
+from api.analytics.store import record_api_health
 from api.tg_alerts import router as telegram_router
 
 logger = logging.getLogger(__name__)
@@ -150,6 +154,24 @@ async def unexpected_error_handler(_request: Request, exc: Exception):
     return _error_answer(500, "INTERNAL_ERROR", "Something went wrong on our side. Try again in a moment.")
 
 
+_HEALTH_TRACK_EXCLUDED_PREFIXES = (
+    "/api/admin",
+    "/api/t",
+    "/api/health",
+    "/api/cron",
+    "/api/telegram",
+)
+
+
+def _should_track_api_health(path: str) -> bool:
+    if not path.startswith("/api/"):
+        return False
+    return not any(
+        path == prefix or path.startswith(f"{prefix}/")
+        for prefix in _HEALTH_TRACK_EXCLUDED_PREFIXES
+    )
+
+
 @app.middleware("http")
 async def finish_api_request(request: Request, call_next):
     """Save sign-in changes, close the ERP connections this request opened, and report timings."""
@@ -171,11 +193,40 @@ async def finish_api_request(request: Request, call_next):
         response.headers["Server-Timing"] = f"app;dur={dur_ms}"
     if lat_ms is not None:
         response.headers["X-KLERP-Latency-Ms"] = str(lat_ms)
+
+    path = request.url.path
+    if _should_track_api_health(path):
+        status = response.status_code
+        if status == 504:
+            outcome = "timeout"
+        elif status == 503:
+            outcome = "unavailable"
+        elif status >= 500:
+            outcome = "err5xx"
+        elif status < 400 or status == 401:
+            outcome = "ok" if status < 400 else None
+        else:
+            outcome = None
+        if outcome is not None:
+            tracked_latency = int(lat_ms if lat_ms is not None else dur_ms)
+            bg = BackgroundTask(record_api_health, outcome, tracked_latency)
+            if response.background is None:
+                response.background = bg
+            elif isinstance(response.background, BackgroundTasks):
+                response.background.tasks.append(bg)
+            else:
+                tasks = BackgroundTasks()
+                tasks.tasks.append(response.background)
+                tasks.tasks.append(bg)
+                response.background = tasks
+
     return response
 
 
 app.include_router(auth_router)
 app.include_router(telegram_router)
+app.include_router(analytics_router)
+app.include_router(admin_router)
 
 
 def _now_iso() -> str:
