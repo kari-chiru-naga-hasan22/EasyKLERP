@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  computeEmpiricalWorkingFactor,
-  deriveDynamicSemesterBoundaries,
-  forecastSemesterAttendance,
-  generateRecurringHolidays,
-} from "../semesterEngine";
+import { deriveDynamicSemesterBoundaries, generateRecurringHolidays } from "../semesterEngine";
+import { computeEmpiricalWorkingFactor, forecastSemesterAttendance } from "../semesterForecast";
 import type { AttendanceSubject, TimetableSlot } from "../types";
 
 describe("semesterEngine (zero-maintenance future years & forecast)", () => {
@@ -82,7 +78,7 @@ describe("semesterEngine (zero-maintenance future years & forecast)", () => {
       subjects,
       weeklyTimetable: weekly,
       boundaries,
-      holidays: generateRecurringHolidays(2027, 2028),
+      rules: { holidays: generateRecurringHolidays(2027, 2028), exclusions: [] },
       todayIso: "2027-09-30",
     });
     expect(fc.estimatedRemainingWorkingDays).toBeGreaterThan(0);

@@ -16,7 +16,7 @@ interface MorningTriageCardProps {
   weekly: Record<string, TimetableSlot[]> | undefined | null;
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
-  todayStatuses?: Record<string, TodayHourStatus[]>;
+  todayStatuses?: Record<string, TodayHourStatus[] | null>;
   collapsedByDefault?: boolean;
 }
 
@@ -264,7 +264,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
                     <div className="flex items-center justify-between sm:justify-end gap-2.5 pl-7 sm:pl-0 shrink-0 flex-wrap">
                       {item.matched && !isAlreadyPosted && (
                         <div className="font-mono text-xs tabular-nums flex items-center gap-1.5">
-                          <span className="text-ink-secondary">{item.currentPct}%</span>
+                          <span className="text-ink-secondary">{item.started ? `${item.currentPct}%` : "New"}</span>
                           <span className="text-ink-muted">→</span>
                           <span
                             className={`font-bold ${
@@ -337,7 +337,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums shrink-0">
-                      <span className="text-ink-muted">{imp.currentPct}% →</span>
+                      <span className="text-ink-muted">{imp.started ? `${imp.currentPct}%` : "New"} →</span>
                       <span
                         className={`font-bold ${
                           imp.afterPct >= 85
@@ -352,7 +352,11 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
                       {imp.afterPct >= 85 ? (
                         <ShieldCheck className="h-3.5 w-3.5 text-status-safe" />
                       ) : (
-                        <ShieldAlert className="h-3.5 w-3.5 text-status-danger" />
+                        <ShieldAlert
+                          className={`h-3.5 w-3.5 ${
+                            imp.afterPct >= 75 ? "text-status-warn" : "text-status-danger"
+                          }`}
+                        />
                       )}
                     </div>
                   </div>

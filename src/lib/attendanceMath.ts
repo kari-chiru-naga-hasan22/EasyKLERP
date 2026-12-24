@@ -34,6 +34,45 @@ export function effectiveConductedForMode(
   return Math.max(0, eff);
 }
 
+/**
+ * KL rounds attendance up to the next whole percent. Multiplying before dividing keeps
+ * the sum exact: (11 / 20) * 100 is 55.00000000000001 in floating point, which would
+ * round up to 56 instead of 55.
+ */
+export function ceilPercent(num: number, den: number): number {
+  if (!(den > 0) || !(num > 0)) return 0;
+  const pct = Number(((num * 100) / den).toFixed(9));
+  return Math.min(100, Math.ceil(pct));
+}
+
+/** Unrounded percentage to 2 decimals, never above 100. */
+export function rawPercent(num: number, den: number): number {
+  if (!(den > 0) || !(num > 0)) return 0;
+  return Math.min(100, Math.round((num * 10000) / den) / 100);
+}
+
+/**
+ * How many more classes of weight `weight` can be missed, out of a fixed final total `den`,
+ * while the rounded-up percentage still reaches `targetPct`. Never more than `limit`.
+ */
+export function maxSkippable(
+  num: number,
+  den: number,
+  weight: number,
+  targetPct: number,
+  limit: number
+): number {
+  if (!(den > 0) || !(weight > 0) || limit <= 0) return 0;
+  // ceil(100 * n / den) >= target  <=>  100 * n > (target - 1) * den
+  const spare = (100 * num - (targetPct - 1) * den) / (100 * weight);
+  return Math.max(0, Math.min(limit, Math.ceil(Number(spare.toFixed(9))) - 1));
+}
+
+/** True once at least one class counts towards the percentage. */
+export function hasClasses(metrics?: { weighted_conducted: number } | null): boolean {
+  return Boolean(metrics && metrics.weighted_conducted > 0);
+}
+
 export function getAttendanceStatus(pct: number): AttendanceStatus {
   if (pct >= 85) return "safe";
   if (pct >= 75) return "warn";
@@ -50,12 +89,11 @@ export function calculateBunkAndRecovery(
     return { skippable: 0, recover: 0 };
   }
 
-  const currentCeil = Math.ceil((weightedAtt / weightedCon) * 100);
-  if (currentCeil >= targetPct) {
+  if (ceilPercent(weightedAtt, weightedCon) >= targetPct) {
     let skippable = 0;
     while (skippable < 500) {
       const nextDen = weightedCon + (skippable + 1) * componentWeight;
-      if (Math.ceil((weightedAtt / nextDen) * 100) >= targetPct) {
+      if (ceilPercent(weightedAtt, nextDen) >= targetPct) {
         skippable += 1;
       } else {
         break;
@@ -69,7 +107,7 @@ export function calculateBunkAndRecovery(
     recover += 1;
     const nextNum = weightedAtt + recover * componentWeight;
     const nextDen = weightedCon + recover * componentWeight;
-    if (Math.ceil((nextNum / nextDen) * 100) >= targetPct) {
+    if (ceilPercent(nextNum, nextDen) >= targetPct) {
       break;
     }
   }
@@ -102,9 +140,8 @@ export function calculateSubjectModeMetrics(
     }
   }
 
-  const rawPercentage =
-    weightedCon > 0 ? Math.round((weightedAtt / weightedCon) * 10000) / 100 : 0;
-  const percentage = weightedCon > 0 ? Math.ceil((weightedAtt / weightedCon) * 100) : 0;
+  const rawPercentage = rawPercent(weightedAtt, weightedCon);
+  const percentage = ceilPercent(weightedAtt, weightedCon);
 
   const bunk85: Record<string, BunkRecovery> = {};
   const bunk75: Record<string, BunkRecovery> = {};
@@ -123,7 +160,7 @@ export function calculateSubjectModeMetrics(
     tcbr: totalTcbr,
     raw_percentage: rawPercentage,
     percentage,
-    status: getAttendanceStatus(percentage),
+    status: weightedCon > 0 ? getAttendanceStatus(percentage) : "none",
     bunk_85: bunk85,
     bunk_75: bunk75,
   };
@@ -144,7 +181,10 @@ export function simulateAttendance(
     den += (attend + skip) * w;
   }
 
-  const rawPercentage = den > 0 ? Math.round((num / den) * 10000) / 100 : 0;
-  const percentage = den > 0 ? Math.ceil((num / den) * 100) : 0;
-  return { rawPercentage, percentage, status: getAttendanceStatus(percentage) };
+  const percentage = ceilPercent(num, den);
+  return {
+    rawPercentage: rawPercent(num, den),
+    percentage,
+    status: den > 0 ? getAttendanceStatus(percentage) : "none",
+  };
 }

@@ -3,6 +3,7 @@ import { KL_GRADE_POINTS } from "../cgpaMath";
 import {
   GRADE_CUTOFFS_PCT,
   computeCourseMarkRequirements,
+  computeFilledInternalStats,
   detectCompletedTerm,
   solveGradesForTargetSgpa,
 } from "../sgpaSolver";
@@ -111,5 +112,18 @@ describe("sgpaSolver & completed term detection", () => {
     for (const c of res.courses) {
       expect(c.totalTargetMarks).toBe(GRADE_CUTOFFS_PCT[c.grade]);
     }
+  });
+
+  it("counts a posted zero and ignores marks that are not uploaded yet", () => {
+    const stats = computeFilledInternalStats([
+      { posted: true, weight: 20, weighted_marks: 15.5 },
+      { posted: true, weight: 20, weighted_marks: 0 },
+      { posted: false, weight: 20, weighted_marks: 0 },
+    ]);
+    expect(stats).toEqual({ internalGained: 15.5, filledInternalWeight: 40 });
+    expect(computeFilledInternalStats([{ posted: false, weight: 60, weighted_marks: 0 }])).toEqual({
+      internalGained: null,
+      filledInternalWeight: 0,
+    });
   });
 });

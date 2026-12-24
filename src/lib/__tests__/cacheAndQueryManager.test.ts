@@ -48,10 +48,10 @@ describe("Cache & Smart TTL Policies", () => {
   });
 
   it("applies smart TTL policies correctly", () => {
-    // Past terms are permanently cached (Infinity)
-    expect(getModuleTTL("attendance", true)).toBe(TTL.PERMANENT);
-    expect(getModuleTTL("exams", true)).toBe(TTL.PERMANENT);
-    expect(getModuleTTL("courses", true)).toBe(TTL.PERMANENT);
+    // Past terms are kept for a day, because old terms still get late corrections
+    expect(getModuleTTL("attendance", true)).toBe(TTL.PAST_TERM);
+    expect(getModuleTTL("exams", true)).toBe(TTL.PAST_TERM);
+    expect(getModuleTTL("courses", true)).toBe(TTL.PAST_TERM);
 
     // Profile (7-day TTL) & Catalog (24-hour TTL)
     expect(getModuleTTL("profile", false)).toBe(TTL.PROFILE_OR_CATALOG);
@@ -73,18 +73,23 @@ describe("Cache & Smart TTL Policies", () => {
       savedAt: new Date().toISOString(),
     };
     expect(isCacheFresh(freshRecord, 10000)).toBe(true);
-    expect(isCacheFresh(freshRecord, TTL.PERMANENT)).toBe(true);
+    expect(isCacheFresh(freshRecord, TTL.PAST_TERM)).toBe(true);
 
     const staleRecord = {
       data: { score: 100 },
       savedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
     };
     expect(isCacheFresh(staleRecord, 60000)).toBe(false);
-    expect(isCacheFresh(staleRecord, TTL.PERMANENT)).toBe(true);
+    expect(isCacheFresh(staleRecord, TTL.PAST_TERM)).toBe(true);
+    const lastWeek = {
+      data: { score: 100 },
+      savedAt: new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(),
+    };
+    expect(isCacheFresh(lastWeek, TTL.PAST_TERM)).toBe(false);
     expect(isCacheFresh(null, 10000)).toBe(false);
   });
 
-  it("reads and writes with easyklerp_cache_v2 prefix", () => {
+  it("reads back what was written", () => {
     const key = "test:module";
     writeCache(key, { name: "test-data" });
     const cached = readCache<{ name: string }>(key);

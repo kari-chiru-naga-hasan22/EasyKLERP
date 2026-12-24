@@ -1,21 +1,24 @@
 from __future__ import annotations
 
 import asyncio
-import math
 import re
-from typing import Any, Literal
+from typing import Any, Literal, Optional
 from urllib.parse import urlparse
 
-from bs4 import BeautifulSoup
+from api.auth import page_error
+from api.term_detector import resolve_term_ids
 
 from . import (
     COURSE_NAMES,
     FALLBACK_ACADEMIC_YEARS,
     FALLBACK_SEMESTERS,
-    KLERP_BASE_URL,
     clean_text,
     extract_csrf,
     extract_select_options,
+    get_page,
+    load_page,
+    make_soup,
+    post_search_form,
     safe_int,
 )
 
@@ -35,6 +38,22 @@ TcbrMode = Literal["official", "all_tcbr", "raw"]
 def get_component_weight(ltps: str) -> int:
     key = (ltps or "L").strip().upper()[:1]
     return LTPS_WEIGHTS.get(key, 100)
+
+
+def percent_rounded_up(part: int, whole: int) -> int:
+    """
+    The ERP rounds every percentage up. Whole numbers only: with decimals 55 of 100 becomes
+    55.00000000000001, which would round up to 56.
+    """
+    return -(-100 * part // whole) if whole > 0 else 0
+
+
+def attendance_status(percentage: int, conducted: int) -> str:
+    if conducted <= 0:
+        return "none"  # No class counted yet, so there is no percentage to judge
+    if percentage >= 85:
+        return "safe"
+    return "warn" if percentage >= 75 else "danger"
 
 
 def effective_conducted_for_mode(
@@ -67,13 +86,11 @@ def calculate_bunk_and_recovery(
     if weighted_con <= 0 or component_weight <= 0:
         return {"skippable": 0, "recover": 0}
 
-    current_ceil = math.ceil((weighted_att / weighted_con) * 100)
-
-    if current_ceil >= target_pct:
+    if percent_rounded_up(weighted_att, weighted_con) >= target_pct:
         skippable = 0
         while skippable < 500:
             next_den = weighted_con + (skippable + 1) * component_weight
-            if math.ceil((weighted_att / next_den) * 100) >= target_pct:
+            if percent_rounded_up(weighted_att, next_den) >= target_pct:
                 skippable += 1
             else:
                 break
@@ -84,7 +101,7 @@ def calculate_bunk_and_recovery(
         recover += 1
         next_num = weighted_att + recover * component_weight
         next_den = weighted_con + recover * component_weight
-        if math.ceil((next_num / next_den) * 100) >= target_pct:
+        if percent_rounded_up(next_num, next_den) >= target_pct:
             break
     return {"skippable": 0, "recover": recover}
 
@@ -119,7 +136,7 @@ def calculate_subject_mode_metrics(
             present_types.append(ltps)
 
     raw_pct = round((weighted_att / weighted_con) * 100, 2) if weighted_con > 0 else 0.0
-    ceil_pct = math.ceil((weighted_att / weighted_con) * 100) if weighted_con > 0 else 0
+    ceil_pct = percent_rounded_up(weighted_att, weighted_con)
 
     bunk_85: dict[str, dict[str, int]] = {}
     bunk_75: dict[str, dict[str, int]] = {}
@@ -137,7 +154,7 @@ def calculate_subject_mode_metrics(
         "tcbr": total_tcbr,
         "raw_percentage": raw_pct,
         "percentage": ceil_pct,
-        "status": "safe" if ceil_pct >= 85 else ("warn" if ceil_pct >= 75 else "danger"),
+        "status": attendance_status(ceil_pct, weighted_con),
         "bunk_85": bunk_85,
         "bunk_75": bunk_75,
     }
@@ -150,7 +167,7 @@ def parse_attendance_table(html: str) -> dict[str, Any]:
      Fr Date (7), Total Conducted (8), Total Attended (9), Total Absent (10),
      Tcbr (11), Percentage (12), Register Link (13)]
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     year_options = extract_select_options(html, ["academicyear", "year"])
     sem_options = extract_select_options(html, ["semesterid", "semester"])
 
@@ -249,8 +266,7 @@ async def fetch_attendance(
     sem_id: str = "",
 ) -> dict[str, Any]:
     # 1. Fetch form to get live dropdown options & CSRF token
-    form_res = await client.get(ATTENDANCE_FORM_URL)
-    form_html = form_res.text
+    form_html = await get_page(client, ATTENDANCE_FORM_URL)
     csrf = extract_csrf(form_html)
 
     year_options = extract_select_options(form_html, ["academicyear", "year"])
@@ -261,39 +277,21 @@ async def fetch_attendance(
     if not sem_options:
         sem_options = list(FALLBACK_SEMESTERS)
 
-    # 2. Resolve target term dynamically from live KLERP dropdown options
-    target_year = str(year_id).strip()
-    if not target_year and year_options:
-        from datetime import datetime as _dt
-        cur_yr = _dt.now().year
-        cur_ay = f"{cur_yr}-{cur_yr + 1}" if _dt.now().month >= 6 else f"{cur_yr - 1}-{cur_yr}"
-        for opt in year_options:
-            if cur_ay in opt["label"] or str(cur_yr) in opt["label"]:
-                target_year = opt["id"]
-                break
-        if not target_year:
-            target_year = year_options[0]["id"]
+    # 2. Without a term in the request, load the one that is running now
+    target_year, target_sem = resolve_term_ids(
+        year_options, sem_options, year_id, sem_id, uni_id=getattr(client, "username", "")
+    )
 
-    target_sem = str(sem_id).strip()
-    if not target_sem:
-        for opt in sem_options:
-            if "odd" in opt["label"].lower():
-                target_sem = opt["id"]
-                break
-        if not target_sem:
-            target_sem = "1"
-
-    payload = {
-        "_csrf": csrf,
-        "DynamicModel[academicyear]": target_year,
-        "DynamicModel[semesterid]": target_sem,
-    }
-    headers = {
-        "X-CSRF-Token": csrf,
-        "X-Requested-With": "XMLHttpRequest",
-        "Referer": f"{KLERP_BASE_URL}/{ATTENDANCE_FORM_URL}",
-    }
-    post_res = await client.post(ATTENDANCE_POST_URL, data=payload, headers=headers)
+    post_res = await post_search_form(
+        client,
+        ATTENDANCE_POST_URL,
+        ATTENDANCE_FORM_URL,
+        csrf,
+        {"academicyear": target_year, "semesterid": target_sem},
+    )
+    if "coursecode" not in post_res.text.lower():
+        # A term without courses still has the table with its headings, so this is not "no classes"
+        raise page_error("The ERP did not return your attendance. Try again in a moment.")
     parsed = parse_attendance_table(post_res.text)
 
     # Always ensure valid dropdown options are attached
@@ -301,26 +299,8 @@ async def fetch_attendance(
         "academic_years": year_options,
         "semesters": sem_options,
     }
+    parsed["term"] = {"year_id": target_year, "sem_id": target_sem}
     return parsed
-
-
-async def fetch_attendance_register_detail(client, register_url: str) -> dict[str, Any]:
-    res = await client.get(register_url)
-    soup = BeautifulSoup(res.text, "html.parser")
-    entries: list[dict[str, str]] = []
-    for table in soup.find_all("table"):
-        tbody = table.find("tbody") or table
-        for tr in tbody.find_all("tr"):
-            tds = tr.find_all("td")
-            if len(tds) >= 3:
-                entries.append(
-                    {
-                        "date": clean_text(tds[0].get_text()),
-                        "period": clean_text(tds[1].get_text()),
-                        "status": clean_text(tds[-1].get_text()),
-                    }
-                )
-    return {"entries": entries}
 
 
 _REGISTER_HEADER_RE = re.compile(
@@ -335,7 +315,7 @@ def parse_course_register_html(html: str) -> list[dict[str, Any]]:
     like '08/08/26 H 10' and body cells contain 'P', 'A', '-', 'OD', etc.
     Returns [{ "date": "YYYY-MM-DD", "hour": int, "status": str }, ...].
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     entries: list[dict[str, Any]] = []
 
     for table in soup.find_all("table"):
@@ -396,10 +376,11 @@ async def fetch_today_attendance_status(
     client,
     components: list[dict[str, str]],
     target_date: str,
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Optional[list[dict[str, Any]]]]:
     """
     Concurrently fetch only the requested Register popup URLs and return
     per-hour statuses matching `target_date` (YYYY-MM-DD).
+    A course whose register did not load gets None, which is not the same as "not marked yet".
     """
     unique_urls: dict[str, list[str]] = {}
     for comp in components:
@@ -409,7 +390,7 @@ async def fetch_today_attendance_status(
             continue
         unique_urls.setdefault(url, []).append(key)
 
-    statuses: dict[str, list[dict[str, Any]]] = {
+    statuses: dict[str, Optional[list[dict[str, Any]]]] = {
         (comp.get("key") or "").strip(): []
         for comp in components
         if (comp.get("key") or "").strip()
@@ -420,22 +401,17 @@ async def fetch_today_attendance_status(
 
     sem = asyncio.Semaphore(6)
 
-    async def _fetch_one(url: str):
+    async def _fetch_one(url: str) -> tuple[str, Optional[list[dict[str, Any]]]]:
         async with sem:
-            try:
-                res = await client.get(url)
-                if getattr(res, "status_code", 200) == 200:
-                    parsed = parse_course_register_html(res.text)
-                    day_entries = [
-                        {"hour": e["hour"], "status": e["status"]}
-                        for e in parsed
-                        if e["date"] == target_date and e["status"] not in ("-", "")
-                    ]
-                    day_entries.sort(key=lambda x: x["hour"])
-                    return url, day_entries
-            except Exception:
-                pass
-            return url, []
+            html = await load_page(client, url)
+        if html is None:
+            return url, None
+        day_entries = [
+            {"hour": e["hour"], "status": e["status"]}
+            for e in parse_course_register_html(html)
+            if e["date"] == target_date and e["status"] not in ("-", "")
+        ]
+        return url, sorted(day_entries, key=lambda e: e["hour"])
 
     results = await asyncio.gather(*[_fetch_one(u) for u in unique_urls])
     for url, day_entries in results:

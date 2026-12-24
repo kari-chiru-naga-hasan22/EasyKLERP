@@ -4,20 +4,25 @@ import { Calculator, Calendar, ChevronDown, ChevronUp, HelpCircle, Info, Minus, 
 import { RadialGauge } from "@/components/RadialGauge";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
-import { calculateBunkAndRecovery, getComponentWeight, simulateAttendance } from "@/lib/attendanceMath";
+import {
+  calculateBunkAndRecovery,
+  effectiveConductedForMode,
+  getComponentWeight,
+  hasClasses,
+  simulateAttendance,
+} from "@/lib/attendanceMath";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
 import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { SubjectSemPlanner } from "@/components/SubjectSemPlanner";
 import {
-  getAcademicCalendarConfig,
+  resolveCalendarConfig,
   saveAcademicCalendarConfig,
   type AcademicCalendarConfig,
 } from "@/lib/academicCalendar";
-import {
-  deriveDynamicSemesterBoundaries,
-  forecastSemesterAttendance,
-} from "@/lib/semesterEngine";
+import { withTimetableSubjects } from "@/lib/registeredSubjects";
+import { deriveDynamicSemesterBoundaries } from "@/lib/semesterEngine";
+import { forecastSemesterAttendance } from "@/lib/semesterForecast";
 import type { AttendanceSubject, TcbrMode, TimetableResponse, TermDefaults } from "@/lib/types";
 
 interface AttendancePageProps {
@@ -29,6 +34,7 @@ interface AttendancePageProps {
   selectedYearLabel?: string;
   selectedSemLabel?: string;
   onSwitchToPrevTerm?: () => void;
+  prevTermLabel?: string;
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
 }
@@ -65,6 +71,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   selectedYearLabel,
   selectedSemLabel,
   onSwitchToPrevTerm,
+  prevTermLabel,
   attendanceDiff,
   onDismissDiff,
 }) => {
@@ -74,31 +81,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   >({});
   const [showCalendarModal, setShowCalendarModal] = useState<boolean>(false);
   const [showGuideModal, setShowGuideModal] = useState<boolean>(false);
-  const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() => {
-    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
-    const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
-    const semLbl = selectedSemLabel || termDefaults?.semester_label || "Even Sem";
-    if (
-      termDefaults?.active_calendar &&
-      termDefaults.active_calendar.semesterLabel?.toLowerCase() === semLbl.toLowerCase()
-    ) {
-      return termDefaults.active_calendar;
-    }
-    return getAcademicCalendarConfig(`${yearLbl}|${semLbl}`, trackId);
-  });
+  const [calendarConfig, setCalendarConfig] = useState<AcademicCalendarConfig>(() =>
+    resolveCalendarConfig(termDefaults, selectedYearLabel, selectedSemLabel)
+  );
 
   useEffect(() => {
-    const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
-    const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
-    const semLbl = selectedSemLabel || termDefaults?.semester_label || "Even Sem";
-    if (
-      termDefaults?.active_calendar &&
-      termDefaults.active_calendar.semesterLabel?.toLowerCase() === semLbl.toLowerCase()
-    ) {
-      setCalendarConfig(termDefaults.active_calendar);
-    } else {
-      setCalendarConfig(getAcademicCalendarConfig(`${yearLbl}|${semLbl}`, trackId));
-    }
+    setCalendarConfig(resolveCalendarConfig(termDefaults, selectedYearLabel, selectedSemLabel));
   }, [
     selectedYearLabel,
     selectedSemLabel,
@@ -114,47 +102,11 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   };
 
   // Support Early Registration: if registered courses are in Timetable but not in Attendance,
-  // synthesize empty subject entries with 100% initial projection so students can plan early
-  const displaySubjects = useMemo(() => {
-    const list = [...subjects];
-    const registeredCodes = new Set(subjects.map((s) => s.course_code.toUpperCase()));
-    if (timetable?.weekly) {
-      Object.values(timetable.weekly).forEach((slots) => {
-        slots.forEach((slot) => {
-          const code = (slot.course_code || "").trim().toUpperCase();
-          if (code && !registeredCodes.has(code)) {
-            registeredCodes.add(code);
-            const emptyMetrics = {
-              weighted_attended: 0,
-              weighted_conducted: 0,
-              effective_conducted: 0,
-              attended: 0,
-              absent: 0,
-              tcbr: 0,
-              percentage: 100,
-              raw_percentage: 100,
-              status: "safe" as const,
-              bunk_85: {},
-              bunk_75: {},
-            };
-            list.push({
-              course_code: code,
-              course_name: slot.course_name || code,
-              academic_year: "",
-              semester: "",
-              components: [],
-              modes: {
-                official: emptyMetrics,
-                all_tcbr: emptyMetrics,
-                raw: emptyMetrics,
-              },
-            });
-          }
-        });
-      });
-    }
-    return list;
-  }, [subjects, timetable]);
+  // add empty entries marked "no classes yet" so students can plan early
+  const displaySubjects = useMemo(
+    () => withTimetableSubjects(subjects, timetable?.weekly),
+    [subjects, timetable]
+  );
 
   const toggleExpand = (code: string) =>
     setExpanded((prev) => ({ ...prev, [code]: !prev[code] }));
@@ -181,11 +133,14 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       return copy;
     });
 
-  const safeCount = displaySubjects.filter((s) => s.modes[tcbrMode].percentage >= 85).length;
-  const warnCount = displaySubjects.filter(
+  // Subjects without any classes yet are neither safe nor at risk
+  const startedSubjects = displaySubjects.filter((s) => hasClasses(s.modes[tcbrMode]));
+  const notStartedCount = displaySubjects.length - startedSubjects.length;
+  const safeCount = startedSubjects.filter((s) => s.modes[tcbrMode].percentage >= 85).length;
+  const warnCount = startedSubjects.filter(
     (s) => s.modes[tcbrMode].percentage >= 75 && s.modes[tcbrMode].percentage < 85
   ).length;
-  const dangerCount = displaySubjects.filter((s) => s.modes[tcbrMode].percentage < 75).length;
+  const dangerCount = startedSubjects.filter((s) => s.modes[tcbrMode].percentage < 75).length;
 
   const tcbrImprovedCount = displaySubjects.filter(
     (s) => s.modes.all_tcbr.percentage > s.modes.official.percentage
@@ -212,12 +167,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
         subjects: displaySubjects,
         weeklyTimetable: timetable?.weekly,
         boundaries: dynamicBoundaries,
-        holidays: calendarConfig.holidays || [],
+        rules: calendarConfig,
         tcbrMode,
         customLastWorkingDay: customLastWorkingDay || undefined,
         extraHolidaysCount,
       }),
-    [displaySubjects, timetable?.weekly, dynamicBoundaries, calendarConfig.holidays, tcbrMode, customLastWorkingDay, extraHolidaysCount]
+    [displaySubjects, timetable?.weekly, dynamicBoundaries, calendarConfig, tcbrMode, customLastWorkingDay, extraHolidaysCount]
   );
 
   const forecastByCode = useMemo(
@@ -253,7 +208,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             <span className="font-semibold">Simulate &amp; Forecast</span>
             <span className="hidden sm:inline text-ink-muted">
               · {MODE_TABS.find((m) => m.id === tcbrMode)?.label}
-              {displaySubjects.length > 0 ? ` · ${semesterForecast.estimatedRemainingWorkingDays}d left` : ""}
+              {displaySubjects.length > 0 ? ` · ${semesterForecast.calendarWorkingDays}d left` : ""}
             </span>
           </span>
           {showToolsPanel ? (
@@ -329,17 +284,20 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   </span>
                   <span className="text-ink-secondary">
                     Working Days Left:{" "}
-                    <strong className="text-ink-primary">{semesterForecast.estimatedRemainingWorkingDays}</strong>
+                    <strong className="text-ink-primary">{semesterForecast.calendarWorkingDays}</strong>
                   </span>
-                  <span className="text-ink-secondary">
-                    Est. Holidays:{" "}
-                    <strong className="text-brass">{semesterForecast.estimatedHolidaysLeft}</strong>
-                  </span>
-                  <span className="text-ink-secondary">
-                    Factor:{" "}
+                  <span
+                    className="text-ink-secondary"
+                    title="Share of scheduled classes that usually take place, based on this semester so far"
+                  >
+                    Classes held:{" "}
                     <strong className="text-ink-primary">
-                      {Math.round(semesterForecast.empiricalWorkingFactor * 100)}%
+                      ~{Math.round(semesterForecast.empiricalWorkingFactor * 100)}%
                     </strong>
+                  </span>
+                  <span className="text-ink-secondary">
+                    Likely teaching days:{" "}
+                    <strong className="text-brass">~{semesterForecast.estimatedRemainingWorkingDays}</strong>
                   </span>
                   <span className="text-ink-secondary">
                     Last Day:{" "}
@@ -418,6 +376,11 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           <div className="mt-1 font-mono text-xl sm:text-2xl font-bold tabular-nums text-ink-primary">
             {displaySubjects.length}
           </div>
+          {notStartedCount > 0 && (
+            <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
+              {notStartedCount} with no classes yet
+            </div>
+          )}
         </div>
         <div className="rounded-xl border border-status-safe/30 bg-surface-1 p-3 sm:p-4">
           <div className="font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-status-safe">
@@ -459,15 +422,12 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           // Visual LTPS Weight Contribution
           const compWeights = subj.components.map((c) => {
             const w = getComponentWeight(c.ltps);
-            const eff =
-              tcbrMode === "raw"
-                ? c.conducted
-                : tcbrMode === "all_tcbr"
-                  ? Math.max(0, c.conducted - c.tcbr)
-                  : Math.max(0, c.conducted - (c.fr_date === "Y" ? c.tcbr : 0));
+            const eff = effectiveConductedForMode(c.conducted, c.tcbr, c.fr_date, tcbrMode);
             return { ltps: c.ltps, weightedCon: eff * w };
           });
           const totalWeightCon = compWeights.reduce((acc, x) => acc + x.weightedCon, 0);
+          const forecast = forecastByCode.get(subj.course_code.trim().toUpperCase());
+          const started = hasClasses(m);
 
           return (
             <div
@@ -522,21 +482,23 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                       Weighted: {m.weighted_attended} / {m.weighted_conducted}
                     </span>
                     <span>·</span>
-                    <span>Raw: {m.raw_percentage.toFixed(2)}%</span>
+                    <span>Raw: {started ? `${m.raw_percentage.toFixed(2)}%` : "—"}</span>
                     <span>·</span>
                     <span>TCBR: {m.tcbr}h</span>
-                    {(() => {
-                      const fc = forecastByCode.get(subj.course_code.trim().toUpperCase());
-                      if (!fc || fc.estimatedRemainingWeightedDenom <= 0) return null;
-                      return (
-                        <>
-                          <span>·</span>
-                          <span className="text-emerald">
-                            Max Final: {fc.maxPossibleFinalPct}% · {fc.maxSafeBunks85} Safe Bunks
-                          </span>
-                        </>
-                      );
-                    })()}
+                    {forecast && forecast.estimatedRemainingWeightedDenom > 0 && (
+                      <>
+                        <span>·</span>
+                        <span
+                          className={forecast.maxPossibleFinalPct >= 85 ? "text-emerald" : "text-status-warn"}
+                          title="By the last working day, if you attend every remaining class"
+                        >
+                          Best final: {forecast.maxPossibleFinalPct}%
+                          {forecast.maxPossibleFinalPct >= 85
+                            ? ` · can miss ${forecast.maxSafeBunks85} ${forecast.skipUnit} in total for 85%`
+                            : " · 85% out of reach"}
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -560,7 +522,10 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <StatusBadge status={m.status} label={`${m.percentage}%`} />
+                    <StatusBadge
+                      status={started ? m.status : "none"}
+                      label={started ? `${m.percentage}%` : "No classes yet"}
+                    />
                     {isOpen ? (
                       <ChevronUp className="h-4 w-4 text-ink-secondary" />
                     ) : (
@@ -895,17 +860,25 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                                 value={simResult ? simResult.percentage : m.percentage}
                                 size={76}
                                 strokeWidth={6}
-                                status={simResult ? simResult.status : m.status}
-                                label={`${simResult ? simResult.percentage : m.percentage}%`}
+                                status={simResult ? simResult.status : started ? m.status : "none"}
+                                label={
+                                  simResult
+                                    ? `${simResult.percentage}%`
+                                    : started
+                                      ? `${m.percentage}%`
+                                      : "—"
+                                }
                                 sublabel={simResult ? "PROJ" : "NOW"}
                               />
                               <div className="mt-2">
                                 <StatusBadge
-                                  status={simResult ? simResult.status : m.status}
+                                  status={simResult ? simResult.status : started ? m.status : "none"}
                                   label={
                                     simResult
                                       ? `${simResult.rawPercentage.toFixed(1)}% raw`
-                                      : `${m.raw_percentage.toFixed(1)}% raw`
+                                      : started
+                                        ? `${m.raw_percentage.toFixed(1)}% raw`
+                                        : "No classes"
                                   }
                                 />
                               </div>
@@ -923,6 +896,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                       timetable={timetable || null}
                       calendarConfig={calendarConfig}
                       tcbrMode={tcbrMode}
+                      forecastRemaining={forecast?.estimatedRemainingPeriods}
                       onOpenGuide={() => setShowGuideModal(true)}
                     />
                   </div>
@@ -937,11 +911,8 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
             yearLabel={selectedYearLabel || termDefaults?.academic_year_label || "2026-2027"}
             semLabel={selectedSemLabel || termDefaults?.semester_label || "Even Sem"}
             classworkStart={calendarConfig.classworkStart}
-            onSwitchToFallback={
-              (selectedSemLabel || "").toLowerCase().includes("odd")
-                ? undefined
-                : onSwitchToPrevTerm
-            }
+            fallbackSemLabel={prevTermLabel}
+            onSwitchToFallback={onSwitchToPrevTerm}
           />
         )}
       </div>

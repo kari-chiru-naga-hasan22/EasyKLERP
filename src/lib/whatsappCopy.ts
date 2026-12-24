@@ -1,4 +1,4 @@
-import { getSlotTimeRange } from "./periodTimings";
+import { compareSlots, formatSlotTime } from "./periodTimings";
 import type { CgpaResponse, TimetableSlot } from "./types";
 
 export function formatTodayTimetableWhatsApp(
@@ -6,18 +6,14 @@ export function formatTodayTimetableWhatsApp(
   slots: TimetableSlot[]
 ): string {
   if (!slots || slots.length === 0) {
-    return `*KL Timetable — ${dayLabel}*\nNo classes scheduled.`;
+    return `*KL timetable, ${dayLabel}*\nNo classes.`;
   }
-  const sorted = [...slots].sort(
-    (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-  );
-  const lines = sorted.map((s) => {
-    const { startTime, endTime } = getSlotTimeRange(s);
-    const ltps = s.ltps ? `(${s.ltps})` : "";
-    const room = s.room ? ` · Room ${s.room}` : "";
-    return `• *${startTime}–${endTime}* | ${s.course_code} ${ltps}${room}`;
+  const lines = [...slots].sort(compareSlots).map((s) => {
+    const ltps = s.ltps ? ` (${s.ltps})` : "";
+    const room = s.room ? `, room ${s.room}` : "";
+    return `• *${formatSlotTime(s)}* ${s.course_name || s.course_code}${ltps}${room}`;
   });
-  return `*KL Timetable — ${dayLabel}*\n${lines.join("\n")}\n\n_via EasyKLERP_`;
+  return `*KL timetable, ${dayLabel}*\n${lines.join("\n")}\n\n_via EasyKLERP_`;
 }
 
 export function formatSeatingWhatsApp(row: Record<string, any>): string {
@@ -30,12 +26,12 @@ export function formatSeatingWhatsApp(row: Record<string, any>): string {
   const seat = row.seat_no || row["Seat No"] || row["Bench"] || "";
 
   return [
-    `*KL Exam Seating*`,
-    `Course: *${code}*${name ? ` — ${name}` : ""}`,
+    `*KL exam seat*`,
+    `Course: *${code}* ${name}`.trim(),
     `Date: *${date}*`,
     `Slot: ${slot}`,
     `Exam: ${examType}`,
-    `Room: *${room}*${seat ? ` (Seat: ${seat})` : ""}`,
+    `Room: *${room}*${seat ? `, seat ${seat}` : ""}`,
     ``,
     `_via EasyKLERP_`,
   ].join("\n");
@@ -84,7 +80,7 @@ export function formatResultsCgpaWhatsApp(options: {
     }
   }
 
-  return [header, metrics.join(" · "), "", ...lines, "", "_via EasyKLERP_"]
+  return [header, metrics.join(", "), "", ...lines, "", "_via EasyKLERP_"]
     .filter((l, i, arr) => !(l === "" && arr[i - 1] === ""))
     .join("\n");
 }

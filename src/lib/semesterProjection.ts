@@ -10,8 +10,16 @@ import {
   calculateInstructionalWeekdays,
   type WeekdayCounts,
 } from "./academicCalendar";
-import { getComponentWeight, LTPS_WEIGHTS } from "./attendanceMath";
+import {
+  ceilPercent,
+  effectiveConductedForMode,
+  getAttendanceStatus,
+  getComponentWeight,
+  maxSkippable,
+} from "./attendanceMath";
+import { getIstTodayIso } from "./semesterEngine";
 import type {
+  AttendanceStatus,
   AttendanceSubject,
   TcbrMode,
   TimetableResponse,
@@ -82,7 +90,7 @@ export interface SubjectProjectionResult {
   projectedWeightedDenom: number;
   projectedCeilPct: number;
   projectedRawPct: number;
-  status: "safe" | "warn" | "danger";
+  status: AttendanceStatus;
   is85Reachable: boolean;
   is75Reachable: boolean;
   bunkBudget85Points: number;
@@ -202,10 +210,7 @@ export function getRemainingWorkingDaysWindow(
   referenceDateStr?: string,
   componentType: LtpsType = "L"
 ): { counts: WeekdayCounts; termEnded: boolean } {
-  const today = referenceDateStr
-    ? new Date(referenceDateStr + "T00:00:00")
-    : new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date((referenceDateStr || getIstTodayIso()) + "T00:00:00");
 
   const semStart = new Date(calendarConfig.classworkStart + "T00:00:00");
   const lastDay = new Date(calendarConfig.lastInstructionDay + "T00:00:00");
@@ -315,31 +320,22 @@ export function computeProjection(
 
   const projectedRawPct =
     projectedWeightedDenom > 0
-      ? (projectedWeightedNum / projectedWeightedDenom) * 100
-      : 100;
-  const projectedCeilPct = Math.ceil(projectedRawPct);
-
-  let status: "safe" | "warn" | "danger" = "safe";
-  if (projectedCeilPct >= 85) status = "safe";
-  else if (projectedCeilPct >= 75) status = "warn";
-  else status = "danger";
+      ? Math.min(100, (projectedWeightedNum * 100) / projectedWeightedDenom)
+      : 0;
+  const projectedCeilPct = ceilPercent(projectedWeightedNum, projectedWeightedDenom);
+  const status: AttendanceStatus =
+    projectedWeightedDenom > 0 ? getAttendanceStatus(projectedCeilPct) : "none";
 
   // Calculate maximum additional skippable classes for each component while staying >= Target %
   function computeCompBudget(targetPct: number) {
     return baseCalculated.map((c) => {
-      const unbunkedRemaining = Math.max(0, c.remaining - c.plannedBunks);
-      let canBunkMore = 0;
-
-      if (Math.ceil((projectedWeightedNum / Math.max(1, projectedWeightedDenom)) * 100) >= targetPct) {
-        for (let k = 1; k <= unbunkedRemaining; k++) {
-          const testNum = projectedWeightedNum - k * c.weight;
-          if (Math.ceil((testNum / projectedWeightedDenom) * 100) >= targetPct) {
-            canBunkMore = k;
-          } else {
-            break;
-          }
-        }
-      }
+      const canBunkMore = maxSkippable(
+        projectedWeightedNum,
+        projectedWeightedDenom,
+        c.weight,
+        targetPct,
+        Math.max(0, c.remaining - c.plannedBunks)
+      );
 
       let minMustAttend = 0;
       if (canBunkMore > 0) {
@@ -349,7 +345,7 @@ export function computeProjection(
         for (let a = 0; a <= c.remaining; a++) {
           const testNum =
             projectedWeightedNum - c.finalAttended * c.weight + (c.attended + a) * c.weight;
-          if (Math.ceil((testNum / projectedWeightedDenom) * 100) >= targetPct) {
+          if (ceilPercent(testNum, projectedWeightedDenom) >= targetPct) {
             minMustAttend = a;
             found = true;
             break;
@@ -379,31 +375,13 @@ export function computeProjection(
     (acc, c) => acc + (c.attended + c.remaining) * c.weight,
     0
   );
-  const is85Reachable =
-    Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 85;
-  const is75Reachable =
-    Math.ceil((maxPossibleNum / Math.max(1, projectedWeightedDenom)) * 100) >= 75;
+  const is85Reachable = ceilPercent(maxPossibleNum, projectedWeightedDenom) >= 85;
+  const is75Reachable = ceilPercent(maxPossibleNum, projectedWeightedDenom) >= 75;
 
-  function calcPointsBudget(targetPct: number): number {
-    if (Math.ceil((projectedWeightedNum / Math.max(1, projectedWeightedDenom)) * 100) < targetPct) {
-      return 0;
-    }
-    let points = 0;
-    while (points < 5000) {
-      if (
-        Math.ceil(((projectedWeightedNum - (points + 1)) / projectedWeightedDenom) * 100) >=
-        targetPct
-      ) {
-        points += 1;
-      } else {
-        break;
-      }
-    }
-    return points;
-  }
-
-  const bunkBudget85Points = calcPointsBudget(85);
-  const bunkBudget75Points = calcPointsBudget(75);
+  const pointsBudget = (targetPct: number) =>
+    maxSkippable(projectedWeightedNum, projectedWeightedDenom, 1, targetPct, projectedWeightedNum);
+  const bunkBudget85Points = pointsBudget(85);
+  const bunkBudget75Points = pointsBudget(75);
 
   function formatTradeoff(points: number, target: number): string {
     if (totalRemainingClasses === 0) {
@@ -461,18 +439,18 @@ export function buildSubjectProjection(
   calendarConfig: AcademicCalendarConfig,
   overrides?: SubjectProjectionOverrides,
   mode: TcbrMode = "official",
-  referenceDateStr?: string
+  referenceDateStr?: string,
+  /** Remaining classes already worked out by the semester forecast, if available. */
+  forecastRemaining?: Partial<Record<LtpsType, number>>
 ): SubjectProjectionResult {
   const courseCode = subject?.course_code || "";
   const courseName = subject?.course_name || "";
 
   const weeklyMap = countWeeklyPeriodsByComponent(timetable, courseCode);
-  const autoRemainingMap = estimateRemainingClasses(
-    timetable,
-    courseCode,
-    calendarConfig,
-    referenceDateStr
-  );
+  const autoRemainingMap = {
+    ...estimateRemainingClasses(timetable, courseCode, calendarConfig, referenceDateStr),
+    ...forecastRemaining,
+  };
   const { counts: remainingWorkingDays, termEnded } = getRemainingWorkingDaysWindow(
     calendarConfig,
     referenceDateStr,
@@ -491,13 +469,12 @@ export function buildSubjectProjection(
         comp.ltps ?? (comp as any).component ?? (comp as any).component_type
       );
 
-      let effConducted = comp.conducted;
-      if (mode === "official") {
-        const tcbrSub = comp.fr_date === "Y" ? comp.tcbr || 0 : 0;
-        effConducted = Math.max(0, comp.conducted - tcbrSub);
-      } else if (mode === "all_tcbr") {
-        effConducted = Math.max(0, comp.conducted - (comp.tcbr || 0));
-      }
+      const effConducted = effectiveConductedForMode(
+        comp.conducted,
+        comp.tcbr || 0,
+        comp.fr_date,
+        mode
+      );
 
       const prev = mergedByType.get(cType) || { baseConducted: 0, baseAttended: 0 };
       mergedByType.set(cType, {

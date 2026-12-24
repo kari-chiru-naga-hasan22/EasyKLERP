@@ -17,9 +17,8 @@ function toIcsDate(isoDate: string): string {
 }
 
 function toIcsTime(hhmm: string): string {
-  const m = hhmm.match(/^(\d{1,2}):(\d{2})/);
-  if (!m) return "092000";
-  return `${m[1].padStart(2, "0")}${m[2]}00`;
+  const [hours, minutes] = hhmm.split(":");
+  return `${hours.padStart(2, "0")}${minutes}00`;
 }
 
 function escapeIcsText(val: string): string {
@@ -107,15 +106,16 @@ export function generateTimetableIcs(
 
     for (const slot of slots) {
       const { startTime, endTime } = getSlotTimeRange(slot);
+      if (!startTime || !endTime) continue;
       const startIcsTime = toIcsTime(startTime);
       const endIcsTime = toIcsTime(endTime);
       const firstDateCompact = toIcsDate(firstDateIso);
       const ltps = (slot.ltps || "L").toUpperCase();
 
       const summary = `${slot.course_code} (${ltps}) - ${slot.course_name || slot.label}`;
-      const description = `Component: ${ltps} · Periods: P${slot.period_start}${
-        slot.period_end > slot.period_start ? `-P${slot.period_end}` : ""
-      } · ${slot.label}`;
+      const description = `${slot.label}, period ${slot.period_start}${
+        slot.period_end > slot.period_start ? ` to ${slot.period_end}` : ""
+      }`;
       const exdates = collectExcludedDatesForWeekday(calendarConfig, weekdayIdx, ltps);
 
       lines.push("BEGIN:VEVENT");

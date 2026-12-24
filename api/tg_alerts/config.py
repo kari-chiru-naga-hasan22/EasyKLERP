@@ -15,65 +15,37 @@ class TgConfig:
     cron_secret: str = ""
     app_base_url: str = ""
 
-    def is_redis_configured(self) -> bool:
-        return bool(self.redis_url and self.redis_token)
-
-    def is_bot_configured(self) -> bool:
-        return bool(self.bot_token and self.bot_username)
-
-    def is_link_configured(self) -> bool:
-        return bool(
-            self.bot_username
-            and self.key_pepper
-            and self.is_redis_configured()
-        )
-
-    def is_sync_configured(self) -> bool:
-        return bool(self.key_pepper and self.is_redis_configured())
-
-    def is_webhook_configured(self) -> bool:
-        return bool(
-            self.bot_token
-            and self.webhook_secret
-            and self.is_redis_configured()
-        )
-
-    def is_cron_configured(self) -> bool:
-        return bool(
-            self.bot_token
-            and self.cron_secret
-            and self.is_redis_configured()
-        )
+    def missing(self) -> list[str]:
+        """The variables that are not set. Alerts work only with all of them."""
+        needed = {
+            "TELEGRAM_BOT_TOKEN": self.bot_token,
+            "TELEGRAM_BOT_USERNAME": self.bot_username,
+            "TELEGRAM_WEBHOOK_SECRET": self.webhook_secret,
+            "TELEGRAM_KEY_PEPPER": self.key_pepper,
+            "UPSTASH_REDIS_REST_URL": self.redis_url,
+            "UPSTASH_REDIS_REST_TOKEN": self.redis_token,
+            "CRON_SECRET": self.cron_secret,
+        }
+        return [name for name, value in needed.items() if not value]
 
     def is_configured(self) -> bool:
-        return bool(
-            self.is_link_configured()
-            and self.is_webhook_configured()
-            and self.is_cron_configured()
-        )
+        return not self.missing()
+
+
+def _env(*names: str) -> str:
+    """The first of these variables that is set."""
+    return next((value for name in names if (value := os.getenv(name, "").strip())), "")
 
 
 def load_config() -> TgConfig:
-    redis_url = (
-        os.getenv("UPSTASH_REDIS_REST_URL", "").strip()
-        or os.getenv("KV_REST_API_URL", "").strip()
-    ).rstrip("/")
-    redis_token = (
-        os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
-        or os.getenv("KV_REST_API_TOKEN", "").strip()
-    )
-    vercel_prod = os.getenv("VERCEL_PROJECT_PRODUCTION_URL", "").strip()
-    app_base_url = (
-        os.getenv("APP_BASE_URL", "").strip()
-        or (f"https://{vercel_prod}" if vercel_prod else "")
-    ).rstrip("/")
+    vercel_address = _env("VERCEL_PROJECT_PRODUCTION_URL")
     return TgConfig(
-        bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
-        bot_username=os.getenv("TELEGRAM_BOT_USERNAME", "").strip().lstrip("@"),
-        webhook_secret=os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip(),
-        key_pepper=os.getenv("TELEGRAM_KEY_PEPPER", "").strip(),
-        redis_url=redis_url,
-        redis_token=redis_token,
-        cron_secret=os.getenv("CRON_SECRET", "").strip(),
-        app_base_url=app_base_url,
+        bot_token=_env("TELEGRAM_BOT_TOKEN"),
+        bot_username=_env("TELEGRAM_BOT_USERNAME").lstrip("@"),
+        webhook_secret=_env("TELEGRAM_WEBHOOK_SECRET"),
+        key_pepper=_env("TELEGRAM_KEY_PEPPER"),
+        redis_url=_env("UPSTASH_REDIS_REST_URL", "KV_REST_API_URL").rstrip("/"),
+        redis_token=_env("UPSTASH_REDIS_REST_TOKEN", "KV_REST_API_TOKEN"),
+        cron_secret=_env("CRON_SECRET"),
+        app_base_url=(_env("APP_BASE_URL") or (f"https://{vercel_address}" if vercel_address else "")).rstrip("/"),
     )

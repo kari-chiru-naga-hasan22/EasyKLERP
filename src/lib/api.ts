@@ -4,7 +4,6 @@ import {
   DEMO_CGPA,
   DEMO_COUNSELLING,
   DEMO_COURSES,
-  DEMO_EXAMS,
   DEMO_FEE_CATALOG,
   DEMO_FEES,
   DEMO_HALLTICKET,
@@ -16,6 +15,7 @@ import {
   DEMO_QP_PAPER,
   DEMO_SUBJECTS_CURRENT,
   DEMO_TIMETABLE,
+  getDemoExams,
   getDemoTodayStatus,
 } from "./demoData";
 import type {
@@ -45,6 +45,7 @@ export type ApiErrorCode =
   | "OFFLINE"
   | "KLERP_TIMEOUT"
   | "KLERP_UNAVAILABLE"
+  | "KLERP_PAGE_ERROR"
   | "EASYKLERP_UNREACHABLE"
   | "INVALID_CREDENTIALS"
   | "CAPTCHA_FAILED"
@@ -310,6 +311,17 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       });
     }
 
+    // A 200 without JSON is not our API (a proxy, captive portal or app shell answered)
+    if (data === null || typeof data !== "object") {
+      const err = new ApiError(
+        "EasyKLERP sent an answer that could not be read. Please try again.",
+        res.status,
+        { errorCode: "EASYKLERP_UNREACHABLE" }
+      );
+      emitErpHealth({ error: err });
+      throw err;
+    }
+
     return data as T;
   } finally {
     endInFlight();
@@ -408,7 +420,7 @@ export const api = {
   },
 
   exams: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<ExamsResponse> => {
-    if (demo) return { ...DEMO_EXAMS, synced_at: new Date().toISOString() };
+    if (demo) return getDemoExams(yearId, semId);
     const params: Record<string, string> = { year_id: yearId, sem_id: semId };
     if (refresh) params.refresh = "true";
     const qs = new URLSearchParams(params);
@@ -442,8 +454,7 @@ export const api = {
     refresh = false
   ): Promise<QpCourseItem[]> => {
     if (demo) {
-      const key = `${yearId}-${semId}`;
-      return DEMO_QP_COURSES[key] || DEMO_QP_COURSES["29-1"] || [];
+      return DEMO_QP_COURSES[`${yearId}-${semId}`] || [];
     }
     const params: Record<string, string> = { year_id: yearId, sem_id: semId, exam_type: examType };
     if (refresh) params.refresh = "true";
@@ -461,8 +472,10 @@ export const api = {
     refresh = false
   ): Promise<QpListResponse> => {
     if (demo) {
+      const course = (DEMO_QP_COURSES[`${yearId}-${semId}`] || []).find((c) => c.id === courseId);
       return {
         ...DEMO_QP_LIST,
+        ...(course && { course_code: course.code, course_name: course.name }),
         synced_at: new Date().toISOString(),
       };
     }
@@ -513,24 +526,19 @@ export const api = {
     return fetchJson<CgpaResponse>(refresh ? "/api/cgpa?refresh=true" : "/api/cgpa");
   },
 
-  cgpaMarks: async (
-    items: { course_code: string; detail_url?: string | null; term?: string }[],
-    demo = false
-  ): Promise<CgpaMarksResponse> => {
+  /** The marks come back in the order of `items`, with null for each course that could not be loaded. */
+  cgpaMarks: async (items: { detail_url?: string | null }[], demo = false): Promise<CgpaMarksResponse> => {
     if (demo) {
-      const demoMarks: Record<string, ConsolidateMarks> = {};
-      items.forEach((it) => {
-        demoMarks[it.course_code] = {
-          internal_marks: 38,
-          external_marks: 44,
-          total_marks: 82,
-          external_theory_marks: 24,
-          external_theory_status: "P",
-          external_labs_marks: 20,
-          external_labs_status: "P",
-        };
-      });
-      return { synced_at: new Date().toISOString(), marks: demoMarks };
+      const marks: ConsolidateMarks = {
+        internal_marks: 38,
+        external_marks: 44,
+        total_marks: 82,
+        external_theory_marks: 24,
+        external_theory_status: "P",
+        external_labs_marks: 20,
+        external_labs_status: "P",
+      };
+      return { synced_at: new Date().toISOString(), marks: items.map(() => marks) };
     }
     return fetchJson<CgpaMarksResponse>("/api/cgpa/marks", {
       method: "POST",

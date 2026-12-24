@@ -10,12 +10,14 @@ const STYLES: Record<AttendanceStatus, string> = {
   safe: "bg-status-safe/15 text-status-safe border-status-safe/35",
   warn: "bg-status-warn/15 text-status-warn border-status-warn/35",
   danger: "bg-status-danger/15 text-status-danger border-status-danger/35",
+  none: "bg-surface-2 text-ink-secondary border-hairline",
 };
 
 const DOT_STYLES: Record<AttendanceStatus, string> = {
   safe: "bg-status-safe",
   warn: "bg-status-warn",
   danger: "bg-status-danger",
+  none: "bg-ink-muted",
 };
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => (

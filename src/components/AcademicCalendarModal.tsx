@@ -47,12 +47,14 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
   };
 
   const handleStartDateChange = (val: string) => {
+    if (!val) return; // Cleared or half-typed date
     const updated = { ...localConfig, classworkStart: val };
     setLocalConfig(updated);
     onSave(updated);
   };
 
   const handleLastDayChange = (val: string) => {
+    if (!val) return;
     const updated = { ...localConfig, lastInstructionDay: val };
     setLocalConfig(updated);
     onSave(updated);

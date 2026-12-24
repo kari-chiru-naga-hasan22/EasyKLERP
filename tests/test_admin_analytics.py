@@ -21,6 +21,7 @@ from api.analytics.store import (
     record_pageview,
     set_analytics_store_override,
 )
+from api.auth import COOKIE_PREAUTH, encrypt_payload
 from api.index import app
 
 
@@ -259,6 +260,7 @@ def test_telemetry_beacon_skips_admin_and_bots(admin_env, fake_store):
 def test_student_login_telemetry_hashes_university_id(admin_env, fake_store):
     raw_uid = "2300031234"
     client = TestClient(app)
+    client.cookies.set(COOKIE_PREAUTH, encrypt_payload({"csrf": "c", "cookies": {}}))
 
     with patch("api.auth.perform_klerp_login", new=AsyncMock(return_value={"PHPSESSID": "abc"})):
         resp = client.post(
@@ -292,6 +294,7 @@ def test_redis_failure_fails_open_on_beacon_and_login(admin_env):
         )
         assert r_beacon.status_code == 204
 
+        client.cookies.set(COOKIE_PREAUTH, encrypt_payload({"csrf": "c", "cookies": {}}))
         with patch("api.auth.perform_klerp_login", new=AsyncMock(return_value={"PHPSESSID": "ok"})):
             r_login = client.post(
                 "/api/auth/login",

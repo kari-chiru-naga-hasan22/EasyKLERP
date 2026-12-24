@@ -5,6 +5,7 @@ import {
   type KlGrade,
 } from "./cgpaMath";
 import { KLU_GRADE_CUTOFFS_PCT } from "./gradeScale";
+import type { InternalComponent } from "./types";
 
 export const GRADE_CUTOFFS_PCT: Record<KlGrade, number> = KLU_GRADE_CUTOFFS_PCT;
 
@@ -75,7 +76,7 @@ export function computeCourseMarkRequirements(
   const totalMax = internalMax + externalMax;
   const minExternalPass = Math.ceil(0.4 * externalMax);
   const cutoffPct = GRADE_CUTOFFS_PCT[grade] ?? 40;
-  const totalTargetMarks = Math.ceil((cutoffPct / 100) * totalMax);
+  const totalTargetMarks = Math.ceil(Number(((cutoffPct * totalMax) / 100).toFixed(6)));
   const hardMinInternalIfFullExt = Math.max(0, totalTargetMarks - externalMax);
 
   // MIN INTERNAL is ALWAYS the constant benchmark from Target Grade cutoff T and internalMax
@@ -119,7 +120,10 @@ export function computeCourseMarkRequirements(
     };
   }
 
-  // Phase 1: Internals incomplete -> compute Min External strictly from Min Internal
+  // Phase 1: Internals incomplete -> compute Min External strictly from Min Internal.
+  // Even full marks in everything still open may not be enough for this grade.
+  const bestPossible =
+    (internalGained ?? 0) + Math.max(0, internalMax - filledInternalWeight) + externalMax;
   const phase1Ext = Math.max(
     minExternalPass,
     roundHalf(totalTargetMarks - minInternalTarget)
@@ -141,31 +145,21 @@ export function computeCourseMarkRequirements(
     minExternalPass,
     hardMinInternalIfFullExt,
     totalTargetMarks,
-    unreachable: false,
+    unreachable: internalGained !== null && bestPossible < totalTargetMarks - 0.001,
   };
 }
 
 export function computeFilledInternalStats(
-  components: Array<{
-    weight: number;
-    total_marks: number;
-    weighted_marks: number;
-    co_breakdown?: Array<{ co: string; marks: number }>;
-  }> = []
+  components: Array<Pick<InternalComponent, "posted" | "weight" | "weighted_marks">> = []
 ): { internalGained: number | null; filledInternalWeight: number } {
   let gained = 0;
   let filledWt = 0;
   let hasAny = false;
   for (const c of components) {
-    const isGraded =
-      (typeof c.weighted_marks === "number" && c.weighted_marks > 0) ||
-      (typeof c.total_marks === "number" && c.total_marks > 0) ||
-      (Array.isArray(c.co_breakdown) && c.co_breakdown.length > 0);
-    if (isGraded) {
-      hasAny = true;
-      gained += Math.max(0, c.weighted_marks || 0);
-      filledWt += Math.max(0, c.weight || 0);
-    }
+    if (!c.posted) continue;
+    hasAny = true;
+    gained += Math.max(0, c.weighted_marks || 0);
+    filledWt += Math.max(0, c.weight || 0);
   }
   return {
     internalGained: hasAny ? Math.round(gained * 100) / 100 : null,
@@ -282,7 +276,7 @@ export function solveGradesForTargetSgpa(
     achievedSgpa,
     gpaCredits,
     courses: solvedCourses,
-    reachable: achievedSgpa + 0.0001 >= clampedTarget,
+    reachable: totalPts + 0.0001 >= requiredCreditPoints,
   };
 }
 

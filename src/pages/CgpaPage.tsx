@@ -15,6 +15,7 @@ import { AnimatedNumber } from "@/components/AnimatedNumber";
 import { GradePlannerGuideModal } from "@/components/GradePlannerGuideModal";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { launchSubtleConfetti } from "@/lib/confetti";
+import { CGPA_MARKS_PREFIX } from "@/lib/cache";
 import { copyToClipboard, formatResultsCgpaWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, CgpaResponse, ConsolidateMarks, CourseItem } from "@/lib/types";
 import { api } from "@/lib/api";
@@ -40,6 +41,8 @@ interface CgpaPageProps {
   cgpa: CgpaResponse | null;
   loading: boolean;
   isDemo?: boolean;
+  /** University ID; keeps saved marks separate per student. */
+  userKey?: string;
   activeSubjects?: AttendanceSubject[];
   activeCourses?: CourseItem[];
   coursesLoading?: boolean;
@@ -50,7 +53,24 @@ interface CgpaPageProps {
   onOpenWrapped?: () => void;
 }
 
-const CGPA_MARKS_STORAGE_KEY = "easyklerp:cgpa_marks:v2";
+const EMPTY_SUBJECTS: AttendanceSubject[] = [];
+const EMPTY_COURSES: CourseItem[] = [];
+
+/** A retaken course has one set of marks per term. */
+const marksKey = (c: { course_code: string; term?: string }) => `${c.course_code}|${c.term || ""}`;
+
+const hasAnyMark = (m?: ConsolidateMarks | null) =>
+  Boolean(m && [m.internal_marks, m.external_marks, m.total_marks].some((v) => v != null));
+
+function readSavedMarks(storageKey: string | null): Record<string, ConsolidateMarks> {
+  if (!storageKey) return {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || "{}");
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
 
 const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, align = "left" }) => {
   const [open, setOpen] = useState(false);
@@ -84,12 +104,24 @@ const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, a
   );
 };
 
-export const CgpaPage: React.FC<CgpaPageProps> = ({
+export const CgpaPage: React.FC<CgpaPageProps> = ({ cgpa, loading, ...rest }) => {
+  if (!cgpa) {
+    return (
+      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+        {loading ? "Loading CGPA & semester history..." : "CGPA data unavailable."}
+      </div>
+    );
+  }
+  return <CgpaContent key={rest.userKey || "none"} cgpa={cgpa} {...rest} />;
+};
+
+// Only rendered once CGPA data exists, so none of its hooks can be skipped between renders.
+const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: CgpaResponse }> = ({
   cgpa,
-  loading,
   isDemo = false,
-  activeSubjects = [],
-  activeCourses = [],
+  userKey = "",
+  activeSubjects = EMPTY_SUBJECTS,
+  activeCourses = EMPTY_COURSES,
   coursesLoading = false,
   studyYear = 3,
   selectedYearLabel,
@@ -186,7 +218,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
   useEffect(() => {
     setWhatIfCourses((prev) => buildOfficialWhatIfList(prev));
-  }, [activeSubjects, activeCourses, cgpa?.courses]);
+  }, [activeSubjects, activeCourses, cgpa.courses, unlockCredits]);
 
   const [newCourseCode, setNewCourseCode] = useState("");
   const [newCourseName, setNewCourseName] = useState("");
@@ -197,14 +229,10 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Persistent marks cache & progressive hydration status
-  const [marksCache, setMarksCache] = useState<Record<string, ConsolidateMarks>>(() => {
-    try {
-      const stored = localStorage.getItem(CGPA_MARKS_STORAGE_KEY);
-      return stored ? JSON.parse(stored) : {};
-    } catch {
-      return {};
-    }
-  });
+  const marksStorageKey = isDemo || !userKey ? null : `${CGPA_MARKS_PREFIX}${userKey}`;
+  const [marksCache, setMarksCache] = useState<Record<string, ConsolidateMarks>>(() =>
+    readSavedMarks(marksStorageKey)
+  );
   const [hydratingTerms, setHydratingTerms] = useState<Set<string>>(new Set());
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
@@ -242,7 +270,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
       // Find courses that don't have marks cached yet
       const missing = coursesInTerm.filter(
         (c) =>
-          !marksCache[c.course_code] &&
+          !marksCache[marksKey(c)] &&
           (c.internal_marks === undefined || c.internal_marks === null) &&
           (c.detail_url || isDemo)
       );
@@ -251,23 +279,26 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
       setHydratingTerms((prev) => new Set(prev).add(termName));
 
-      const itemsToFetch = missing.map((c) => ({
-        course_code: c.course_code,
-        detail_url: c.detail_url,
-        term: c.term,
-      }));
-
       api
-        .cgpaMarks(itemsToFetch, isDemo)
+        .cgpaMarks(missing.map((c) => ({ detail_url: c.detail_url })), isDemo)
         .then((res) => {
-          if (res?.marks && Object.keys(res.marks).length > 0) {
-            setMarksCache((prev) => {
-              const updated = { ...prev, ...res.marks };
-              try {
-                localStorage.setItem(CGPA_MARKS_STORAGE_KEY, JSON.stringify(updated));
-              } catch {}
-              return updated;
-            });
+          // Keep only courses with real marks, so the empty ones are asked for again next time
+          const found: Record<string, ConsolidateMarks> = {};
+          missing.forEach((c, i) => {
+            const marks = res.marks[i];
+            if (marks && hasAnyMark(marks)) found[marksKey(c)] = marks;
+          });
+          if (Object.keys(found).length === 0) return;
+          setMarksCache((prev) => ({ ...prev, ...found }));
+          if (marksStorageKey) {
+            try {
+              localStorage.setItem(
+                marksStorageKey,
+                JSON.stringify({ ...readSavedMarks(marksStorageKey), ...found })
+              );
+            } catch {
+              // Storage full or blocked: the marks still show for this visit
+            }
           }
         })
         .catch(() => {})
@@ -281,25 +312,11 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
     });
   }, [cgpa?.courses, isDemo]);
 
-  if (loading && !cgpa) {
-    return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
-        Loading CGPA &amp; semester history...
-      </div>
-    );
-  }
-  if (!cgpa) {
-    return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs text-ink-muted">
-        CGPA data unavailable.
-      </div>
-    );
-  }
-
-  // Compute exact raw course-level CGPA (excluding 0-credit courses, deduplicated)
+  // The university's own CGPA comes first; the course list is only used when it is missing
   const rawBase = computeCreditWeightedGpa(cgpa.courses || []);
-  const effectiveBaseCgpa = rawBase.totalCredits > 0 ? rawBase.gpa : cgpa.overall_cgpa;
-  const effectiveBaseCredits = rawBase.totalCredits > 0 ? rawBase.totalCredits : cgpa.total_credits;
+  const effectiveBaseCgpa = cgpa.overall_cgpa > 0 ? cgpa.overall_cgpa : rawBase.gpa;
+  const effectiveBaseCredits =
+    rawBase.totalCredits > 0 ? rawBase.totalCredits : cgpa.obtained_credits ?? cgpa.total_credits;
 
   const splitCfg =
     defaultSplit === "50/50"
@@ -314,17 +331,11 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
   const solverInputs: SgpaCourseInput[] = whatIfCourses.map((wc) => {
     const ac = activeCourseByCode.get(wc.course_code.trim().toUpperCase());
     const stats = computeFilledInternalStats(ac?.components);
-    const liveInternalGained =
-      stats.internalGained !== null
-        ? stats.internalGained
-        : ac && ac.total_weighted > 0
-          ? ac.total_weighted
-          : null;
     return {
       course_code: wc.course_code,
       course_name: wc.course_name,
       credits: wc.credits,
-      internalScored: liveInternalGained,
+      internalScored: stats.internalGained,
       filledInternalWeight: stats.filledInternalWeight,
       internalMax: ac?.evaluation_plan?.internal_max || null,
       externalMax: ac?.evaluation_plan?.external_max || null,
@@ -393,16 +404,23 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
 
   // Subtle confetti celebration once when What-If CGPA crosses 7.50 or 9.00
   const projVal = whatIfProj.newCgpa;
-  if (prevProjRef.current !== null && projVal !== prevProjRef.current) {
-    if (prevProjRef.current < 7.5 && projVal >= 7.5 && !celebratedRef.current.p75) {
+  useEffect(() => {
+    const prev = prevProjRef.current;
+    prevProjRef.current = projVal;
+    if (prev === null || projVal === prev) return;
+    if (prev < 7.5 && projVal >= 7.5 && !celebratedRef.current.p75) {
       celebratedRef.current.p75 = true;
       launchSubtleConfetti();
-    } else if (prevProjRef.current < 9.0 && projVal >= 9.0 && !celebratedRef.current.p90) {
+    } else if (prev < 9.0 && projVal >= 9.0 && !celebratedRef.current.p90) {
       celebratedRef.current.p90 = true;
       launchSubtleConfetti();
     }
-  }
-  prevProjRef.current = projVal;
+  }, [projVal]);
+
+  // Leave room below the lowest semester; a fixed 6-10 axis hid anything under 6
+  const trend = cgpa.trend || [];
+  const lowestPoint = Math.min(6.5, ...trend.flatMap((t) => [t.sgpa, t.cgpa]));
+  const trendFloor = Math.max(0, Math.floor(lowestPoint - 0.5));
 
   const eqPct = getEquivalentPercentage(effectiveBaseCgpa);
   const degreeClass = getDegreeClassification(effectiveBaseCgpa);
@@ -423,7 +441,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
       {
         course_code: code,
         course_name: newCourseName.trim() || `Course ${code}`,
-        credits: Math.max(0, newCourseCredits || 3),
+        credits: Math.max(0, Number.isFinite(newCourseCredits) ? newCourseCredits : 3),
         grade: "A+",
         isCustom: true,
       },
@@ -553,13 +571,13 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               SGPA vs Cumulative CGPA Trend
             </h2>
             <span className="font-mono text-[11px] text-ink-muted">
-              {cgpa.trend.length} Semesters
+              {trend.length} {trend.length === 1 ? "Semester" : "Semesters"}
             </span>
           </div>
 
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={cgpa.trend} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+              <ComposedChart data={trend} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
                 <defs>
                   <linearGradient id="cgpaAreaGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="rgb(var(--accent-primary))" stopOpacity={0.22} />
@@ -574,7 +592,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                   tickLine={false}
                 />
                 <YAxis
-                  domain={[6, 10]}
+                  domain={[trendFloor, 10]}
                   stroke="rgb(var(--text-secondary))"
                   fontSize={11}
                   tickLine={false}
@@ -1495,7 +1513,9 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
               {availableTerms.map((t) => {
                 const count = cgpa.courses.filter((c) => (c.term_label || c.term) === t).length;
                 const isSelected = selectedTerm === t;
-                const isHydrating = hydratingTerms.has(t);
+                const isHydrating = cgpa.courses.some(
+                  (c) => (c.term_label || c.term) === t && hydratingTerms.has(c.term || "Semester")
+                );
                 const shortLabel = t.replace(/\s+(Sem|Term)$/i, "");
                 return (
                   <button
@@ -1609,7 +1629,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                           </thead>
                           <tbody className="divide-y divide-hairline font-mono tabular-nums">
                             {group.items.map((c, idx) => {
-                              const cachedMarks = marksCache[c.course_code] || {};
+                              const cachedMarks = marksCache[marksKey(c)] || {};
                               const internal =
                                 c.internal_marks !== undefined && c.internal_marks !== null
                                   ? c.internal_marks
@@ -1635,7 +1655,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                               const labStatus =
                                 c.external_labs_status || cachedMarks.external_labs_status || "";
 
-                              const isHydrating = hydratingTerms.has(c.term_label || c.term);
+                              const isHydrating = hydratingTerms.has(c.term || "Semester");
                               const hasSplit =
                                 (theoryMarks !== null && theoryMarks !== undefined) ||
                                 (labMarks !== null && labMarks !== undefined);
@@ -1683,7 +1703,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                                           {theoryMarks !== null && theoryMarks !== undefined && (
                                             <span>{theoryMarks}T</span>
                                           )}
-                                          {theoryMarks !== null && labMarks !== null && <span>+</span>}
+                                          {theoryMarks != null && labMarks != null && <span>+</span>}
                                           {labMarks !== null && labMarks !== undefined && (
                                             <span>{labMarks}L</span>
                                           )}
@@ -1731,7 +1751,7 @@ export const CgpaPage: React.FC<CgpaPageProps> = ({
                       {/* Mobile Cards (< 768px) */}
                       <div className="md:hidden space-y-2 p-3 border-t border-hairline/60 bg-canvas/40 font-mono tabular-nums">
                         {group.items.map((c, idx) => {
-                          const cachedMarks = marksCache[c.course_code] || {};
+                          const cachedMarks = marksCache[marksKey(c)] || {};
                           const internal =
                             c.internal_marks !== undefined && c.internal_marks !== null
                               ? c.internal_marks

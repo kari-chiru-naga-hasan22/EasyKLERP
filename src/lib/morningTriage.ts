@@ -1,5 +1,5 @@
-import { getComponentWeight, simulateAttendance } from "./attendanceMath";
-import { getIstDateParts, getSlotTimeRange } from "./periodTimings";
+import { getComponentWeight, hasClasses, simulateAttendance } from "./attendanceMath";
+import { compareSlots, getIstDateParts, getSlotTimeRange } from "./periodTimings";
 import type {
   AttendanceStatus,
   AttendanceSubject,
@@ -25,6 +25,8 @@ export interface TriageSlotItem {
   isEnded: boolean;
   isLive: boolean;
   matched: boolean;
+  /** False until the subject has had its first class; there is no current percentage then. */
+  started: boolean;
   currentPct: number;
   ifSkippedPct: number;
   deltaPct: number;
@@ -47,6 +49,8 @@ export interface TriageDayPlan {
 export interface CombinedSubjectImpact {
   courseCode: string;
   courseName: string;
+  /** False when the subject had no classes before this one. */
+  started: boolean;
   currentPct: number;
   afterPct: number;
   status: AttendanceStatus;
@@ -88,7 +92,7 @@ export function resolveSlotPostingState(
   slot: TimetableSlot,
   courseCode: string,
   ltps: string,
-  todayStatuses?: Record<string, TodayHourStatus[]>,
+  todayStatuses?: Record<string, TodayHourStatus[] | null>,
   isTodayAndStartedOrEnded = false
 ): { postingState: SlotPostingState; postingHoursLabel: string } {
   if (!todayStatuses) {
@@ -115,6 +119,12 @@ export function resolveSlotPostingState(
   };
 }
 
+const LATEST_CLASS_END = 21 * 60;
+
+/** Classes without a known time are the late ones. */
+const hasEnded = (endMin: number, minutesOfDay: number): boolean =>
+  minutesOfDay >= (endMin >= 0 ? endMin : LATEST_CLASS_END);
+
 export function buildMorningTriagePlan(
   weekly: Record<string, TimetableSlot[]> | undefined | null,
   subjects: AttendanceSubject[],
@@ -122,7 +132,9 @@ export function buildMorningTriagePlan(
   options: {
     now?: Date;
     forceTomorrow?: boolean;
-    todayStatuses?: Record<string, TodayHourStatus[]>;
+    /** The day to plan, when the caller already knows which day has classes. */
+    showDay?: { dayKey: string; isToday: boolean };
+    todayStatuses?: Record<string, TodayHourStatus[] | null>;
   } = {}
 ): TriageDayPlan {
   const now = options.now ?? new Date();
@@ -136,23 +148,20 @@ export function buildMorningTriagePlan(
 
   const todayRaw =
     !isSunday && weekly?.[dayKey]
-      ? [...weekly[dayKey]].sort(
-          (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-        )
+      ? [...weekly[dayKey]].sort(compareSlots)
       : [];
 
   const allEndedToday =
     isSunday ||
     todayRaw.length === 0 ||
-    todayRaw.every((s) => {
-      const { endMin } = getSlotTimeRange(s);
-      return endMin >= 0 && minutesOfDay >= endMin;
-    });
+    todayRaw.every((s) => hasEnded(getSlotTimeRange(s).endMin, minutesOfDay));
 
-  const useTomorrow = Boolean(options.forceTomorrow) || isSunday || allEndedToday;
+  const useTomorrow = options.showDay
+    ? !options.showDay.isToday
+    : Boolean(options.forceTomorrow) || isSunday || allEndedToday;
 
-  let targetDayKey: string = dayKey;
-  if (useTomorrow) {
+  let targetDayKey: string = options.showDay?.dayKey ?? dayKey;
+  if (useTomorrow && !options.showDay) {
     // Next instructional day (Sun -> Mon, Sat -> Mon, Mon..Fri -> next day)
     const nextIdx = dayIndex === 6 || dayIndex === 0 ? 1 : dayIndex + 1;
     targetDayKey = ORDERED_DAYS[nextIdx];
@@ -160,9 +169,7 @@ export function buildMorningTriagePlan(
 
   const rawSlots =
     weekly?.[targetDayKey]
-      ? [...weekly[targetDayKey]].sort(
-          (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
-        )
+      ? [...weekly[targetDayKey]].sort(compareSlots)
       : [];
 
   const slots: TriageSlotItem[] = rawSlots.map((slot, idx) => {
@@ -170,7 +177,7 @@ export function buildMorningTriagePlan(
     const ltps = inferSlotLtps(slot);
     const periods = getSlotPeriods(slot);
     const { startTime, endTime, startMin, endMin } = getSlotTimeRange(slot);
-    const isEnded = !useTomorrow && endMin >= 0 && minutesOfDay >= endMin;
+    const isEnded = !useTomorrow && hasEnded(endMin, minutesOfDay);
     const isLive =
       !useTomorrow && startMin >= 0 && endMin >= 0 && minutesOfDay >= startMin && minutesOfDay < endMin;
 
@@ -200,6 +207,7 @@ export function buildMorningTriagePlan(
         isEnded,
         isLive,
         matched: false,
+        started: false,
         currentPct: 0,
         ifSkippedPct: 0,
         deltaPct: 0,
@@ -231,6 +239,7 @@ export function buildMorningTriagePlan(
       isEnded,
       isLive,
       matched: true,
+      started: hasClasses(baseMetrics),
       currentPct,
       ifSkippedPct,
       deltaPct: ifSkippedPct - currentPct,
@@ -240,9 +249,13 @@ export function buildMorningTriagePlan(
     };
   });
 
-  const safeCount = slots.filter((s) => s.verdict === "safe").length;
-  const condonedCount = slots.filter((s) => s.verdict === "condoned").length;
-  const mustAttendCount = slots.filter((s) => s.verdict === "must_attend").length;
+  // Classes that are over or already marked cannot be skipped any more
+  const open = slots.filter(
+    (s) => !s.isEnded && s.postingState !== "present" && s.postingState !== "absent"
+  );
+  const safeCount = open.filter((s) => s.verdict === "safe").length;
+  const condonedCount = open.filter((s) => s.verdict === "condoned").length;
+  const mustAttendCount = open.filter((s) => s.verdict === "must_attend").length;
 
   return {
     targetDayKey,
@@ -311,6 +324,7 @@ export function simulateSelectedSlotsImpact(
     results.push({
       courseCode: entry.subject.course_code,
       courseName: entry.subject.course_name,
+      started: hasClasses(baseMetrics),
       currentPct: baseMetrics.percentage,
       afterPct: sim.percentage,
       status: sim.status,

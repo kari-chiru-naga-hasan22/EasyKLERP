@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, EyeOff, Share2, Sparkles, X } from "lucide-react";
+import { hasClasses } from "@/lib/attendanceMath";
 import { computeStudentMetrics } from "@/lib/studentMetrics";
 import { getAccentPalette, type StudioAccentId } from "@/lib/themes";
 import {
@@ -83,8 +84,8 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
       topCode = best.course_code;
       topName = best.course_name;
       topMeta = `GRADE ${best.grade} · ${best.grade_points} GP`;
-    } else if (subjects.length > 0) {
-      const bestAtt = [...subjects].sort(
+    } else if (subjects.some((s) => hasClasses(s.modes[tcbrMode]))) {
+      const bestAtt = subjects.filter((s) => hasClasses(s.modes[tcbrMode])).sort(
         (a, b) =>
           (b.modes[tcbrMode]?.percentage ?? 0) - (a.modes[tcbrMode]?.percentage ?? 0)
       )[0];

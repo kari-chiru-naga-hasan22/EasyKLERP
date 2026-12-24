@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -31,9 +31,12 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AcademicCalendarConfig } from "@/lib/academicCalendar";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
-import { getAttendanceStatus } from "@/lib/attendanceMath";
+import { getAttendanceStatus, hasClasses } from "@/lib/attendanceMath";
+import { pickNextSeat } from "@/lib/examSeating";
 import { detectExamWeek } from "@/lib/examWeekDetector";
+import { sumSuccessfulPayments } from "@/lib/fees";
 import { resolveLiveOrNextClass } from "@/lib/periodTimings";
+import { getIstTodayIso } from "@/lib/semesterEngine";
 import { computeStudentMetrics } from "@/lib/studentMetrics";
 import { copyToClipboard, formatSeatingWhatsApp, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type {
@@ -67,6 +70,7 @@ interface DashboardPageProps {
   classworkStart?: string;
   calendarConfig?: AcademicCalendarConfig | null;
   onSwitchToPrevTerm?: () => void;
+  prevTermLabel?: string;
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
   onOpenWrapped?: () => void;
@@ -75,6 +79,8 @@ interface DashboardPageProps {
   todayStatus?: TodayAttendanceStatusResponse | null;
   checkingTodayStatus?: boolean;
   onRecheckTodayStatus?: () => void;
+  /** Keeps the all-safe streak separate per student. Leave out to not record one (demo). */
+  streakScope?: string;
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
@@ -96,6 +102,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   classworkStart,
   calendarConfig,
   onSwitchToPrevTerm,
+  prevTermLabel,
   attendanceDiff,
   onDismissDiff,
   onOpenWrapped,
@@ -104,6 +111,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   todayStatus,
   checkingTodayStatus = false,
   onRecheckTodayStatus,
+  streakScope,
 }) => {
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -119,51 +127,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     weeklyTimetable ||
     (todayDay && todaySlots.length > 0 ? { [todayDay]: todaySlots } : {});
   const liveStatus = resolveLiveOrNextClass(effectiveWeekly, nowTick);
+  // Only subjects that have had classes count; the rest have no percentage yet
+  const startedSubjects = subjects.filter((s) => hasClasses(s.modes[tcbrMode]));
   const avgAttendance =
-    subjects.length > 0
+    startedSubjects.length > 0
       ? Math.round(
-          subjects.reduce((acc, s) => acc + s.modes[tcbrMode].percentage, 0) / subjects.length
+          startedSubjects.reduce((acc, s) => acc + s.modes[tcbrMode].percentage, 0) /
+            startedSubjects.length
         )
-      : 0;
-  const avgStatus = getAttendanceStatus(avgAttendance);
+      : null;
 
-  const riskSubjects = subjects.filter((s) => s.modes[tcbrMode].percentage < 75);
-  const warnSubjects = subjects.filter(
+  const riskSubjects = startedSubjects.filter((s) => s.modes[tcbrMode].percentage < 75);
+  const warnSubjects = startedSubjects.filter(
     (s) => s.modes[tcbrMode].percentage >= 75 && s.modes[tcbrMode].percentage < 85
   );
-  const seatingList = exams?.seating || [];
-  const parseSeatDateMs = (raw?: string): number => {
-    if (!raw) return 0;
-    const s = String(raw).trim().split(/\s+/)[0];
-    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
-    if (dmy) {
-      const y = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
-      const t = new Date(y, Number(dmy[2]) - 1, Number(dmy[1])).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-    const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-    if (ymd) {
-      const t = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-    const parsed = Date.parse(String(raw).trim());
-    return Number.isNaN(parsed) ? 0 : parsed;
-  };
-  const sortedSeating = [...seatingList].sort(
-    (a, b) =>
-      parseSeatDateMs(b.exam_date || b["Exam Date"] || b["Date"] || b["col_2"]) -
-      parseSeatDateMs(a.exam_date || a["Exam Date"] || a["Date"] || a["col_2"])
+  const { row: nextExam, isUpcoming: hasUpcomingExam } = pickNextSeat(
+    exams?.seating || [],
+    getIstTodayIso(nowTick)
   );
-  const todayStartMs = (() => {
-    const d = new Date(nowTick);
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
-  })();
-  const upcomingSeat = sortedSeating.find(
-    (r) => parseSeatDateMs(r.exam_date || r["Exam Date"] || r["Date"] || r["col_2"]) >= todayStartMs
-  );
-  const lastSeat = !upcomingSeat ? sortedSeating[0] : undefined;
-  const nextExam = upcomingSeat || lastSeat;
   const latestNote = counselling?.entries?.[0];
 
   const examWeek = detectExamWeek(calendarConfig, nowTick);
@@ -171,7 +152,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     examModeOverride !== null && examModeOverride !== undefined
       ? examModeOverride
       : examWeek.isExamWeek;
-  const studentMetrics = computeStudentMetrics(subjects, tcbrMode, { updateStreak: true });
+  const studentMetrics = useMemo(
+    () => computeStudentMetrics(subjects, tcbrMode, { updateStreak: true, streakScope }),
+    [subjects, tcbrMode, streakScope]
+  );
 
   const handleCopy = async (key: string, text: string) => {
     const ok = await copyToClipboard(text);
@@ -181,11 +165,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
-  const totalPaid =
-    fees?.payments?.reduce((sum, p) => {
-      const raw = String(p["Amount"] ?? p["Amount Paid"] ?? "0").replace(/[^0-9.]/g, "");
-      return sum + (Number(raw) || 0);
-    }, 0) || 0;
+  const paid = sumSuccessfulPayments(fees?.payments);
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -423,29 +403,34 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           className="min-h-[112px] text-left rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 hover:border-hairline-strong hover:bg-surface-2/40 transition-colors flex flex-col justify-between gap-2"
         >
           <div className="flex items-center justify-between gap-1 font-mono text-[10px] sm:text-[11px] uppercase tracking-wider text-ink-muted">
-            <span>Attendance</span>
+            <span>Avg attendance</span>
             <ArrowUpRight className="h-3.5 w-3.5 text-emerald shrink-0" />
           </div>
           <div>
             <div
               className={`font-mono text-3xl sm:text-4xl font-extrabold tabular-nums leading-none ${
-                avgStatus === "safe"
-                  ? "text-status-safe"
-                  : avgStatus === "warn"
-                    ? "text-status-warn"
-                    : "text-status-danger"
+                avgAttendance === null
+                  ? "text-ink-muted"
+                  : {
+                      safe: "text-status-safe",
+                      warn: "text-status-warn",
+                      danger: "text-status-danger",
+                      none: "text-ink-muted",
+                    }[getAttendanceStatus(avgAttendance)]
               }`}
             >
-              {avgAttendance}%
+              {avgAttendance === null ? "—" : `${avgAttendance}%`}
             </div>
             <div className="mt-1.5 text-[11px] sm:text-xs text-ink-secondary truncate">
               {subjects.length === 0
                 ? "No subjects yet"
-                : riskSubjects.length > 0
-                  ? `${riskSubjects.length} below 75% risk`
+                : startedSubjects.length === 0
+                  ? "No classes counted yet"
+                  : riskSubjects.length > 0
+                  ? `${riskSubjects.length} below 75%`
                   : warnSubjects.length > 0
                     ? `${warnSubjects.length} in 75–84% zone`
-                    : `All ${subjects.length} safe ≥85%`}
+                    : `All ${startedSubjects.length} at 85% or more`}
             </div>
           </div>
         </button>
@@ -602,7 +587,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </span>
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                      On track this semester
+                      {studentMetrics.notStartedCount > 0
+                        ? `${studentMetrics.notStartedCount} with no classes yet`
+                        : studentMetrics.safeCount === studentMetrics.totalSubjects
+                          ? "On track this semester"
+                          : `${studentMetrics.totalSubjects - studentMetrics.safeCount} need attention`}
                     </div>
                   </div>
 
@@ -624,13 +613,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                   <div className="rounded-xl border border-hairline bg-surface-1 px-4 py-3">
                     <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                      Safe Skips Left
+                      Cushion Above 85%
                     </div>
                     <div className="mt-1 font-mono text-lg font-bold text-emerald tabular-nums">
                       +<AnimatedNumber value={studentMetrics.avgBufferPct} decimals={1} suffix="%" />
                     </div>
                     <div className="mt-0.5 font-mono text-[10px] text-ink-muted">
-                      Avg cushion above 85%
+                      Average of your safe subjects
                     </div>
                   </div>
                 </>
@@ -643,7 +632,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 className="text-left rounded-xl border border-hairline bg-surface-1 px-4 py-3 hover:border-hairline-strong"
               >
                 <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-wider text-ink-muted">
-                  <span>{upcomingSeat ? "Next Exam Seat" : "Last Exam Seat"}</span>
+                  <span>{hasUpcomingExam ? "Next Exam Seat" : "Last Exam Seat"}</span>
                   <MapPin className="h-3.5 w-3.5 text-emerald" />
                 </div>
                 <div className="mt-1 font-display text-sm font-bold text-ink-primary truncate">
@@ -668,10 +657,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <CreditCard className="h-3.5 w-3.5 text-brass" />
                 </div>
                 <div className={`mt-1 font-mono text-base font-bold text-brass tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
-                  {fees ? `₹${totalPaid.toLocaleString("en-IN")}` : "—"}
+                  {fees ? `₹${paid.total.toLocaleString("en-IN")}` : "—"}
                 </div>
                 <div className="mt-0.5 font-mono text-[10px] text-ink-muted tabular-nums">
-                  {fees?.payments?.length || 0} receipts
+                  {paid.count} successful payment{paid.count === 1 ? "" : "s"}
                 </div>
               </button>
             </div>
@@ -702,15 +691,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       yearLabel={yearLabel}
                       semLabel={semLabel}
                       classworkStart={classworkStart}
-                      onSwitchToFallback={
-                        semLabel.toLowerCase().includes("odd") ? undefined : onSwitchToPrevTerm
-                      }
+                      fallbackSemLabel={prevTermLabel}
+                      onSwitchToFallback={onSwitchToPrevTerm}
                     />
                   </div>
                 ) : (
                   <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
                     {subjects.map((subj) => {
                       const m = subj.modes[tcbrMode];
+                      const started = hasClasses(m);
                       const fillColor =
                         m.status === "safe"
                           ? "bg-status-safe"
@@ -733,12 +722,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                                 {subj.course_name}
                               </div>
                             </div>
-                            <StatusBadge status={m.status} label={`${m.percentage}%`} />
+                            <StatusBadge
+                              status={started ? m.status : "none"}
+                              label={started ? `${m.percentage}%` : "No classes yet"}
+                            />
                           </div>
                           <div className="relative mt-3 h-2 w-full rounded-full bg-surface-2 overflow-visible">
                             <div
                               className={`h-full rounded-full transition-all ${fillColor}`}
-                              style={{ width: `${Math.min(100, m.percentage)}%` }}
+                              style={{ width: `${started ? Math.min(100, m.percentage) : 0}%` }}
                             />
                             <span
                               title="75% Detention Threshold"
@@ -752,7 +744,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             />
                           </div>
                           <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-ink-muted tabular-nums">
-                            <span>Raw {m.raw_percentage.toFixed(1)}%</span>
+                            <span>Raw {started ? `${m.raw_percentage.toFixed(1)}%` : "—"}</span>
                             <span>
                               {m.weighted_attended}/{m.weighted_conducted} wt
                             </span>

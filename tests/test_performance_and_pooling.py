@@ -76,9 +76,10 @@ async def test_fetch_paginated_grid_parallel():
 
 
 @pytest.mark.anyio
-async def test_klerp_client_relogin_deduplication():
+async def test_klerp_client_relogin_deduplication(signed_in_cookies):
     # Verify that concurrent relogin calls for the same user only trigger perform_klerp_login once
-    scope = {"type": "http", "path": "/", "headers": [], "cookies": {}, "scheme": "http", "server": ("testserver", 80)}
+    cookie = "; ".join(f"{k}={v}" for k, v in signed_in_cookies.items()).encode()
+    scope = {"type": "http", "path": "/", "headers": [(b"cookie", cookie)], "scheme": "http", "server": ("testserver", 80)}
     req = Request(scope)
     res = Response()
     client = KLERPClient(req, res)

@@ -14,6 +14,7 @@ const STROKE_VAR: Record<AttendanceStatus, string> = {
   safe: "rgb(var(--status-safe))",
   warn: "rgb(var(--status-warn))",
   danger: "rgb(var(--status-danger))",
+  none: "transparent",
 };
 
 export const RadialGauge: React.FC<RadialGaugeProps> = ({

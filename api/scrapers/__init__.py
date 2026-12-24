@@ -8,6 +8,9 @@ from typing import Any, Optional
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
+from fastapi import HTTPException
+
+from api.auth import page_error
 
 logger = logging.getLogger(__name__)
 
@@ -20,15 +23,50 @@ except ImportError:
     _PARSER = "html.parser"
 
 
-def make_soup(html: str) -> BeautifulSoup:
+# Every ERP page repeats the profile photo inside its HTML: about 1 MB that only slows reading down.
+_INLINE_IMAGE_RE = re.compile(r"""(=\s*(["']))\s*data:\s*image/[^"']*\2""", re.IGNORECASE)
+
+
+def make_soup(html: str, keep_images: bool = False) -> BeautifulSoup:
     """Return a BeautifulSoup tree using fast lxml if available, else html.parser."""
-    return BeautifulSoup(html, _PARSER)
+    return BeautifulSoup(html if keep_images else _INLINE_IMAGE_RE.sub(r"\1\2", html), _PARSER)
 
 
 def clean_text(value: Any) -> str:
     if value is None:
         return ""
-    return re.sub(r"\s+", " ", str(value)).strip()
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    # The ERP prints "(not set)" where it has nothing to show
+    return "" if text == "(not set)" else text
+
+
+async def get_page(client, url: str) -> str:
+    """HTML of a page the answer cannot do without."""
+    res = await client.get(url)
+    if getattr(res, "status_code", 200) != 200:
+        logger.warning("HTTP %s for %s", res.status_code, url[:120])
+        raise page_error()
+    return res.text
+
+
+async def load_page(client, url: str) -> Optional[str]:
+    """
+    HTML of a page that adds to the main answer, or None when the ERP did not return it, so the caller
+    can mark its answer as partial. An ended session is still raised, because nothing else would load.
+    """
+    try:
+        return await get_page(client, url)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Could not load %s: %r", url[:120], exc)
+        return None
+
+
+class GridPages(list):
+    """The HTML pages of one ERP table. `complete` is False when some of them did not load."""
+
+    complete = True
 
 
 def safe_int(value: Any, default: int = 0) -> int:
@@ -62,6 +100,19 @@ def extract_csrf(html: str) -> str:
     if meta and meta.has_attr("content"):
         return meta["content"]
     return ""
+
+
+async def post_search_form(client, url: str, form_url: str, csrf: str, fields: dict[str, str]):
+    """Send one of the ERP's search forms, which only read data. Any page's CSRF token works for all of them."""
+    return await client.post(
+        url,
+        data={"_csrf": csrf, **{f"DynamicModel[{name}]": value for name, value in fields.items()}},
+        headers={
+            "X-CSRF-Token": csrf,
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": f"{KLERP_BASE_URL}/{form_url}",
+        },
+    )
 
 
 def extract_select_options(html: str, name_or_id_substrings: list[str]) -> list[dict[str, str]]:
@@ -214,11 +265,10 @@ async def fetch_paginated_grid(
     client,
     first_html: str,
     max_pages: int = 12,
-) -> list[str]:
+) -> GridPages:
     """
     Traverse Yii2 GridView ul.pagination links.
-    Attempts fast parallel fetch for pages 2..N via asyncio.gather and Semaphore(6).
-    Falls back cleanly to sequential traversal if pagination is non-standard.
+    Fetches pages 2..N in parallel, or one after the other if pagination is non-standard.
     """
     target_urls = extract_grid_page_urls(first_html, max_pages=max_pages)
     if target_urls:
@@ -226,22 +276,15 @@ async def fetch_paginated_grid(
 
         async def _fetch_page(u: str) -> Optional[str]:
             async with sem:
-                try:
-                    res = await client.get(u)
-                    if res.status_code == 200:
-                        return res.text
-                    logger.warning("Grid page fetch returned HTTP %s for %s", res.status_code, u)
-                except Exception:
-                    logger.exception("Grid page fetch failed for %s", u)
-            return None
+                return await load_page(client, u) or await load_page(client, u)
 
         fetched = await asyncio.gather(*[_fetch_page(u) for u in target_urls])
-        # If all parallel fetches succeeded, return in strict page order [1, 2, ..., N]
-        if all(p is not None for p in fetched):
-            return [first_html] + [p for p in fetched if p is not None]
+        pages = GridPages([first_html, *(p for p in fetched if p is not None)])
+        pages.complete = all(p is not None for p in fetched)
+        return pages
 
     # Robust sequential traversal fallback
-    pages = [first_html]
+    pages = GridPages([first_html])
     visited: set[str] = set()
     current_html = first_html
 
@@ -260,19 +303,31 @@ async def fetch_paginated_grid(
         if not href or href in visited or href == "#":
             break
         visited.add(href)
-        next_url = urljoin(f"{KLERP_BASE_URL}/", href)
-        try:
-            res = await client.get(next_url)
-            if res.status_code != 200:
-                logger.warning("Sequential grid fetch returned HTTP %s for %s", res.status_code, next_url)
-                break
-            current_html = res.text
-            pages.append(current_html)
-        except Exception:
-            logger.exception("Sequential grid fetch failed for %s", next_url)
+        next_html = await load_page(client, urljoin(f"{KLERP_BASE_URL}/", href))
+        if next_html is None:
+            pages.complete = False
             break
+        current_html = next_html
+        pages.append(current_html)
 
     return pages
+
+
+def parse_course_names(html: str) -> dict[str, str]:
+    """Course code -> name from any ERP table that has both columns."""
+    names: dict[str, str] = {}
+    for table in make_soup(html).find_all("table"):
+        headers, rows = parse_generic_table(table)
+        by_norm = {re.sub(r"[^a-z]", "", h.lower()): h for h in headers}
+        code_key = by_norm.get("coursecode")
+        name_key = by_norm.get("coursedesc") or by_norm.get("coursename")
+        if not code_key or not name_key:
+            continue
+        for row in rows:
+            code = row.get(code_key, "").upper()
+            if code and row.get(name_key):
+                names[code] = row[name_key]
+    return names
 
 
 FALLBACK_ACADEMIC_YEARS = [

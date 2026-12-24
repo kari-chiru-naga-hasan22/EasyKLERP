@@ -5,6 +5,7 @@ import re
 from typing import Any, Optional
 
 from api.academic_calendar import TRACK_REGISTRY
+from api.clock import ist_today
 
 
 def parse_admission_date(raw_date: Optional[str]) -> Optional[date]:
@@ -74,6 +75,23 @@ def detect_student_track(
     return "ug_sem_y3_y4"
 
 
+def start_year(label: str) -> int:
+    """2026 for "2026-2027", or 0 when the label has no year."""
+    match = re.search(r"20\d\d", label or "")
+    return int(match.group(0)) if match else 0
+
+
+def study_year_in(academic_year: str, admission_date: Optional[date] = None, uni_id: Optional[str] = None) -> int:
+    """Which year of the programme a student is in during that academic year."""
+    if admission_date is not None:
+        admitted = admission_date.year
+    elif uni_id and len(uni_id) >= 2 and uni_id[:2].isdigit():
+        admitted = 2000 + int(uni_id[:2])
+    else:
+        return 1
+    return max(1, start_year(academic_year) - admitted + 1)
+
+
 def detect_current_academic_term(
     admission_date: Optional[date] = None,
     today: Optional[date] = None,
@@ -86,7 +104,7 @@ def detect_current_academic_term(
     - Jan..Jun -> (YYYY-1)-YYYY academic year (acad_start = YYYY-1)
     Resolves the exact term based on the track's term windows.
     """
-    today = today or date.today()
+    today = today or ist_today()
     month = today.month
     year = today.year
     today_str = today.strftime("%Y-%m-%d")
@@ -98,14 +116,7 @@ def detect_current_academic_term(
         acad_start = year - 1
     academic_year = f"{acad_start}-{acad_start + 1}"
 
-    # Calculate study year
-    if admission_date is not None:
-        study_year = max(1, (acad_start - admission_date.year) + 1)
-    elif uni_id and len(uni_id) >= 2 and uni_id[:2].isdigit():
-        adm_year = 2000 + int(uni_id[:2])
-        study_year = max(1, (acad_start - adm_year) + 1)
-    else:
-        study_year = 1
+    study_year = study_year_in(academic_year, admission_date, uni_id)
 
     # Detect track if not provided
     if not track_id:
@@ -222,15 +233,11 @@ def match_dropdown_options(
     target_year = detected_term["academic_year"].strip().lower()
     target_sem = detected_term["semester"].strip().lower()
 
-    # Match academic year
-    matched_year = None
-    for opt in year_options:
-        label = opt["label"].strip().lower()
-        if label == target_year or target_year in label:
-            matched_year = opt
-            break
-    if not matched_year and year_options:
-        matched_year = year_options[-1]
+    # Match academic year. The ERP lists years in no particular order, future ones included.
+    matched_year = next((o for o in year_options if o["label"].strip().lower() == target_year), None)
+    if not matched_year:
+        past = [o for o in year_options if 0 < start_year(o["label"]) <= start_year(target_year)]
+        matched_year = max(past, key=lambda o: start_year(o["label"]), default=None)
 
     # Match semester using aliases
     target_aliases = _get_aliases_for_term(target_sem)
@@ -287,6 +294,22 @@ def match_dropdown_options(
     }
 
 
+def resolve_term_ids(
+    year_options: list[dict[str, str]],
+    sem_options: list[dict[str, str]],
+    year_id: str = "",
+    sem_id: str = "",
+    uni_id: str = "",
+) -> tuple[str, str]:
+    """The ERP ids of the term asked for, or of the running term when the request names none."""
+    year_id, sem_id = str(year_id).strip(), str(sem_id).strip()
+    if not year_id or not sem_id:
+        term = match_dropdown_options(year_options, sem_options, detect_current_academic_term(uni_id=uni_id))
+        year_id = year_id or term["academic_year_id"]
+        sem_id = sem_id or term["semester_id"]
+    return year_id, sem_id
+
+
 def get_previous_term_label(
     track_id: str,
     current_semester: str,
@@ -294,6 +317,8 @@ def get_previous_term_label(
 ) -> Optional[tuple[str, str]]:
     """Return (previous_semester_label, academic_year) for a newly rolled-over term."""
     sem_norm = current_semester.strip().lower()
+    start = start_year(current_academic_year)
+    last_academic_year = f"{start - 1}-{start}"
 
     if "summer" in sem_norm:
         if track_id == "ug_trim_y2":
@@ -304,11 +329,15 @@ def get_previous_term_label(
 
     if "even" in sem_norm:
         return ("Odd Sem", current_academic_year)
+    if "odd" in sem_norm:
+        return ("Even Sem", last_academic_year)
 
     if "trimester-6" in sem_norm or sem_norm in ("t6", "term 6", "term6"):
         return ("Trimester-5", current_academic_year)
     if "trimester-5" in sem_norm or sem_norm in ("t5", "term 5", "term5"):
         return ("Trimester-4", current_academic_year)
+    if "trimester-4" in sem_norm or sem_norm in ("t4", "term 4", "term4"):
+        return ("Trimester-3", last_academic_year)
     if "trimester-3" in sem_norm or sem_norm in ("t3", "term 3", "term3"):
         return ("Trimester-2", current_academic_year)
     if "trimester-2" in sem_norm or sem_norm in ("t2", "term 2", "term2"):

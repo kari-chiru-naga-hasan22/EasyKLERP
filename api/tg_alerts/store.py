@@ -1,357 +1,150 @@
+"""Where the alerts are saved: an Upstash Redis database, reached over HTTPS."""
 from __future__ import annotations
 
 import hashlib
 import hmac
 import json
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 
 import httpx
 
+from .snapshot import Snapshot
+
 TOKEN_TTL_SECONDS = 600
+SNAPSHOT_TTL_SECONDS = 180 * 86400  # Data of students who stopped using the app is deleted
 SUBSCRIBERS_KEY = "tg:subscribers"
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+class AlertStoreError(Exception):
+    """The database did not answer or refused a command."""
 
 
 def derive_student_key(university_id: str, pepper: str) -> str:
-    normalized = (university_id or "").strip().upper().encode("utf-8")
-    key = (pepper or "").encode("utf-8")
-    return hmac.new(key, normalized, hashlib.sha256).hexdigest()[:32]
+    """The name a student's data is saved under. The university ID can't be read from it."""
+    normalized = university_id.strip().upper().encode()
+    return hmac.new(pepper.encode(), normalized, hashlib.sha256).hexdigest()[:32]
 
 
 def mask_roll_number(university_id: str) -> str:
-    uid = (university_id or "").strip().upper()
-    if not uid:
-        return "****"
+    uid = university_id.strip().upper()
     if len(uid) >= 7:
         return f"{uid[:6]}****"
-    if len(uid) <= 2:
-        return "****"
-    return f"{uid[:2]}****{uid[-2:]}"
+    return f"{uid[:2]}****{uid[-2:]}" if len(uid) > 2 else "****"
 
 
-def _trim_official_mode(mode: dict[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(mode, dict):
-        return {}
-    return {
-        "weighted_attended": mode.get("weighted_attended", 0),
-        "weighted_conducted": mode.get("weighted_conducted", 0),
-        "effective_conducted": mode.get("effective_conducted", 0),
-        "attended": mode.get("attended", 0),
-        "absent": mode.get("absent", 0),
-        "tcbr": mode.get("tcbr", 0),
-        "percentage": mode.get("percentage", 0),
-        "status": mode.get("status", "safe"),
-        "bunk_85": mode.get("bunk_85") or {},
-        "bunk_75": mode.get("bunk_75") or {},
-    }
+def _load(raw: Any) -> Optional[dict[str, Any]]:
+    try:
+        data = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
-def _trim_component(comp: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "ltps": comp.get("ltps", "L"),
-        "conducted": comp.get("conducted", 0),
-        "attended": comp.get("attended", 0),
-        "absent": comp.get("absent", 0),
-        "tcbr": comp.get("tcbr", 0),
-        "fr_date": comp.get("fr_date", "N"),
-    }
+def _load_snapshot(raw: Any) -> Snapshot:
+    return Snapshot.model_validate(_load(raw) or {})
 
 
-def trim_attendance(attendance: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    if not isinstance(attendance, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for subj in attendance:
-        if not isinstance(subj, dict):
-            continue
-        code = str(subj.get("course_code") or "").strip()
-        if not code:
-            continue
-        modes = subj.get("modes") or {}
-        comps = subj.get("components") or []
-        out.append(
-            {
-                "course_code": code,
-                "course_name": str(subj.get("course_name") or code).strip(),
-                "components": [
-                    _trim_component(c) for c in comps if isinstance(c, dict)
-                ],
-                "modes": {
-                    "official": _trim_official_mode(modes.get("official")),
-                },
-            }
-        )
-    return out
-
-
-def trim_timetable_weekly(
-    weekly: dict[str, list[dict[str, Any]]] | None,
-) -> dict[str, list[dict[str, Any]]]:
-    if not isinstance(weekly, dict):
-        return {}
-    out: dict[str, list[dict[str, Any]]] = {}
-    for day, slots in weekly.items():
-        if not isinstance(slots, list):
-            continue
-        day_key = str(day).strip().upper()[:3]
-        if not day_key:
-            continue
-        trimmed_slots: list[dict[str, Any]] = []
-        for s in slots:
-            if not isinstance(s, dict):
-                continue
-            trimmed_slots.append(
-                {
-                    "period_start": int(s.get("period_start") or 0),
-                    "period_end": int(s.get("period_end") or 0),
-                    "periods": s.get("periods"),
-                    "start_time": str(s.get("start_time") or ""),
-                    "end_time": str(s.get("end_time") or ""),
-                    "course_code": str(s.get("course_code") or "").strip(),
-                    "course_name": str(s.get("course_name") or "").strip(),
-                    "label": str(s.get("label") or "").strip(),
-                    "room": str(s.get("room") or "").strip(),
-                    "ltps": str(s.get("ltps") or "").strip(),
-                }
-            )
-        out[day_key] = trimmed_slots
-    return out
-
-
-def trim_snapshot(
-    attendance: list[dict[str, Any]] | None,
-    timetable_weekly: dict[str, list[dict[str, Any]]] | None,
-    synced_at: str | None = None,
-) -> dict[str, Any]:
-    return {
-        "synced_at": synced_at or _now_iso(),
-        "attendance": trim_attendance(attendance),
-        "timetable_weekly": trim_timetable_weekly(timetable_weekly),
-    }
-
-
-def merge_snapshot(
-    existing: dict[str, Any] | None,
-    attendance: list[dict[str, Any]] | None,
-    timetable_weekly: dict[str, list[dict[str, Any]]] | None,
-    synced_at: str | None = None,
-) -> dict[str, Any]:
-    base = existing if isinstance(existing, dict) else {}
-    trimmed_att = trim_attendance(attendance) if attendance is not None else []
-    trimmed_tt = (
-        trim_timetable_weekly(timetable_weekly)
-        if timetable_weekly is not None
-        else {}
-    )
-    return {
-        "synced_at": synced_at or _now_iso(),
-        "attendance": trimmed_att if trimmed_att else (base.get("attendance") or []),
-        "timetable_weekly": (
-            trimmed_tt if trimmed_tt else (base.get("timetable_weekly") or {})
-        ),
-    }
-
-
-class UpstashStore:
-    """Minimal Upstash Redis REST client using POST JSON-array commands."""
-
-    def __init__(self, redis_url: str, redis_token: str, timeout: float = 10.0) -> None:
-        self.redis_url = redis_url.rstrip("/")
-        self.redis_token = redis_token
-        self.timeout = timeout
+class AlertStore:
+    def __init__(self, redis_url: str, redis_token: str, http: httpx.AsyncClient) -> None:
+        self._url = redis_url
+        self._headers = {"Authorization": f"Bearer {redis_token}"}
+        self._http = http
 
     async def command(self, *args: Any) -> Any:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(
-                self.redis_url,
-                headers={
-                    "Authorization": f"Bearer {self.redis_token}",
-                    "Content-Type": "application/json",
-                },
-                json=[str(a) if not isinstance(a, (int, float)) else a for a in args],
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            if isinstance(payload, dict) and payload.get("error"):
-                raise RuntimeError(f"Upstash Redis error: {payload['error']}")
-            return payload.get("result") if isinstance(payload, dict) else None
-
-    async def get_str(self, key: str) -> str | None:
-        res = await self.command("GET", key)
-        return str(res) if res is not None else None
-
-    async def get_json(self, key: str) -> dict[str, Any] | None:
-        raw = await self.get_str(key)
-        if not raw:
-            return None
         try:
-            data = json.loads(raw)
-            return data if isinstance(data, dict) else None
-        except json.JSONDecodeError:
-            return None
+            response = await self._http.post(self._url, headers=self._headers, json=list(args))
+            answer = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise AlertStoreError(type(exc).__name__) from exc
+        if response.status_code != 200 or answer.get("error"):
+            raise AlertStoreError(f"HTTP {response.status_code}: {answer.get('error')}")
+        return answer.get("result")
 
-    async def set_str(self, key: str, value: str, ex: int | None = None) -> None:
-        if ex is not None:
-            await self.command("SET", key, value, "EX", int(ex))
-        else:
-            await self.command("SET", key, value)
-
-    async def set_json(self, key: str, data: dict[str, Any], ex: int | None = None) -> None:
-        await self.set_str(key, json.dumps(data, separators=(",", ":")), ex=ex)
-
-    async def getdel_json(self, key: str) -> dict[str, Any] | None:
-        res = await self.command("GETDEL", key)
-        if not res:
-            return None
-        try:
-            data = json.loads(str(res))
-            return data if isinstance(data, dict) else None
-        except json.JSONDecodeError:
-            return None
-
-    async def delete(self, *keys: str) -> int:
-        if not keys:
-            return 0
-        res = await self.command("DEL", *keys)
-        return int(res or 0)
-
-    async def sadd(self, key: str, member: str) -> None:
-        await self.command("SADD", key, member)
-
-    async def srem(self, key: str, member: str) -> None:
-        await self.command("SREM", key, member)
-
-    async def sismember(self, key: str, member: str) -> bool:
-        res = await self.command("SISMEMBER", key, member)
-        return bool(int(res or 0))
-
-    async def smembers(self, key: str) -> list[str]:
-        res = await self.command("SMEMBERS", key)
-        if not isinstance(res, list):
-            return []
-        return [str(m) for m in res]
-
-    # --- High-level domain helpers ---
-
-    async def save_token(
-        self,
-        token: str,
-        student_key: str,
-        roll_masked: str,
-        pending_snapshot: dict[str, Any],
-        ttl: int = TOKEN_TTL_SECONDS,
-    ) -> None:
-        await self.set_json(
-            f"tg:token:{token}",
-            {
-                "student_key": student_key,
-                "roll_masked": roll_masked,
-                "pending_snapshot": pending_snapshot,
-            },
-            ex=ttl,
-        )
-
-    async def consume_token(self, token: str) -> dict[str, Any] | None:
-        return await self.getdel_json(f"tg:token:{token}")
-
-    async def is_subscriber(self, student_key: str) -> bool:
-        return await self.sismember(SUBSCRIBERS_KEY, student_key)
-
-    async def list_subscribers(self) -> list[str]:
-        return await self.smembers(SUBSCRIBERS_KEY)
-
-    async def get_student(self, student_key: str) -> dict[str, Any] | None:
-        return await self.get_json(f"tg:student:{student_key}")
-
-    async def save_student(self, student_key: str, data: dict[str, Any]) -> None:
-        await self.set_json(f"tg:student:{student_key}", data)
-
-    async def get_student_key_by_chat(self, chat_id: int) -> str | None:
-        return await self.get_str(f"tg:chat:{chat_id}")
-
-    async def get_snapshot(self, student_key: str) -> dict[str, Any] | None:
-        return await self.get_json(f"tg:snap:{student_key}")
-
-    async def save_snapshot(self, student_key: str, snap: dict[str, Any]) -> None:
-        await self.set_json(f"tg:snap:{student_key}", snap)
-
-    async def link_student(
-        self,
-        student_key: str,
-        chat_id: int,
-        roll_masked: str,
-        pending_snapshot: dict[str, Any],
-        now_iso: str | None = None,
-    ) -> int | None:
-        """Bind student_key <-> chat_id atomically enough for takeover cleanup.
-
-        Returns previous chat_id if student was previously linked to another chat.
-        """
-        ts = now_iso or _now_iso()
-        old_student = await self.get_student(student_key)
-        old_chat_id: int | None = None
-        if old_student and old_student.get("chat_id") is not None:
-            prev = int(old_student["chat_id"])
-            if prev != int(chat_id):
-                old_chat_id = prev
-                await self.delete(f"tg:chat:{prev}")
-
-        # If this chat was previously linked to a different student_key, detach it
-        prev_key_for_chat = await self.get_student_key_by_chat(int(chat_id))
-        if prev_key_for_chat and prev_key_for_chat != student_key:
-            await self.unsubscribe(prev_key_for_chat, chat_id=None)
-
-        student_record = {
-            "chat_id": int(chat_id),
+    async def save_token(self, token: str, student_key: str, roll_masked: str, snapshot: Snapshot) -> None:
+        pending = {
+            "student_key": student_key,
             "roll_masked": roll_masked,
-            "muted_until": None,
-            "last_synced_at": pending_snapshot.get("synced_at") or ts,
-            "last_alert_date": None,
-            "stale_nudged_at": None,
-            "linked_at": ts,
+            "pending_snapshot": snapshot.model_dump(mode="json"),
         }
-        await self.save_student(student_key, student_record)
-        await self.set_str(f"tg:chat:{int(chat_id)}", student_key)
-        await self.save_snapshot(student_key, pending_snapshot)
-        await self.sadd(SUBSCRIBERS_KEY, student_key)
-        return old_chat_id
+        await self.command("SET", f"tg:token:{token}", json.dumps(pending), "EX", TOKEN_TTL_SECONDS)
 
-    async def unsubscribe(self, student_key: str, chat_id: int | None = None) -> None:
-        resolved_chat = chat_id
-        if resolved_chat is None:
-            st = await self.get_student(student_key)
-            if st and st.get("chat_id") is not None:
-                resolved_chat = int(st["chat_id"])
-        keys_to_del = [f"tg:student:{student_key}", f"tg:snap:{student_key}"]
-        if resolved_chat is not None:
-            keys_to_del.append(f"tg:chat:{int(resolved_chat)}")
-        await self.delete(*keys_to_del)
-        await self.srem(SUBSCRIBERS_KEY, student_key)
+    async def use_token(self, token: str) -> Optional[dict[str, Any]]:
+        """What a link was made for. Works once."""
+        return _load(await self.command("GETDEL", f"tg:token:{token}"))
 
-    async def merge_and_sync_snapshot(
-        self,
-        student_key: str,
-        attendance: list[dict[str, Any]] | None,
-        timetable_weekly: dict[str, list[dict[str, Any]]] | None,
-        synced_at: str | None = None,
-    ) -> bool:
-        """Silent sync only for subscribed students. Returns True if written."""
-        if not await self.is_subscriber(student_key):
-            return False
-        existing_snap = await self.get_snapshot(student_key)
-        now_iso = synced_at or _now_iso()
-        merged = merge_snapshot(
-            existing_snap, attendance, timetable_weekly, synced_at=now_iso
+    async def subscribers(self) -> list[str]:
+        return [str(key) for key in await self.command("SMEMBERS", SUBSCRIBERS_KEY) or []]
+
+    async def student(self, student_key: str) -> Optional[dict[str, Any]]:
+        return _load(await self.command("GET", f"tg:student:{student_key}"))
+
+    async def save_student(self, student_key: str, student: dict[str, Any]) -> None:
+        await self.command("SET", f"tg:student:{student_key}", json.dumps(student))
+
+    async def student_of_chat(self, chat_id: int) -> str:
+        return str(await self.command("GET", f"tg:chat:{chat_id}") or "")
+
+    async def snapshot(self, student_key: str) -> Snapshot:
+        return _load_snapshot(await self.command("GET", f"tg:snap:{student_key}"))
+
+    async def save_snapshot(self, student_key: str, snapshot: Snapshot) -> None:
+        text = snapshot.model_dump_json(exclude_defaults=True)
+        await self.command("SET", f"tg:snap:{student_key}", text, "EX", SNAPSHOT_TTL_SECONDS)
+
+    async def load_many(self, student_keys: list[str]) -> list[tuple[str, Optional[dict[str, Any]], Snapshot]]:
+        names = [f"tg:{kind}:{key}" for key in student_keys for kind in ("student", "snap")]
+        values = await self.command("MGET", *names) or []
+        return [
+            (key, _load(values[2 * i]), _load_snapshot(values[2 * i + 1])) for i, key in enumerate(student_keys)
+        ]
+
+    async def connect(self, student_key: str, chat_id: int, roll_masked: str, snapshot: Snapshot) -> Optional[int]:
+        """Connects a student to a chat. Returns the chat that got their messages before, if it was another one."""
+        before = await self.student(student_key)
+        old_chat = int(before["chat_id"]) if before and before.get("chat_id") is not None else None
+        if old_chat == chat_id:
+            old_chat = None
+        if old_chat is not None:
+            await self.command("DEL", f"tg:chat:{old_chat}")
+
+        other_student = await self.student_of_chat(chat_id)
+        if other_student and other_student != student_key:
+            await self.disconnect(other_student)
+
+        await self.save_student(
+            student_key,
+            {
+                "chat_id": chat_id,
+                "roll_masked": roll_masked,
+                "muted_until": None,
+                "last_alert_date": None,
+                "stale_nudged_at": None,
+                "linked_at": datetime.now(timezone.utc).isoformat(),
+            },
         )
-        await self.save_snapshot(student_key, merged)
+        await self.command("SET", f"tg:chat:{chat_id}", student_key)
+        await self.save_snapshot(student_key, snapshot)
+        await self.command("SADD", SUBSCRIBERS_KEY, student_key)
+        return old_chat
 
-        student = await self.get_student(student_key)
-        if student:
-            student["last_synced_at"] = now_iso
-            student["stale_nudged_at"] = None
-            await self.save_student(student_key, student)
+    async def disconnect(self, student_key: str) -> Optional[int]:
+        """Deletes everything saved about a student. Returns the chat they were connected to."""
+        student = await self.student(student_key)
+        chat_id = int(student["chat_id"]) if student and student.get("chat_id") is not None else None
+        names = [f"tg:student:{student_key}", f"tg:snap:{student_key}"]
+        if chat_id is not None:
+            names.append(f"tg:chat:{chat_id}")
+        await self.command("DEL", *names)
+        await self.command("SREM", SUBSCRIBERS_KEY, student_key)
+        return chat_id
+
+    async def update_snapshot(self, student_key: str, snapshot: Snapshot) -> bool:
+        """Saves newer data of a connected student. A phone with old data never replaces newer data."""
+        if not await self.command("SISMEMBER", SUBSCRIBERS_KEY, student_key):
+            return False
+        saved = await self.snapshot(student_key)
+        if saved.synced_at and snapshot.synced_at and snapshot.synced_at <= saved.synced_at:
+            return False
+        await self.save_snapshot(student_key, snapshot)
         return True

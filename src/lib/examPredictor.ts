@@ -33,9 +33,11 @@ export function predictExternalMarks(params: {
   const minExternalPassMarks = Math.ceil((minExtPct / 100) * externalMax);
 
   const rows: PredictorRow[] = cutoffs.map((c) => {
-    const targetTotalMarks = Math.ceil((c.minTotalPct / 100) * totalMax);
+    const targetTotalMarks = Math.ceil(Number(((c.minTotalPct * totalMax) / 100).toFixed(6)));
     const neededForTotal = Math.max(0, targetTotalMarks - internalScored);
-    const requiredExternal = Math.round(Math.max(minExternalPassMarks, neededForTotal) * 10) / 10;
+    // Round up: a rounded-down target would leave the student just short of the grade
+    const requiredExternal =
+      Math.ceil(Number((Math.max(minExternalPassMarks, neededForTotal) * 10).toFixed(6))) / 10;
     const requiredExtPct = Math.round((requiredExternal / externalMax) * 100);
 
     if (requiredExternal > externalMax) {

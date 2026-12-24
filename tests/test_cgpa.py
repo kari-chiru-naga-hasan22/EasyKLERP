@@ -22,6 +22,55 @@ def test_normalize_term_info_from_exam_month_year():
     assert normalize_term_info(exam_month_year="2027-11")["term_label"] == "2027-2028 Odd Sem"
 
 
+def _results_page(rows: str, above: str = "") -> str:
+    head = "<th>#</th><th>Course Code</th><th>Course Name</th><th>Grade</th><th>Grade Point</th><th>Credits</th>"
+    return (
+        f"<div>{above}</div><table><thead><tr>{head}<th>Reg Academic Year</th><th>Reg Sem</th></tr></thead>"
+        f"<tbody>{rows}</tbody></table>"
+    )
+
+
+def test_the_credit_totals_of_the_erp_are_used():
+    above = """
+      <div>Registered Credits: 14 ,
+        Result Declared Credits : 7.5  ,
+        Obtained Credits : 4  ,
+        Result Awaiting Credits : 6.5  ,
+        Cumulative : 40 </div>
+      <div> Result Not Yet Declared : 24AB1001,24AB1002 </div> <br/>
+      <div class="badge">  CGPA : 5.33  </div>"""
+    row = "<tr><td>1</td><td>24AA1001</td><td>ONE</td><td>O</td><td>10</td><td>4</td><td>2024-2025</td><td>Odd Sem</td></tr>"
+    parsed = parse_cgpa_pages([_results_page(row, above)])
+    assert parsed["overall_cgpa"] == 5.33
+    assert parsed["registered_credits"] == 14
+    assert parsed["total_credits"] == 7.5
+    assert parsed["obtained_credits"] == 4
+    assert parsed["awaiting_credits"] == 6.5
+    assert parsed["awaiting_courses"] == ["24AB1001", "24AB1002"]
+
+
+def test_credit_totals_are_counted_when_the_erp_does_not_state_them():
+    rows = "".join(
+        f"<tr><td>1</td><td>{code}</td><td>{code}</td><td>{grade}</td><td>{points}</td><td>{credits}</td>"
+        f"<td>{year}</td><td>{sem}</td></tr>"
+        for code, grade, points, credits, year, sem in (
+            ("24AA1001", "O", 10, 4, "2024-2025", "Odd Sem"),
+            ("24AA1002", "F", 0, 3, "2024-2025", "Odd Sem"),
+            ("24AA1002", "B", 6, 3, "2024-2025", "Summer Term"),
+            ("24AA1003", "F", 0, 2, "2025-2026", "Odd Sem"),
+            ("24AA1004", "", 0, 5, "2025-2026", "Even Sem"),
+        )
+    )
+    parsed = parse_cgpa_pages([_results_page(rows)])
+    assert parsed["total_credits"] == 9
+    assert parsed["obtained_credits"] == 7
+    assert parsed["awaiting_credits"] == 5
+    assert parsed["awaiting_courses"] == ["24AA1004"]
+    # A term without results has no SGPA, and passing a failed course later replaces the fail
+    assert [t["term"] for t in parsed["trend"]] == ["2024-2025 Odd Sem", "2024-2025 Summer Term", "2025-2026 Odd Sem"]
+    assert [t["cgpa"] for t in parsed["trend"]] == [5.71, 8.29, 6.44]
+
+
 def test_parse_cgpa_pages_path_b_cross_reference_and_summaries():
     html = """
     <html><body>

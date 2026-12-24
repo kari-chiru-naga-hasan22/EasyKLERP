@@ -6,10 +6,16 @@
       "excludeFiles": "{node_modules/**,src/**,tests/**,dist/**,public/**,.pytest_cache/**}"
     }
   },
-  "crons": [
-    { "path": "/api/cron/erp-alerts", "schedule": "0 15 * * *" }
-  ],
+  "crons": [{ "path": "/api/cron/erp-alerts", "schedule": "0 15 * * *" }],
   "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+    },
     {
       "source": "/admin",
       "headers": [
@@ -32,6 +38,6 @@
   ],
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index.py" },
-    { "source": "/((?!api/|_vercel/).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|_vercel/).*)", "destination": "/index.html" }
   ]
 }

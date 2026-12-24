@@ -46,7 +46,7 @@ ODD_SUBJECTS = [
 ]
 
 
-def test_bootstrap_falls_back_to_odd_sem_when_even_sem_empty():
+def test_bootstrap_falls_back_to_odd_sem_when_even_sem_empty(signed_in_cookies):
     async def fake_profile(client):
         return {
             "name": "TEST STUDENT",
@@ -72,11 +72,8 @@ def test_bootstrap_falls_back_to_odd_sem_when_even_sem_empty():
     with patch.object(api_index, "fetch_profile_summary_fast", side_effect=fake_profile), \
          patch.object(api_index, "fetch_attendance", side_effect=fake_att), \
          patch.object(api_index, "fetch_timetable", side_effect=fake_tt), \
-         patch("api.term_detector.date") as mock_date:
-        mock_date.today.return_value = date(2026, 12, 1)
-        mock_date.side_effect = lambda *args, **kw: date(*args, **kw)
-
-        client = TestClient(api_index.app)
+         patch("api.term_detector.ist_today", return_value=date(2026, 12, 1)):
+        client = TestClient(api_index.app, cookies=signed_in_cookies)
         res = client.get("/api/bootstrap?refresh=true")
         assert res.status_code == 200
         data = res.json()
@@ -84,10 +81,12 @@ def test_bootstrap_falls_back_to_odd_sem_when_even_sem_empty():
         assert data["defaults"]["semester_id"] == "1"
         assert data["defaults"]["semester_label"] == "Odd Sem"
         assert len(data["attendance"]["subjects"]) == 1
-        assert data["fallback_notice"] == "2026-2027 Even Sem has no courses on KLERP yet — showing Odd Sem."
+        assert data["fallback_notice"] == (
+            "The ERP has no courses for Even Sem 2026-2027 yet. Showing Odd Sem 2026-2027."
+        )
 
 
-def test_bootstrap_stays_on_even_sem_and_synthesizes_from_timetable():
+def test_bootstrap_stays_on_even_sem_and_synthesizes_from_timetable(signed_in_cookies):
     async def fake_profile(client):
         return {
             "name": "TEST STUDENT",
@@ -116,11 +115,8 @@ def test_bootstrap_stays_on_even_sem_and_synthesizes_from_timetable():
     with patch.object(api_index, "fetch_profile_summary_fast", side_effect=fake_profile), \
          patch.object(api_index, "fetch_attendance", side_effect=fake_att), \
          patch.object(api_index, "fetch_timetable", side_effect=fake_tt), \
-         patch("api.term_detector.date") as mock_date:
-        mock_date.today.return_value = date(2026, 12, 1)
-        mock_date.side_effect = lambda *args, **kw: date(*args, **kw)
-
-        client = TestClient(api_index.app)
+         patch("api.term_detector.ist_today", return_value=date(2026, 12, 1)):
+        client = TestClient(api_index.app, cookies=signed_in_cookies)
         res = client.get("/api/bootstrap?refresh=true")
         assert res.status_code == 200
         data = res.json()

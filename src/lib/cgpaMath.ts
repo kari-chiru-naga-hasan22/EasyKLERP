@@ -22,6 +22,7 @@ export interface GradeCourseInput {
   grade: string;
   grade_points?: number;
   term?: string;
+  term_sort_key?: number;
 }
 
 export interface WhatIfCourseItem {
@@ -52,16 +53,24 @@ export function getGradePoints(grade: string, explicitPoints?: number): number {
   return 0;
 }
 
+/** False for courses whose result is not out yet (blank, "NA", "I", "W"...); they carry no points. */
+export function hasPublishedGrade(course: GradeCourseInput): boolean {
+  const norm = (course.grade || "").trim().toUpperCase();
+  return norm in KL_GRADE_POINTS || (course.grade_points ?? 0) > 0;
+}
+
 /**
  * Deduplicate completed courses by course_code, keeping the latest passed attempt
- * (or latest attempt if none passed), and exclude 0-credit courses.
+ * (or latest attempt if none passed), and exclude 0-credit and ungraded courses.
  */
 export function deduplicateCourses<T extends GradeCourseInput>(courses: T[]): T[] {
   const byCode = new Map<string, T>();
+  // The portal lists attempts in no fixed order, so go oldest term first
+  const oldestFirst = [...courses].sort((a, b) => (a.term_sort_key ?? 0) - (b.term_sort_key ?? 0));
 
-  for (const c of courses) {
+  for (const c of oldestFirst) {
     const credits = Number(c.credits) || 0;
-    if (credits <= 0) continue; // Exclude 0-credit courses (e.g. 23UC0013)
+    if (credits <= 0 || !hasPublishedGrade(c)) continue;
 
     const code = (c.course_code || "").trim().toUpperCase();
     if (!code) continue;
@@ -186,12 +195,21 @@ export function computeWhatIfProjection(
 
   const hasRawCompleted = fullBase.totalCredits > 0;
   const baseCredits = hasRawCompleted ? fullBase.totalCredits : fallbackCredits;
-  const basePoints = hasRawCompleted ? fullBase.totalPoints : fallbackCgpa * fallbackCredits;
+  // Start from the CGPA the university shows when it differs from the course list
+  const offsetPoints =
+    hasRawCompleted &&
+    fallbackCgpa > 0 &&
+    Math.abs(fallbackCgpa - fullBase.totalPoints / fullBase.totalCredits) > 0.0101
+      ? fallbackCgpa * fullBase.totalCredits - fullBase.totalPoints
+      : 0;
+  const basePoints = hasRawCompleted
+    ? fullBase.totalPoints + offsetPoints
+    : fallbackCgpa * fallbackCredits;
   const baseCgpa = baseCredits > 0 ? Math.round((basePoints / baseCredits) * 100) / 100 : 0;
 
   const simBaseCredits = hasRawCompleted ? nonOverlapBase.totalCredits : fallbackCredits;
   const simBasePoints = hasRawCompleted
-    ? nonOverlapBase.totalPoints
+    ? nonOverlapBase.totalPoints + offsetPoints
     : fallbackCgpa * fallbackCredits;
 
   let semCredits = 0;

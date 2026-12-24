@@ -5,7 +5,7 @@ import re
 from typing import Any
 from urllib.parse import urljoin
 
-from bs4 import BeautifulSoup
+from fastapi import HTTPException
 
 from . import (
     KLERP_BASE_URL,
@@ -13,6 +13,9 @@ from . import (
     extract_csrf,
     extract_sidebar_links,
     fetch_paginated_grid,
+    get_page,
+    load_page,
+    make_soup,
     parse_generic_table,
     safe_int,
 )
@@ -43,7 +46,7 @@ def parse_payment_option_text(text: str, category: str) -> dict[str, Any] | None
 
 
 def extract_payment_for_dropdown(html: str, category: str) -> list[dict[str, Any]]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     select = soup.find("select", {"id": "catid-2"})
     if select is None:
         for candidate in soup.find_all("select"):
@@ -62,70 +65,77 @@ def extract_payment_for_dropdown(html: str, category: str) -> list[dict[str, Any
     return items
 
 
+def _named_columns(row: dict[str, str]) -> dict[str, str]:
+    """Leave out the ERP's icon columns, which have no heading and no text."""
+    return {k: v for k, v in row.items() if not re.match(r"col_\d+", k)}
+
+
+def parse_fee_structure(html: str) -> list[dict[str, Any]]:
+    """The semester, hostel, transport and fine tables, each under the heading the ERP gives it."""
+    sections: list[dict[str, Any]] = []
+    for idx, table in enumerate(make_soup(html).find_all("table")):
+        headers, rows = parse_generic_table(table)
+        if not rows:
+            continue
+        heading = table.find_previous("h4")
+        title = clean_text(heading.get_text()) if heading else ""
+        title = re.sub(r"\s+of\s+\d{6,}\s*$", "", title)
+        title = re.sub(r"^Student\s+|\s+Details$", "", title)
+        sections.append(
+            {
+                "title": title or f"Fee table {idx + 1}",
+                "headers": [h for h in headers if h],
+                "rows": [_named_columns(r) for r in rows],
+            }
+        )
+    return sections
+
+
+def parse_dues_summary(html: str) -> dict[str, str]:
+    """The first table of the dues page: one column for each kind of fee."""
+    table = make_soup(html).find("table")
+    if table is None:
+        return {}
+    _, rows = parse_generic_table(table)
+    return {k: v for k, v in (rows[0] if rows else {}).items() if v and not k.startswith("#")}
+
+
 async def fetch_fees_overview(client) -> dict[str, Any]:
     """Strictly read-only: My Payments (paginated) + My SEM Fee Structure + Dues/Fines."""
-    pay_res, dues_res = await asyncio.gather(
-        client.get(MY_PAYMENTS_URL),
-        client.get(DUES_URL),
-        return_exceptions=True,
+    pay_html, dues_html = await asyncio.gather(
+        get_page(client, MY_PAYMENTS_URL),
+        load_page(client, DUES_URL),
     )
-    pay_html = pay_res.text if not isinstance(pay_res, Exception) else ""
-    dues_html = dues_res.text if not isinstance(dues_res, Exception) else ""
 
-    sidebar_links = extract_sidebar_links(pay_html) if pay_html else []
+    # The menu link to My SEM Fee Structure carries a code that is different for every student
+    fee_link = next(
+        (
+            link["href"]
+            for link in extract_sidebar_links(pay_html)
+            if "student_fee_dues" in link["href"] or "sem fee structure" in link["label"].lower()
+        ),
+        "",
+    )
 
-    # Paginate My Payments
-    payment_pages = await fetch_paginated_grid(client, pay_html, max_pages=10) if pay_html else []
+    async def _no_structure() -> None:
+        return None
+
+    payment_pages, structure_html = await asyncio.gather(
+        fetch_paginated_grid(client, pay_html, max_pages=10),
+        load_page(client, urljoin(f"{KLERP_BASE_URL}/", fee_link)) if fee_link else _no_structure(),
+    )
+
     payments: list[dict[str, str]] = []
     for html in payment_pages:
-        soup = BeautifulSoup(html, "html.parser")
-        for table in soup.find_all("table"):
+        for table in make_soup(html).find_all("table"):
             _, rows = parse_generic_table(table)
-            payments.extend(rows)
-
-    # Locate dynamic encrypted My SEM Fee Structure link
-    fee_structure_tables: list[dict[str, Any]] = []
-    sem_fee_href = ""
-    for link in sidebar_links:
-        if "student_fee_dues" in link["href"] or "sem fee structure" in link["label"].lower():
-            sem_fee_href = link["href"]
-            break
-
-    if sem_fee_href:
-        try:
-            struct_res = await client.get(urljoin(f"{KLERP_BASE_URL}/", sem_fee_href))
-            soup = BeautifulSoup(struct_res.text, "html.parser")
-            for idx, table in enumerate(soup.find_all("table")):
-                headers, rows = parse_generic_table(table)
-                if rows:
-                    caption = ""
-                    prev_heading = table.find_previous(["h3", "h4", "h5", "div"])
-                    if prev_heading:
-                        caption = clean_text(prev_heading.get_text())[:80]
-                    fee_structure_tables.append(
-                        {"title": caption or f"Fee Table {idx + 1}", "headers": headers, "rows": rows}
-                    )
-        except Exception:
-            pass
-
-    # Parse Dues & Fines
-    dues_dict: dict[str, str] = {}
-    if dues_html:
-        soup_d = BeautifulSoup(dues_html, "html.parser")
-        tables_d = soup_d.find_all("table")
-        if tables_d:
-            headers_d = [clean_text(th.get_text()) for th in tables_d[0].find_all(["th", "td"])]
-            rows_d = tables_d[0].find_all("tr")
-            if len(rows_d) > 1:
-                vals_d = [clean_text(td.get_text()) for td in rows_d[1].find_all("td")]
-                for h, v in zip(headers_d, vals_d):
-                    if h and v and not h.startswith("#"):
-                        dues_dict[h] = v
+            payments.extend(_named_columns(r) for r in rows)
 
     return {
         "payments": payments,
-        "dues": dues_dict,
-        "sem_fee_structure": fee_structure_tables,
+        "dues": parse_dues_summary(dues_html) if dues_html is not None else {},
+        "sem_fee_structure": parse_fee_structure(structure_html) if structure_html is not None else [],
+        "partial": not payment_pages.complete or dues_html is None or structure_html is None,
     }
 
 
@@ -134,18 +144,18 @@ async def fetch_global_fee_catalog(client) -> dict[str, Any]:
     Discover all PAY - * sidebar links dynamically and concurrently extract every
     'Payment For' dropdown item + price (read-only; never submits payment orders).
     """
-    home_res = await client.get(MY_PAYMENTS_URL)
-    sidebar_links = extract_sidebar_links(home_res.text)
+    sidebar_links = extract_sidebar_links(await get_page(client, MY_PAYMENTS_URL))
+    failed: list[str] = []
 
     pay_links = [
         link for link in sidebar_links
-        if link["label"].upper().startswith("PAY -") or "idesc=" in link["href"]
+        if re.match(r"\W*PAY\s*-", link["label"], re.IGNORECASE) or "idesc=" in link["href"]
     ]
 
     sem = asyncio.Semaphore(6)
 
     async def _scan_module(link: dict[str, str]) -> list[dict[str, Any]]:
-        category = re.sub(r"^PAY\s*-\s*", "", link["label"], flags=re.IGNORECASE).strip() or "Other"
+        category = re.sub(r"^\W*PAY\s*-\s*", "", link["label"], flags=re.IGNORECASE).strip() or "Other"
         async with sem:
             try:
                 res = await client.get(urljoin(f"{KLERP_BASE_URL}/", link["href"]))
@@ -154,7 +164,7 @@ async def fetch_global_fee_catalog(client) -> dict[str, Any]:
                     return items
 
                 # Handle DepDrop (e.g. Tuition Fee uses getchild_details + getchild_isvariable)
-                soup = BeautifulSoup(res.text, "html.parser")
+                soup = make_soup(res.text)
                 csrf = extract_csrf(res.text)
                 parent_sel = soup.find("select", {"id": "catid-1"}) or soup.find("select")
                 if not parent_sel:
@@ -195,7 +205,10 @@ async def fetch_global_fee_catalog(client) -> dict[str, Any]:
                                     pass
                             dep_items.append(parsed)
                 return dep_items
+            except HTTPException:
+                raise
             except Exception:
+                failed.append(category)
                 return []
 
     batches = await asyncio.gather(*[_scan_module(l) for l in pay_links])
@@ -209,4 +222,4 @@ async def fetch_global_fee_catalog(client) -> dict[str, Any]:
                 catalog.append(item)
 
     categories = sorted({item["category"] for item in catalog})
-    return {"catalog": catalog, "categories": categories}
+    return {"catalog": catalog, "categories": categories, "partial": bool(failed) or not catalog}

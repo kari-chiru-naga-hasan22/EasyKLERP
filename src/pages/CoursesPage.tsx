@@ -104,6 +104,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
               course.evaluation_plan?.internal_max && course.evaluation_plan.internal_max > 0
                 ? course.evaluation_plan.internal_max
                 : course.max_weighted;
+            const hasMarks = course.components.some((c) => c.posted);
             const pct =
               officialIntMax > 0
                 ? Math.round((course.total_weighted / officialIntMax) * 100)
@@ -148,8 +149,14 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                         Summed Internals
                       </span>
                       <span className={`font-mono font-semibold text-ink-primary tabular-nums ${privacyBlur ? "privacy-blur" : ""}`}>
-                        {course.total_weighted.toFixed(1)} / {officialIntMax.toFixed(0)}{" "}
-                        <span className="text-emerald">({pct}%)</span>
+                        {hasMarks ? (
+                          <>
+                            {course.total_weighted.toFixed(1)} / {officialIntMax.toFixed(0)}{" "}
+                            <span className="text-emerald">({pct}%)</span>
+                          </>
+                        ) : (
+                          "Not posted yet"
+                        )}
                       </span>
                     </div>
 
@@ -214,12 +221,20 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                                 </span>
                               </div>
                               <span className="font-mono text-brass tabular-nums shrink-0">
-                                {comp.weighted_marks.toFixed(2)} / {comp.weight} wt
+                                {comp.load_failed
+                                  ? "Could not be loaded"
+                                  : comp.posted
+                                    ? `${comp.weighted_marks.toFixed(2)} / ${comp.weight} wt`
+                                    : "Not posted yet"}
                               </span>
                             </div>
                             <div className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px] text-ink-muted tabular-nums">
                               <span>
-                                Raw: {comp.total_marks} / {comp.max_marks}
+                                {comp.absent
+                                  ? "Absent"
+                                  : comp.posted
+                                    ? `Raw: ${comp.total_marks} / ${comp.max_marks}`
+                                    : `Out of ${comp.max_marks}`}
                               </span>
                               {(comp.max_marks_source === "handout" || comp.weightage_source === "handout" || comp.source === "handout") ? (
                                 <span
