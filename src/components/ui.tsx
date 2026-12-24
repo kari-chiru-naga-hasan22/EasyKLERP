@@ -103,8 +103,8 @@ export function Segmented<T extends string>({
           className={cx(
             "min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm transition-colors md:min-h-[32px]",
             value === o.id
-              ? "bg-ink-primary font-medium text-canvas"
-              : "text-ink-secondary hover:text-ink-primary"
+              ? "bg-accent font-medium text-accent-fg"
+              : "text-ink-secondary hover:text-accent"
           )}
         >
           {o.label}
@@ -282,7 +282,7 @@ export const Meter: React.FC<{ value: number | null; status: AttendanceStatus; a
           ? "No class counted yet"
           : `${value} percent${lost ? `, ${after} percent after skipping` : ""}. Marks at 75 and 85.`
       }
-      className={cx("relative h-2.5 w-full", STATUS_TEXT[status], className)}
+      className={cx("relative h-2.5 w-full", status === "safe" ? "text-accent" : STATUS_TEXT[status], className)}
     >
       <div className="absolute inset-0 flex overflow-hidden rounded-full bg-surface-2">
         <div className="h-full bg-current transition-[width] duration-200" style={{ width: `${shown - lost}%` }} />
@@ -359,7 +359,7 @@ export const Figure: React.FC<{ label: string; tone?: AttendanceStatus; note?: R
 }) => (
   <div className="min-w-0">
     <dt className="text-xs text-ink-secondary">{label}</dt>
-    <dd className={cx("figure mt-0.5 text-2xl", tone ? STATUS_TEXT[tone] : "text-ink-primary")}>{children}</dd>
+    <dd className={cx("figure mt-0.5 text-2xl", tone ? (tone === "safe" ? "text-accent" : STATUS_TEXT[tone]) : "text-ink-primary")}>{children}</dd>
     {note && <dd className="text-xs text-ink-secondary">{note}</dd>}
   </div>
 );

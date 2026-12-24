@@ -27,7 +27,8 @@
       (function () {
         try {
           var t = localStorage.getItem("easyklerp_theme_v2");
-          var theme = t === "dark" ? "dark" : "light";
+          var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = t === "dark" || t === "light" ? t : prefersDark ? "dark" : "light";
           document.documentElement.setAttribute("data-theme", theme);
           document.documentElement.classList.toggle("dark", theme === "dark");
         } catch (e) {}

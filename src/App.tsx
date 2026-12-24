@@ -197,17 +197,12 @@ export const App: React.FC = () => {
     setTheme(next);
   };
   const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
-  // The dark page has one look. The chosen colour is kept for when the student goes back to light.
-  const look: Look = theme === "dark" ? "dark" : accentId;
-  const paletteId = theme === "dark" ? STUDIO_ACCENTS[0].id : accentId;
+  // Keep the chosen colour active in both light and dark modes.
+  const look: Look = accentId;
+  const paletteId = accentId;
   const chooseLook = (next: Look) => {
-    const mode = next === "dark" ? "dark" : "light";
-    saveTheme(mode);
-    setTheme(mode);
-    if (next !== "dark") {
-      saveStudioAccent(next);
-      setAccentId(next);
-    }
+    saveStudioAccent(next);
+    setAccentId(next);
   };
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
@@ -1000,6 +995,8 @@ export const App: React.FC = () => {
         refreshing={refreshing || moduleLoading}
         onRefresh={handleRefresh}
         onLogout={() => void handleLogout()}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         look={look}
         onChangeLook={chooseLook}
         onOpenCommandPalette={() => setCmdOpen(true)}

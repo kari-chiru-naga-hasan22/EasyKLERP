@@ -30,7 +30,7 @@ interface AttendancePageProps {
 }
 
 const MODES: { id: TcbrMode; label: string; desc: string }[] = [
-  { id: "official", label: "Like the ERP", desc: "Cancelled classes (TCBR) are taken out only where the ERP marks the date as final." },
+  { id: "official", label: "Live from ERP", desc: "Cancelled classes (TCBR) are subtracted only when the ERP's FR Date is marked active (Y)." },
   { id: "all_tcbr", label: "Without cancelled", desc: "All cancelled classes (TCBR) are taken out." },
   { id: "raw", label: "All classes", desc: "Every class counts, cancelled ones (TCBR) too." },
 ];

@@ -1,20 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Award, Bell, BookMarked, BookOpen, CheckSquare, Clock, CreditCard, FileText, Home, Menu,
-  MessageSquare, RefreshCw, Search, Settings, Ticket, User,
+  MessageSquare, Moon, RefreshCw, Search, Send, Settings, Sun, Ticket, User,
 } from "lucide-react";
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
+import { MalAvatarPicker } from "@/components/MalAvatarPicker";
 import { useOnlineStatus } from "@/components/OfflineBanner";
-import { PicturePicker } from "@/components/PicturePicker";
 import { Button, Dialog, Field, IconButton, inputClass, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { formatRelativeTime } from "@/lib/cache";
+import { saveAvatar } from "@/lib/malAvatars";
 import { studentYears } from "@/lib/terms";
 import { readableName } from "@/lib/text";
-import { LOOKS, type Look } from "@/lib/themes";
+import { LOOKS, type Look, type ThemeMode } from "@/lib/themes";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 interface AppShellProps {
@@ -33,6 +34,8 @@ interface AppShellProps {
   refreshing: boolean;
   onRefresh: () => void;
   onLogout: () => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   look: Look;
   onChangeLook: (look: Look) => void;
   onOpenCommandPalette: () => void;
@@ -48,7 +51,7 @@ const NAV: { id: NavRoute; label: string; icon: React.ElementType }[] = [
   { id: "attendance", label: "Attendance", icon: CheckSquare },
   { id: "timetable", label: "Timetable", icon: Clock },
   { id: "cgpa", label: "CGPA", icon: Award },
-  { id: "courses", label: "Courses and marks", icon: BookOpen },
+  { id: "courses", label: "Courses and internal", icon: BookOpen },
   { id: "exams", label: "Exams", icon: FileText },
   { id: "hallticket", label: "Hall ticket", icon: Ticket },
   { id: "fees", label: "Fees", icon: CreditCard },
@@ -152,7 +155,35 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   const settings = (
     <div className="space-y-4">
-      {profile && <PicturePicker profile={profile} />}
+  const settings = (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm">Appearance</p>
+        <div className="inline-flex rounded-full border border-hairline-strong bg-surface-2 p-0.5">
+          <button
+            type="button"
+            aria-pressed={props.theme === "light"}
+            onClick={() => props.theme !== "light" && props.onToggleTheme()}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
+              props.theme === "light" ? "bg-accent text-accent-fg" : "text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            <Sun className="h-3.5 w-3.5" aria-hidden />
+            Light
+          </button>
+          <button
+            type="button"
+            aria-pressed={props.theme === "dark"}
+            onClick={() => props.theme !== "dark" && props.onToggleTheme()}
+            className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors ${
+              props.theme === "dark" ? "bg-accent text-accent-fg" : "text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            <Moon className="h-3.5 w-3.5" aria-hidden />
+            Dark
+          </button>
+        </div>
+      </div>
       <div>
         <p className="text-sm">Colour</p>
         <div className="mt-2 grid grid-cols-2 gap-2">
@@ -162,8 +193,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               type="button"
               aria-pressed={props.look === look.id}
               onClick={() => props.onChangeLook(look.id)}
-              className={`flex min-h-[44px] items-center gap-2.5 rounded-full border px-3.5 text-sm ${
-                props.look === look.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
+              className={`flex min-h-[44px] items-center gap-2.5 rounded-full border px-3.5 text-sm transition-colors ${
+                props.look === look.id ? "border-accent bg-accent/10 font-semibold text-accent" : "border-hairline-strong text-ink-secondary hover:text-ink-primary"
               }`}
             >
               <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
@@ -172,12 +203,36 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           ))}
         </div>
       </div>
+      <MalAvatarPicker />
       <Switch
         label="Hide marks and personal details"
         hint="Shift + P"
         checked={privacyBlur}
         onChange={togglePrivacyBlur}
       />
+      <div className="border-t border-hairline pt-3">
+        <Button
+          look="quiet"
+          className="w-full !justify-center !text-xs text-ink-secondary hover:text-status-danger"
+          onClick={() => {
+            saveAvatar(null);
+            props.onChangeLook("blue");
+            try {
+              localStorage.removeItem("easyklerp_theme_v2");
+            } catch {
+              // Ignore
+            }
+            const prefersDark =
+              typeof window !== "undefined" &&
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches;
+            const target = prefersDark ? "dark" : "light";
+            if (props.theme !== target) props.onToggleTheme();
+          }}
+        >
+          Reset to default
+        </Button>
+      </div>
     </div>
   );
 
@@ -215,8 +270,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               onFocus={() => prefetch(id)}
               className={`flex min-h-[40px] w-full items-center gap-3 rounded-full px-4 text-left text-sm transition-colors ${
                 route === id
-                  ? "bg-ink-primary font-medium text-canvas"
-                  : "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
+                  ? "bg-accent font-medium text-accent-fg"
+                  : "text-ink-secondary hover:bg-surface-2 hover:text-accent"
               }`}
             >
               <Icon className={"h-[18px] w-[18px] shrink-0"} aria-hidden />
@@ -225,7 +280,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           ))}
         </nav>
         <div className="space-y-2 p-3">
-          <div role="group" aria-label="Colour" className="flex gap-1 pb-1">
+          <div role="group" aria-label="Colour" className="flex items-center gap-1 pb-1">
             {LOOKS.map((look) => (
               <button
                 key={look.id}
@@ -235,12 +290,21 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
                 aria-pressed={props.look === look.id}
                 onClick={() => props.onChangeLook(look.id)}
                 className={`grid h-9 w-9 place-items-center rounded-full border-2 ${
-                  props.look === look.id ? "border-ink-primary" : "border-transparent hover:border-hairline-strong"
+                  props.look === look.id ? "border-accent" : "border-transparent hover:border-hairline-strong"
                 }`}
               >
                 <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
               </button>
             ))}
+            <button
+              type="button"
+              onClick={props.onToggleTheme}
+              title={props.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={props.theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              className="ml-auto grid h-9 w-9 place-items-center rounded-full border border-hairline-strong text-ink-secondary hover:border-accent hover:text-accent transition-colors"
+            >
+              {props.theme === "dark" ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
+            </button>
           </div>
           {profile && (
             <div className="px-2 text-sm">
@@ -268,7 +332,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           <p className="ml-auto hidden px-2 text-xs text-ink-secondary sm:block" role="status">
             {demoMode ? "Demo data" : synced}
           </p>
-          <div className="ml-auto flex sm:ml-0">
+          <div className="ml-auto flex items-center gap-1 sm:ml-0">
             <IconButton label="Search (Ctrl K)" onClick={props.onOpenCommandPalette}>
               <Search className="h-5 w-5" />
             </IconButton>
@@ -280,6 +344,18 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               <Bell className="h-5 w-5" />
               {changes.length > 0 && <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-accent" />}
             </IconButton>
+            {props.onOpenTelegram && (
+              <button
+                type="button"
+                onClick={props.onOpenTelegram}
+                aria-label="Telegram alerts"
+                title="Telegram alerts"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-hairline-strong bg-surface-1 px-3 text-xs font-medium text-ink-primary transition-colors hover:border-accent hover:text-accent md:h-[36px]"
+              >
+                <Send className="h-3.5 w-3.5 text-accent" aria-hidden />
+                <span className="hidden sm:inline">Alerts</span>
+              </button>
+            )}
             <IconButton label="Refresh from the ERP" disabled={refreshing || !isOnline} onClick={props.onRefresh}>
               <RefreshCw className={`h-5 w-5 ${refreshing ? "animate-spin" : ""}`} />
             </IconButton>
@@ -315,8 +391,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
             type="button"
             aria-current={route === id ? "page" : undefined}
             onClick={() => onNavigate(id)}
-            className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] ${
-              route === id ? "bg-ink-primary font-medium text-canvas" : "text-ink-secondary"
+            className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] transition-colors ${
+              route === id ? "bg-accent font-medium text-accent-fg" : "text-ink-secondary"
             }`}
           >
             <Icon className="h-5 w-5" aria-hidden />
@@ -326,8 +402,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         <button
           type="button"
           onClick={() => setSheet("more")}
-          className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] ${
-            MORE_ITEMS.some((i) => i.id === route) ? "bg-ink-primary font-medium text-canvas" : "text-ink-secondary"
+          className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] transition-colors ${
+            MORE_ITEMS.some((i) => i.id === route) ? "bg-accent font-medium text-accent-fg" : "text-ink-secondary"
           }`}
         >
           <Menu className="h-5 w-5" aria-hidden />
