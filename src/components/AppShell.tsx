@@ -6,6 +6,7 @@ import {
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { useOnlineStatus } from "@/components/OfflineBanner";
+import { PicturePicker } from "@/components/PicturePicker";
 import { Button, Dialog, Field, IconButton, inputClass, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
@@ -150,7 +151,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   };
 
   const settings = (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {profile && <PicturePicker profile={profile} />}
       <div>
         <p className="text-sm">Colour</p>
         <div className="mt-2 grid grid-cols-2 gap-2">
