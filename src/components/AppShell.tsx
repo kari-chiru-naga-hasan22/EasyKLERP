@@ -175,7 +175,10 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
                 props.accentId === accent.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
               }`}
             >
-              <span className="h-4 w-4 rounded-full" style={{ backgroundColor: accent[props.theme].hex }} />
+              <span
+                className="h-5 w-5 rounded-full border-[5px]"
+                style={{ backgroundColor: accent[props.theme].hex, borderColor: accent[props.theme].canvas }}
+              />
               {accent.name}
             </button>
           ))}
@@ -280,7 +283,11 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           </div>
         )}
         <ErpStatusBanner lastSynced={lastSynced} />
-        <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:pb-10 lg:pt-8">
+        <main
+          className={`mx-auto w-full flex-1 px-4 pb-28 pt-5 md:px-6 lg:pb-10 lg:pt-8 ${
+            route === "timetable" ? "max-w-[1320px]" : "max-w-[1080px]"
+          }`}
+        >
           {props.children}
         </main>
       </div>

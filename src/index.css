@@ -4,16 +4,16 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: 20 33 28;
-  --bg-surface-1: 27 43 36;
-  --bg-surface-2: 37 56 47;
-  --border-hairline: rgb(236 242 238 / 0.1);
-  --border-strong: rgb(236 242 238 / 0.24);
-  --text-primary: 236 242 238;
-  --text-secondary: 177 192 184;
-  --text-muted: 143 160 151;
-  --accent-primary: 84 203 146;
-  --accent-fg: 12 23 18;
+  --bg-canvas: 21 26 43;
+  --bg-surface-1: 30 37 57;
+  --bg-surface-2: 44 53 80;
+  --border-hairline: rgb(238 241 250 / 0.11);
+  --border-strong: rgb(238 241 250 / 0.25);
+  --text-primary: 238 241 250;
+  --text-secondary: 181 190 214;
+  --text-muted: 150 161 190;
+  --accent-primary: 157 185 255;
+  --accent-fg: 16 26 56;
   --status-safe: 84 203 146;
   --status-warn: 242 185 80;
   --status-danger: 255 142 126;
@@ -21,17 +21,17 @@
 }
 
 [data-theme="light"] {
-  --bg-canvas: 243 246 244;
+  --bg-canvas: 242 245 252;
   --bg-surface-1: 255 255 255;
-  --bg-surface-2: 233 238 235;
-  --border-hairline: rgb(20 32 27 / 0.12);
-  --border-strong: rgb(20 32 27 / 0.28);
-  --text-primary: 20 32 27;
-  --text-secondary: 74 88 81;
-  --text-muted: 94 109 101;
-  --accent-primary: 14 122 79;
+  --bg-surface-2: 228 234 247;
+  --border-hairline: rgb(24 32 58 / 0.12);
+  --border-strong: rgb(24 32 58 / 0.28);
+  --text-primary: 24 32 58;
+  --text-secondary: 72 83 111;
+  --text-muted: 91 102 131;
+  --accent-primary: 43 82 196;
   --accent-fg: 255 255 255;
-  --status-safe: 14 122 79;
+  --status-safe: 11 112 71;
   --status-warn: 143 86 0;
   --status-danger: 190 50 38;
   color-scheme: light;
@@ -56,6 +56,30 @@
 
   h1:focus-visible {
     outline: none;
+  }
+
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    border: 1.5px solid rgb(var(--text-muted));
+    border-radius: 5px;
+    background: transparent;
+  }
+
+  input[type="checkbox"]:checked {
+    border-color: rgb(var(--accent-primary));
+    background: rgb(var(--accent-primary));
+  }
+
+  input[type="checkbox"]:checked::before {
+    content: "";
+    width: 5px;
+    height: 10px;
+    margin-top: -2px;
+    border: solid rgb(var(--accent-fg));
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
   }
 
   dialog {
@@ -83,6 +107,12 @@
     font-weight: 650;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.01em;
+  }
+
+  /* An accent wash that hides what is behind it */
+  .tint-accent {
+    background-color: rgb(var(--bg-surface-1));
+    background-image: linear-gradient(rgb(var(--accent-primary) / 0.15), rgb(var(--accent-primary) / 0.15));
   }
 
   .meter-skip {

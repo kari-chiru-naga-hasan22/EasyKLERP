@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
+import { WeekGrid } from "@/components/WeekGrid";
 import { Button, PageTitle, Panel, Segmented, STATUS_TEXT } from "@/components/ui";
 import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
 import { hasClasses } from "@/lib/attendanceMath";
 import { downloadTimetableIcs } from "@/lib/icsExport";
 import { inferSlotLtps } from "@/lib/morningTriage";
-import { compareSlots, formatSlotTime, resolveLiveOrNextClass } from "@/lib/periodTimings";
+import { compareSlots, formatSlotTime, getSlotTimeRange, resolveLiveOrNextClass } from "@/lib/periodTimings";
 import { classTypeName, plural, readableName } from "@/lib/text";
 import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, TcbrMode, TimetableResponse, TimetableSlot } from "@/lib/types";
@@ -29,6 +30,13 @@ const DAY_NAMES: Record<Day, string> = {
   FRI: "Friday",
   SAT: "Saturday",
 };
+/** "9:20 to 15:30", so a day can be judged at a glance. */
+function dayNote(slots: TimetableSlot[]): string | undefined {
+  const times = slots.map(getSlotTimeRange).filter((t) => t.startMin >= 0 && t.endMin >= 0);
+  if (times.length === 0) return undefined;
+  const last = times.reduce((a, b) => (b.endMin > a.endMin ? b : a));
+  return `${plural(slots.length, "class", "classes")}, ${times[0].startTime.replace(/^0/, "")} to ${last.endTime.replace(/^0/, "")}`;
+}
 const isDay = (value?: string): value is Day => DAYS.includes(value as Day);
 
 export const TimetablePage: React.FC<TimetablePageProps> = ({
@@ -55,27 +63,9 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
   const slotsOf = (d: Day) => [...(timetable.weekly[d] || [])].sort(compareSlots);
   const total = DAYS.reduce((sum, d) => sum + slotsOf(d).length, 0);
 
-  const entry = (slot: TimetableSlot, d: Day) => {
+  const percentOf = (slot: TimetableSlot) => {
     const m = bySubject.get(slot.course_code.trim().toUpperCase());
-    const isLive = d === today && live.state === "live" && live.slot === slot;
-    return (
-      <>
-        <p className="text-sm tabular-nums text-ink-secondary">
-          {formatSlotTime(slot)}
-          {isLive && <strong className="ml-2 text-accent">Now</strong>}
-        </p>
-        <p className="font-medium leading-snug [overflow-wrap:anywhere]">
-          {readableName(slot.course_name) || slot.course_code || slot.label}
-        </p>
-        <p className="text-sm text-ink-secondary">
-          {classTypeName(inferSlotLtps(slot))}
-          {slot.room && <span className="whitespace-nowrap">, room {slot.room}</span>}
-          {m && hasClasses(m) && (
-            <span className={`ml-2 font-medium ${STATUS_TEXT[m.status]}`}>{m.percentage}%</span>
-          )}
-        </p>
-      </>
-    );
+    return m && hasClasses(m) ? { value: m.percentage, tone: STATUS_TEXT[m.status] } : null;
   };
 
   return (
@@ -87,7 +77,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             setCopied(await copyToClipboard(formatTodayTimetableWhatsApp(timetable.today_day, timetable.today)))
           }
         >
-          {copied ? "Copied" : "Copy today for WhatsApp"}
+          {copied ? "Copied" : "Copy today"}
         </Button>
         <Button
           onClick={() =>
@@ -99,56 +89,66 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             )
           }
         >
-          Add to my calendar
+          Add to calendar
         </Button>
       </PageTitle>
 
-      <div className="space-y-4 lg:hidden">
+      <div className="space-y-4 xl:hidden">
         <Segmented
           label="Day"
           value={day}
           options={DAYS.map((d) => ({ id: d, label: DAY_NAMES[d].slice(0, 3) }))}
           onChange={setDay}
         />
-        <Panel flush title={`${DAY_NAMES[day]}${day === today ? ", today" : ""}`}>
+        <Panel flush title={`${DAY_NAMES[day]}${day === today ? ", today" : ""}`} note={dayNote(slotsOf(day))}>
           {slotsOf(day).length === 0 ? (
             <p className="border-t border-hairline px-4 py-6 text-sm text-ink-secondary">No classes.</p>
           ) : (
             <ul className="divide-y divide-hairline border-t border-hairline">
-              {slotsOf(day).map((slot, i) => (
-                <li key={i} className="px-4 py-3">
-                  {entry(slot, day)}
-                </li>
-              ))}
+              {slotsOf(day).map((slot, i) => {
+                const { startTime, endTime } = getSlotTimeRange(slot);
+                const percent = percentOf(slot);
+                const isLive = day === today && live.state === "live" && live.slot === slot;
+                return (
+                  <li key={i} className={`flex gap-4 px-4 py-4 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
+                    <p className="w-14 shrink-0 tabular-nums">
+                      {startTime ? (
+                        <>
+                          <span className="block font-semibold">{startTime.replace(/^0/, "")}</span>
+                          <span className="block text-sm text-ink-secondary">
+                            <span className="sr-only">to </span>
+                            {endTime.replace(/^0/, "")}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-sm text-ink-secondary">{formatSlotTime(slot)}</span>
+                      )}
+                    </p>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium [overflow-wrap:anywhere]">
+                        {readableName(slot.course_name) || slot.course_code || slot.label}
+                      </p>
+                      <p className="mt-0.5 text-sm text-ink-secondary">
+                        {isLive && <strong className="text-accent">Now, </strong>}
+                        {classTypeName(inferSlotLtps(slot))}
+                        {slot.room && `, room ${slot.room}`}
+                      </p>
+                    </div>
+                    {percent && <span className={`figure shrink-0 text-lg ${percent.tone}`}>{percent.value}%</span>}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Panel>
       </div>
 
-      <div className="hidden overflow-hidden rounded-xl border border-hairline bg-surface-1 lg:grid lg:grid-cols-6">
-        {DAYS.map((d) => (
-          <section
-            key={d}
-            aria-label={DAY_NAMES[d]}
-            className={`min-w-0 border-l border-hairline first:border-l-0 ${d === today ? "bg-surface-2/60" : ""}`}
-          >
-            <h2 className={`border-b px-3 py-3 font-semibold ${d === today ? "border-accent text-accent" : "border-hairline"}`}>
-              {DAY_NAMES[d]}
-            </h2>
-            {slotsOf(d).length === 0 ? (
-              <p className="px-3 py-3 text-sm text-ink-muted">No classes</p>
-            ) : (
-              <ul className="divide-y divide-hairline">
-                {slotsOf(d).map((slot, i) => (
-                  <li key={i} className="px-3 py-3">
-                    {entry(slot, d)}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ))}
-      </div>
+      <WeekGrid
+        className="hidden xl:block"
+        days={DAYS.map((d) => ({ key: d, name: DAY_NAMES[d], isToday: d === today, slots: slotsOf(d) }))}
+        liveSlot={(live.state === "live" && live.slot) || null}
+        percentOf={percentOf}
+      />
     </div>
   );
 };

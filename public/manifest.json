@@ -4,8 +4,8 @@
   "description": "Attendance, timetable, CGPA, exam seats and hall ticket for KL University students",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#14211C",
-  "theme_color": "#14211C",
+  "background_color": "#151A2B",
+  "theme_color": "#151A2B",
   "orientation": "portrait-primary",
   "icons": [
     {

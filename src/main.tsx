@@ -6,11 +6,15 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ErpHealthProvider } from "./context/ErpHealthContext";
 import { PrivacyProvider } from "./context/PrivacyContext";
 import { filterVercelAnalyticsEvent, isAdminPath } from "./lib/telemetry";
+import { applyStudioAccent, getSavedStudioAccent } from "./lib/themes";
 import "./index.css";
 
 const AdminPage = lazy(() =>
   import("./pages/AdminPage").then((m) => ({ default: m.AdminPage }))
 );
+
+// Before the first paint, so the page does not change colour while it opens
+applyStudioAccent(getSavedStudioAccent(), document.documentElement.dataset.theme === "light" ? "light" : "dark");
 
 const onAdminRoute = isAdminPath();
 

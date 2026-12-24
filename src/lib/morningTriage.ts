@@ -9,7 +9,8 @@ import type {
 } from "./types";
 
 export type TriageVerdict = "safe" | "condoned" | "must_attend" | "unmatched";
-export type SlotPostingState = "present" | "absent" | "not_posted" | null;
+/** "unknown": the register could not be read, which is not the same as nothing posted. */
+export type SlotPostingState = "present" | "absent" | "not_posted" | "unknown" | null;
 
 export interface TriageSlotItem {
   id: string;
@@ -99,7 +100,10 @@ export function resolveSlotPostingState(
     return { postingState: null, postingHoursLabel: "" };
   }
   const key = `${courseCode.trim().toUpperCase()}:${ltps.trim().toUpperCase()}`;
-  const entries = todayStatuses[key] || [];
+  const entries = todayStatuses[key];
+  if (!entries) {
+    return { postingState: isTodayAndStartedOrEnded ? "unknown" : null, postingHoursLabel: "" };
+  }
   const start = slot.period_start || 1;
   const end = Math.max(start, slot.period_end || start);
   const matching = entries.filter((e) => e.hour >= start && e.hour <= end);

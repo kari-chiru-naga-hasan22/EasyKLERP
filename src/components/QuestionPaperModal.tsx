@@ -18,6 +18,7 @@ import {
   Maximize2,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { PdfPages } from "./PdfPages";
 import type { QpPaperResponse } from "../lib/types";
 
 interface QuestionPaperModalProps {
@@ -348,11 +349,9 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
             )}
 
             {!loading && !error && paper?.pdf_url && (
-              <iframe
-                src={paper.pdf_url}
-                title={`Question paper, ${courseName}`}
-                className="h-full min-h-[70vh] w-full rounded-lg border border-hairline bg-white"
-              />
+              <div className="h-[72vh] overflow-hidden rounded-lg border border-hairline bg-surface-1 text-ink-primary">
+                <PdfPages url={paper.pdf_url} title={`Question paper, ${courseName}`} fileName={`${courseCode} question paper.pdf`} />
+              </div>
             )}
 
             {!loading && !error && paper && !paper.pdf_url && (
