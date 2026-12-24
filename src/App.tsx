@@ -827,6 +827,9 @@ export const App: React.FC = () => {
 
   const handleLogout = async () => {
     const wasDemo = demoMode;
+    if (!wasDemo) {
+      await api.logout().catch(() => {});
+    }
     resetSession();
     clearAllCache();
     setActiveCacheUser("");
@@ -835,9 +838,6 @@ export const App: React.FC = () => {
     setDemoMode(false);
     routeRef.current = "dashboard";
     setRoute("dashboard");
-    if (!wasDemo) {
-      await api.logout().catch(() => {});
-    }
   };
 
   const hasDataForRoute = (r: NavRoute): boolean => {
