@@ -19,14 +19,16 @@ const MAX_PX_PER_MIN = 1.4;
 const BELOW = 16;
 const COLUMNS = "grid grid-cols-[3.75rem_repeat(6,minmax(0,1fr))]";
 
-/** The height left on the screen from the top of the element to the bottom of the window. */
+/** The height left on the screen for the element, with what follows it (classes without a time) kept in view. */
 function useRoomBelow() {
   const ref = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
       if (!ref.current?.offsetParent) return; // Hidden on phones
-      setRoom(window.innerHeight - (ref.current.getBoundingClientRect().top + window.scrollY) - BELOW);
+      const grid = ref.current.getBoundingClientRect();
+      const end = ref.current.closest("[data-week]")?.getBoundingClientRect().bottom ?? grid.bottom;
+      setRoom(window.innerHeight - (grid.top + window.scrollY) - (end - grid.bottom) - BELOW);
     };
     measure();
     window.addEventListener("resize", measure);
@@ -98,7 +100,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
   };
 
   return (
-    <div className={className}>
+    <div data-week className={className}>
       <div>
         <div className={`${COLUMNS} border-b border-hairline`}>
           <span />
