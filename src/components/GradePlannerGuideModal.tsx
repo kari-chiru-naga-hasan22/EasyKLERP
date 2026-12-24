@@ -101,7 +101,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-6 "
+      className="!m-0 fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-0 sm:p-6 "
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -141,9 +141,9 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
 
         <div className="p-4 sm:p-6 space-y-6 text-xs leading-relaxed">
           {/* Section 1: Featured Callout — 10.00 vs 8.42 */}
-          <section className="rounded-xl border border-status-warn/40 bg-status-warn/10 p-4 sm:p-5 space-y-3.5">
+          <section className="rounded-xl border border-accent/40 bg-accent/10 p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center gap-2">
-              <Target className="h-4 w-4 text-status-warn shrink-0" />
+              <Target className="h-4 w-4 text-accent shrink-0" />
               <h3 className="text-sm sm:text-base font-bold text-ink-primary">
                 Why Can One Student&apos;s SGPA Reach 10.00 While Mine Caps at 8.42?
               </h3>
@@ -199,7 +199,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
                 </ul>
               </div>
               <div className="rounded-lg border border-hairline bg-canvas p-3 space-y-1.5">
-                <div className="tabular-nums text-xs font-bold text-status-warn">
+                <div className="tabular-nums text-xs font-bold text-accent">
                   What Happens Above Your Cap &amp; Manual Overrides
                 </div>
                 <p className="text-ink-secondary">
@@ -245,7 +245,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
                   key={item.step}
                   className="rounded-xl border border-hairline bg-canvas p-3.5 space-y-1"
                 >
-                  <div className="tabular-nums text-xs font-bold text-status-warn">STEP {item.step}</div>
+                  <div className="tabular-nums text-xs font-bold text-accent">STEP {item.step}</div>
                   <div className="text-xs font-bold text-ink-primary">{item.title}</div>
                   <p className="text-xs text-ink-secondary">{item.body}</p>
                 </div>
@@ -256,7 +256,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
           {/* Section 3: Every Column Explained */}
           <section className="space-y-2.5">
             <h3 className="text-sm font-bold text-ink-primary flex items-center gap-2">
-              <HelpCircle className="h-4 w-4 text-status-warn" />
+              <HelpCircle className="h-4 w-4 text-accent" />
               <span>Every Column Explained</span>
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -284,7 +284,7 @@ export const GradePlannerGuideModal: React.FC<GradePlannerGuideModalProps> = ({
                   key={item.name}
                   className="rounded-lg border border-hairline bg-canvas px-3.5 py-2.5 space-y-0.5"
                 >
-                  <div className="tabular-nums text-xs font-semibold text-status-warn">{item.name}</div>
+                  <div className="tabular-nums text-xs font-semibold text-accent">{item.name}</div>
                   <p className="text-xs text-ink-secondary">{item.desc}</p>
                 </div>
               ))}

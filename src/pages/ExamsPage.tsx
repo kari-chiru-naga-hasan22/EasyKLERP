@@ -335,7 +335,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
 
   if (loading && !exams) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         Loading exam section data...
       </div>
     );
@@ -345,7 +345,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Exams</h1>
+          <h1 className="display">Exams</h1>
         </div>
         <span className="text-xs text-ink-secondary">
           Seats, results, answer scripts and question papers
@@ -373,43 +373,30 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
 
           return (
             <div
-              className={`rounded-xl border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                isUpcoming
-                  ? "border-status-warn/40 bg-status-warn/10"
-                  : "border-hairline bg-surface-1"
+              className={`flex flex-col justify-between gap-6 rounded-2xl p-5 sm:flex-row sm:items-end md:p-8 ${
+                isUpcoming ? "slab" : "bg-surface-1"
               }`}
             >
               <div className="flex items-start gap-3">
-                <div
-                  className={`rounded-lg p-2.5 shrink-0 ${
-                    isUpcoming
-                      ? "bg-status-warn text-canvas"
-                      : "bg-surface-2 text-ink-secondary border border-hairline"
-                  }`}
-                >
-                  <MapPin className="h-5 w-5" />
-                </div>
                 <div>
                   <div
-                    className={`tabular-nums text-xs font-semibold ${
-                      isUpcoming ? "text-status-warn" : "text-ink-muted"
-                    }`}
+                    className="text-ink-secondary"
                   >
-                    {isUpcoming ? "Next exam" : "Last Exam Seating"}
+                    {isUpcoming ? "Next exam" : "Last exam"}
                   </div>
-                  <div className="mt-0.5 text-lg font-bold text-ink-primary">
+                  <div className="section-title mt-2 text-ink-primary">
                     {readableName(name) || code}
                   </div>
-                  <div className="mt-0.5 text-xs text-ink-secondary tabular-nums">
-                    {date} {slot ? `Slot: ${slot}` : ""} {type ? `(${type})` : ""}
+                  <div className="mt-2 text-sm text-ink-secondary tabular-nums">
+                    {date}{slot ? `, ${slot}` : ""}
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2.5 self-end sm:self-auto">
+              <div className="flex flex-wrap items-end justify-between gap-4 sm:flex-row-reverse">
                 <button
                   type="button"
                   onClick={() => handleCopyWa("seating-banner", formatSeatingWhatsApp(first))}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-2 tabular-nums text-xs text-ink-primary hover:border-accent/50 transition-all"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-hairline-strong px-4 text-sm text-ink-primary hover:bg-surface-2"
                   title="Copy seating details for WhatsApp"
                 >
                   {copiedWaKey === "seating-banner" ? (
@@ -420,14 +407,12 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   <span>{copiedWaKey === "seating-banner" ? "Copied!" : "WhatsApp"}</span>
                 </button>
                 <div
-                  className={`rounded-lg border px-4 py-2.5 text-right tabular-nums ${
-                    isUpcoming ? "border-status-warn/40 bg-canvas" : "border-hairline bg-surface-2"
-                  }`}
+                  className="tabular-nums sm:text-right"
                 >
                   <div className="text-xs text-ink-muted">
                     {type || "Allotted Room"}
                   </div>
-                  <div className="text-lg font-bold text-ink-primary tabular-nums">
+                  <div className="figure text-2xl text-ink-primary">
                     {room ? `Room ${room}` : "—"}
                     {seat ? `, Seat ${seat}` : ""}
                   </div>
@@ -438,14 +423,14 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         })()}
 
       {/* Animated 4-Tab Switcher */}
-      <div className="flex w-fit max-w-full overflow-x-auto rounded-xl border border-hairline bg-surface-1 p-1 gap-1 [&>button]:shrink-0">
+      <div className="flex w-fit max-w-full overflow-x-auto rounded-full bg-surface-2 p-1 gap-1 scroll-quiet [&>button]:shrink-0">
         {tabs.map((t) => {
           const active = tab === t.id;
           return (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+              className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors ${
                 active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
               }`}
             >
@@ -453,7 +438,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 <motion.span
                   layoutId="exam-tab-pill"
                   transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                  className="absolute inset-0 rounded-lg bg-accent"
+                  className="absolute inset-0 rounded-full bg-ink-primary"
                 />
               )}
               <span className="relative z-10">
@@ -468,7 +453,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
       {tab === "scripts" ? (
         <div className="space-y-4">
           {/* Answer Scripts Filter Controls */}
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs tabular-nums text-ink-muted mr-1">Filter Exam:</span>
               <button
@@ -509,7 +494,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
           </div>
 
           {/* Answer Scripts List */}
-          <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+          <div className="panel overflow-hidden">
             {filteredScripts.length === 0 ? (
               <div className="p-12 text-center space-y-2">
                 <FileText className="mx-auto h-8 w-8 text-ink-muted" />
@@ -568,7 +553,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                           </td>
 
                           <td className="px-4 py-3.5 tabular-nums">
-                            <span className="inline-flex items-center rounded-md border border-hairline bg-surface-2 px-2 py-0.5 text-xs font-semibold text-status-warn">
+                            <span className="inline-flex items-center rounded-md border border-hairline bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-primary">
                               {examTitle}
                             </span>
                             {term && (
@@ -594,7 +579,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   title="Apply Revaluation on official KLERP portal (Strictly read-only)"
-                                  className="inline-flex items-center gap-1 rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1.5 text-xs font-medium text-status-warn hover:bg-status-warn/20 transition-colors"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 py-1.5 text-xs font-medium text-accent hover:bg-accent/20 transition-colors"
                                 >
                                   <span>Reval</span>
                                   <ExternalLink className="h-3 w-3" />
@@ -639,11 +624,11 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         /* Question Papers Archive Tab */
         <div className="space-y-5">
           {/* Smart Filter Bar for QP Info */}
-          <div className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
+          <div className="panel p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
               <div>
                 <h3 className="text-base font-bold text-ink-primary flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-status-warn" />
+                  <BookOpen className="h-4 w-4 text-accent" />
                   <span>Student QP Info &amp; Paper Vault</span>
                 </h3>
                 <p className="text-xs text-ink-secondary mt-0.5">
@@ -656,7 +641,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 onClick={() => setHideUnassigned((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
                   hideUnassigned
-                    ? "bg-status-warn/15 text-status-warn border-status-warn/40"
+                    ? "bg-accent/15 text-accent border-accent/40"
                     : "bg-surface-2 text-ink-secondary border-hairline hover:text-ink-primary"
                 }`}
                 title="Toggle unassigned formative components (ALM, Tutorial, HA)"
@@ -676,7 +661,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 <select
                   value={qpYear}
                   onChange={(e) => setQpYear(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-status-warn/60 focus:outline-none"
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-accent/60 focus:outline-none"
                 >
                   {studentYears(qpOptions?.academic_years || termOptions?.academic_years || [], yearId, 0, qpYear).map((y) => (
                     <option key={y.id} value={y.id}>
@@ -694,7 +679,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 <select
                   value={qpSem}
                   onChange={(e) => setQpSem(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-status-warn/60 focus:outline-none"
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-accent/60 focus:outline-none"
                 >
                   {(qpOptions?.semesters || termOptions?.semesters || []).map((s) => (
                     <option key={s.id} value={s.id}>
@@ -712,7 +697,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 <select
                   value={qpExamType}
                   onChange={(e) => setQpExamType(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-status-warn/60 focus:outline-none"
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-accent/60 focus:outline-none"
                 >
                   {(qpOptions?.exam_types || [
                     { id: "1", label: "Regular" },
@@ -735,7 +720,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   value={qpCourseId}
                   onChange={(e) => setQpCourseId(e.target.value)}
                   disabled={qpCourses.length === 0}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-status-warn/60 focus:outline-none disabled:opacity-50"
+                  className="w-full rounded-lg border border-hairline bg-surface-2 px-3 py-2 text-xs tabular-nums text-ink-primary focus:border-accent/60 focus:outline-none disabled:opacity-50"
                 >
                   {qpCourses.length === 0 ? (
                     <option value="">No courses available</option>
@@ -754,14 +739,14 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
           {/* Question Papers List */}
           <div className="space-y-3">
             {qpLoading ? (
-              <div className="rounded-xl border border-hairline bg-surface-1 p-12 text-center space-y-3">
-                <div className="h-7 w-7 animate-spin rounded-full border-2 border-status-warn border-t-transparent mx-auto" />
+              <div className="panel p-12 text-center space-y-3">
+                <div className="h-7 w-7 animate-spin rounded-full border-2 border-accent border-t-transparent mx-auto" />
                 <div className="text-xs tabular-nums text-ink-secondary">
                   Fetching question papers for selected course...
                 </div>
               </div>
             ) : !qpList || qpList.components.length === 0 ? (
-              <div className="rounded-xl border border-hairline bg-surface-1 p-12 text-center space-y-2">
+              <div className="panel p-12 text-center space-y-2">
                 <FileText className="mx-auto h-8 w-8 text-ink-muted" />
                 <div className="text-sm font-medium text-ink-primary">No question papers listed</div>
                 <div className="text-xs text-ink-muted">
@@ -777,7 +762,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                       key={idx}
                       className={`rounded-xl border p-4 sm:p-5 transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                         comp.assigned
-                          ? "bg-surface-1 border-hairline hover:border-status-warn/40 shadow-sm"
+                          ? "bg-surface-1 border-hairline hover:border-accent/40 shadow-sm"
                           : "bg-surface-2/40 border-hairline/60 opacity-70"
                       }`}
                     >
@@ -793,7 +778,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                             {comp.mode}
                           </span>
                           {comp.set_no !== null && (
-                            <span className="rounded bg-status-warn/10 px-2 py-0.5 tabular-nums text-xs font-bold text-status-warn border border-status-warn/30">
+                            <span className="rounded bg-accent/10 px-2 py-0.5 tabular-nums text-xs font-bold text-accent border border-accent/30">
                               Set {comp.set_no}
                             </span>
                           )}
@@ -841,7 +826,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                                 setNo: comp.set_no,
                               })
                             }
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-status-warn/50 bg-status-warn/15 px-3.5 py-2 tabular-nums text-xs font-bold text-status-warn hover:bg-status-warn/25 hover:border-status-warn transition-colors shadow-sm"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 bg-accent/15 px-3.5 py-2 tabular-nums text-xs font-bold text-accent hover:bg-accent/25 hover:border-accent transition-colors shadow-sm"
                           >
                             <BookOpen className="h-4 w-4" />
                             <span>Open Question Paper</span>
@@ -863,7 +848,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         /* Dedicated End Exam Results Workspace */
         <div className="space-y-5">
           {/* Term Selector & Search Controls */}
-          <div className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
+          <div className="panel p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-hairline">
               <div>
                 <h3 className="text-base font-bold text-ink-primary flex items-center gap-2">
@@ -998,9 +983,9 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-status-warn/30 bg-status-warn/5 p-3">
-                  <div className="text-xs tabular-nums text-status-warn">Cumulative Points</div>
-                  <div className="mt-1 tabular-nums text-2xl font-bold text-status-warn">
+                <div className="rounded-lg border border-accent/30 bg-accent/5 p-3">
+                  <div className="text-xs tabular-nums text-accent">Cumulative Points</div>
+                  <div className="mt-1 tabular-nums text-2xl font-bold text-ink-primary">
                     {exams?.end_results_summary?.cumulative_points ?? "—"}
                   </div>
                 </div>
@@ -1022,7 +1007,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
                 {resultsSearch && (
                   <>
                     <span>•</span>
-                    <span className="text-status-warn">
+                    <span className="text-ink-primary">
                       Showing {filteredResults.length} of {exams.end_results.length}
                     </span>
                   </>
@@ -1033,7 +1018,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
 
           {/* Results Table or Empty Fallback */}
           {filteredResults.length === 0 ? (
-            <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-center space-y-4">
+            <div className="panel p-8 text-center space-y-4">
               <div className="flex justify-center">
                 <div className="rounded-full bg-surface-2 p-3 text-ink-muted">
                   <Award className="h-6 w-6" />
@@ -1065,7 +1050,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+            <div className="panel overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
@@ -1196,7 +1181,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
       ) : tab === "seating" ? (
         /* Clean Seating Room View with Search + Crisp Columns */
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-1 p-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 panel p-3.5">
             <div className="relative flex-1 max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
               <input
@@ -1215,7 +1200,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
             </div>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+          <div className="panel overflow-hidden">
             {filteredSeating.length === 0 ? (
               <div className="p-8 text-center text-xs text-ink-muted">
                 {sortedSeating.length === 0
@@ -1288,7 +1273,7 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
         </div>
       ) : (
         /* Generic Table Fallback */
-        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <div className="panel overflow-hidden">
           {rawRows.length === 0 ? (
             <div className="p-8 text-center text-xs text-ink-muted">
               No records found for this exam section tab.

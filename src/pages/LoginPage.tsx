@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
-import { Button, Field, IconButton, Notice, Switch } from "@/components/ui";
+import { Button, Field, IconButton, Meter, Notice, STATUS_TEXT, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { api, ApiError } from "@/lib/api";
 import { getKeepSignedIn, setKeepSignedIn } from "@/lib/cache";
@@ -14,6 +14,12 @@ interface LoginPageProps {
 
 const WRONG_CREDENTIALS = "Incorrect ERP username or password.";
 const OUTAGE_CODES = ["KLERP_TIMEOUT", "KLERP_UNAVAILABLE", "OFFLINE", "EASYKLERP_UNREACHABLE"];
+
+const EXAMPLE = [
+  { name: "Signals and Systems", now: 91, after: 88, status: "safe", advice: "Safe to skip" },
+  { name: "Object Oriented Programming", now: 86, after: 82, status: "warn", advice: "Below 85%" },
+  { name: "Embedded Design", now: 74, after: 71, status: "danger", advice: "Attend" },
+] as const;
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired = false }) => {
   const [username, setUsername] = useState("");
@@ -116,12 +122,36 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
   };
 
   return (
-    <main className="flex min-h-[100dvh] flex-col items-center justify-center bg-canvas px-4 py-8 text-ink-primary">
+    <main className="grid min-h-[100dvh] bg-canvas text-ink-primary lg:grid-cols-[1.15fr_1fr] lg:p-3">
+      <section className="slab flex flex-col justify-between gap-8 overflow-hidden rounded-b-2xl px-5 py-6 md:px-10 md:py-9 lg:rounded-2xl">
+        <h1 className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</h1>
+        <div aria-hidden className="sheet hidden w-full max-w-[420px] rotate-[-4deg] self-center rounded-2xl bg-surface-1 p-6 lg:block">
+          <p className="flex items-baseline justify-between">
+            <span className="text-xl font-medium tracking-[-0.02em]">Can I skip tomorrow?</span>
+            <span className="text-xs text-ink-secondary">Example</span>
+          </p>
+          {EXAMPLE.map((row) => (
+            <div key={row.name} className="mt-4 border-t border-hairline pt-4">
+              <p className="mb-2.5 flex justify-between gap-3 text-sm">
+                <span className="font-medium">{row.name}</span>
+                <span className={`shrink-0 font-medium ${STATUS_TEXT[row.status]}`}>{row.advice}</span>
+              </p>
+              <Meter value={row.now} after={row.after} status={row.status} />
+            </div>
+          ))}
+        </div>
+        <div>
+          <p className="display max-w-[11ch]">Know which class you can skip.</p>
+          <p className="mt-4 max-w-[46ch] text-ink-secondary">
+            Your KL University attendance, timetable, marks and exam seats in one place.
+          </p>
+        </div>
+      </section>
+
+      <div className="flex items-center justify-center px-5 py-10">
       <div className="w-full max-w-[400px]">
-        <h1 className="text-3xl font-semibold">EasyKLERP</h1>
-        <p className="mt-2 text-sm text-ink-secondary">
-          Your KL University attendance, timetable, marks and exam seats in one place. Sign in with your ERP account.
-        </p>
+        <h2 className="section-title">Sign in</h2>
+        <p className="mt-1.5 text-ink-secondary">Use your ERP account.</p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {sessionExpired && !problem && <Notice>Your ERP session ended. Sign in again to continue.</Notice>}
@@ -220,7 +250,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
             </div>
           )}
 
-          <Button type="submit" look="primary" className="w-full" disabled={submitting}>
+          <Button type="submit" look="primary" className="w-full md:min-h-[46px]" disabled={submitting}>
             {submitting ? (slowPending ? "The ERP is slow, still trying" : "Signing in") : "Sign in"}
           </Button>
         </form>
@@ -246,6 +276,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           <p>Not an official KL University website. Your sign-in is kept encrypted in this browser.</p>
           <MadeBySunnyBadge />
         </div>
+      </div>
       </div>
     </main>
   );

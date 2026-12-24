@@ -186,7 +186,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
   }[projection.status];
 
   return (
-    <div className="w-full rounded-xl border border-hairline bg-surface-1 overflow-hidden transition-all">
+    <div className="w-full panel overflow-hidden transition-all">
       {/* Toggle Bar */}
       <button
         type="button"
@@ -722,7 +722,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
           </div>
 
           {/* Live End-of-Semester Readout Bar (Full-Width 2-Part) */}
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="panel p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
             {/* Left: Projected Score & Status */}
             <div className="flex items-center gap-3">
               <div

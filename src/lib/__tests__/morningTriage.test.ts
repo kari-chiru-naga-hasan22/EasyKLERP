@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import { calculateSubjectModeMetrics } from "../attendanceMath";
 import {
   buildMorningTriagePlan,
+  resolveSlotPostingState,
   classifyTriageVerdict,
   simulateSelectedSlotsImpact,
 } from "../morningTriage";
-import type { AttendanceSubject, TimetableSlot } from "../types";
+import type { AttendanceSubject, TimetableSlot, TodayHourStatus } from "../types";
 
 function makeSubject(
   code: string,
@@ -148,5 +149,19 @@ describe("morningTriage", () => {
     expect(combined).toHaveLength(1);
     expect(combined[0].afterPct).toBe(82);
     expect(combined[0].status).toBe("warn");
+  });
+});
+
+describe("what is posted for today", () => {
+  const slot = { course_code: "24AB1", period_start: 3, period_end: 4, label: "" } as unknown as TimetableSlot;
+  const state = (statuses: Record<string, TodayHourStatus[] | null>) =>
+    resolveSlotPostingState(slot, "24AB1", "L", statuses, true).postingState;
+
+  it("tells an unreadable register apart from one without an entry", () => {
+    expect(state({ "24AB1:L": null })).toBe("unknown");
+    expect(state({})).toBe("unknown");
+    expect(state({ "24AB1:L": [] })).toBe("not_posted");
+    expect(state({ "24AB1:L": [{ hour: 3, status: "P" }] })).toBe("present");
+    expect(state({ "24AB1:L": [{ hour: 3, status: "P" }, { hour: 4, status: "A" }] })).toBe("absent");
   });
 });

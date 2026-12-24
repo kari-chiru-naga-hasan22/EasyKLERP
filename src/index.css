@@ -4,37 +4,85 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: 20 33 28;
-  --bg-surface-1: 27 43 36;
-  --bg-surface-2: 37 56 47;
-  --border-hairline: rgb(236 242 238 / 0.1);
-  --border-strong: rgb(236 242 238 / 0.24);
-  --text-primary: 236 242 238;
-  --text-secondary: 177 192 184;
-  --text-muted: 143 160 151;
-  --accent-primary: 84 203 146;
-  --accent-fg: 12 23 18;
+  --bg-canvas: 15 16 20;
+  --bg-surface-1: 23 24 29;
+  --bg-surface-2: 42 44 49;
+  --border-hairline: rgb(247 248 250 / 0.11);
+  --border-strong: rgb(247 248 250 / 0.25);
+  --text-primary: 247 248 250;
+  --text-secondary: 197 201 210;
+  --text-muted: 158 162 173;
+  --accent-primary: 151 160 255;
+  --accent-fg: 15 16 20;
   --status-safe: 84 203 146;
   --status-warn: 242 185 80;
   --status-danger: 255 142 126;
+  --slab-bg: 34 36 40;
+  --slab-raised: 54 56 61;
+  --slab-ink: 247 248 250;
+  --slab-soft: 197 201 210;
+  --slab-faint: 158 162 173;
+  --slab-accent: 151 160 255;
+  --slab-accent-fg: 15 16 20;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg-canvas: 243 246 244;
+  --bg-canvas: 238 240 243;
   --bg-surface-1: 255 255 255;
-  --bg-surface-2: 233 238 235;
-  --border-hairline: rgb(20 32 27 / 0.12);
-  --border-strong: rgb(20 32 27 / 0.28);
-  --text-primary: 20 32 27;
-  --text-secondary: 74 88 81;
-  --text-muted: 94 109 101;
-  --accent-primary: 14 122 79;
+  --bg-surface-2: 227 230 236;
+  --border-hairline: rgb(15 16 20 / 0.12);
+  --border-strong: rgb(15 16 20 / 0.28);
+  --text-primary: 15 16 20;
+  --text-secondary: 59 61 68;
+  --text-muted: 90 93 102;
+  --accent-primary: 43 59 255;
   --accent-fg: 255 255 255;
-  --status-safe: 14 122 79;
-  --status-warn: 143 86 0;
-  --status-danger: 190 50 38;
+  --status-safe: 10 105 66;
+  --status-warn: 134 80 0;
+  --status-danger: 184 42 32;
+  --slab-bg: 15 16 20;
+  --slab-raised: 42 44 49;
   color-scheme: light;
+}
+
+/* A black area with everything on it in dark colours, whatever the theme is */
+.slab {
+  --bg-canvas: var(--slab-bg);
+  --bg-surface-1: var(--slab-bg);
+  --bg-surface-2: var(--slab-raised);
+  --border-hairline: rgb(var(--slab-ink) / 0.14);
+  --border-strong: rgb(var(--slab-ink) / 0.32);
+  --text-primary: var(--slab-ink);
+  --text-secondary: var(--slab-soft);
+  --text-muted: var(--slab-faint);
+  --accent-primary: var(--slab-accent);
+  --accent-fg: var(--slab-accent-fg);
+  --status-safe: 84 203 146;
+  --status-warn: 242 185 80;
+  --status-danger: 255 142 126;
+  background-color: rgb(var(--slab-bg));
+  color: rgb(var(--slab-ink));
+  color-scheme: dark;
+}
+
+/* White paper, also in the dark theme */
+.sheet {
+  --bg-canvas: 238 240 243;
+  --bg-surface-1: 255 255 255;
+  --bg-surface-2: 227 230 236;
+  --border-hairline: rgb(15 16 20 / 0.12);
+  --border-strong: rgb(15 16 20 / 0.28);
+  --text-primary: 15 16 20;
+  --text-secondary: 59 61 68;
+  --text-muted: 90 93 102;
+  --accent-primary: var(--sheet-accent, 43 59 255);
+  --accent-fg: 255 255 255;
+  --status-safe: 10 105 66;
+  --status-warn: 134 80 0;
+  --status-danger: 184 42 32;
+  color-scheme: light;
+  color: rgb(var(--text-primary));
 }
 
 @layer base {
@@ -42,7 +90,7 @@
   body {
     background-color: rgb(var(--bg-canvas));
     color: rgb(var(--text-primary));
-    font-family: Archivo, system-ui, -apple-system, sans-serif;
+    font-family: "Inter Tight", system-ui, -apple-system, sans-serif;
   }
 
   * {
@@ -56,6 +104,30 @@
 
   h1:focus-visible {
     outline: none;
+  }
+
+  input[type="checkbox"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    border: 1.5px solid rgb(var(--text-muted));
+    border-radius: 5px;
+    background: transparent;
+  }
+
+  input[type="checkbox"]:checked {
+    border-color: rgb(var(--accent-primary));
+    background: rgb(var(--accent-primary));
+  }
+
+  input[type="checkbox"]:checked::before {
+    content: "";
+    width: 5px;
+    height: 10px;
+    margin-top: -2px;
+    border: solid rgb(var(--accent-fg));
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
   }
 
   dialog {
@@ -77,12 +149,59 @@
 }
 
 @layer components {
-  /* Big figures: slightly narrow, equal digit widths */
+  .display {
+    font-weight: 500;
+    font-size: clamp(2.5rem, 5.4vw, 4.25rem);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    word-spacing: 0.08em;
+    text-wrap: balance;
+  }
+
+  .section-title {
+    font-weight: 500;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    word-spacing: 0.05em;
+  }
+
+  /* Big figures: equal digit widths */
   .figure {
-    font-stretch: 87%;
-    font-weight: 650;
+    font-weight: 500;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.035em;
+  }
+
+  /* White on grey needs no line around it, black on black does */
+  .panel {
+    border: 1px solid transparent;
+    border-radius: 18px;
+    background-color: rgb(var(--bg-surface-1));
+  }
+
+  .dark .panel {
+    border-color: var(--border-hairline);
+  }
+
+  .id-card {
+    transform: rotate(4deg);
+    transform-origin: 50% 0;
+    transition: transform 0.6s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .id-card:hover {
+    transform: rotate(-2deg);
+  }
+
+  /* Tabs that can be swiped do not need a bar */
+  .scroll-quiet {
+    scrollbar-width: none;
+  }
+
+  /* Dates and times stay on one line, the table scrolls instead */
+  td.tabular-nums {
+    white-space: nowrap;
   }
 
   .meter-skip {

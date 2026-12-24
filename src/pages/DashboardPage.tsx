@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
+import { IdCard } from "@/components/IdCard";
 import { MorningTriageCard } from "@/components/MorningTriageCard";
 import { Button, Meter, Notice, PageTitle, Panel, STATUS_TEXT } from "@/components/ui";
 import { usePrivacy } from "@/context/PrivacyContext";
@@ -21,12 +22,14 @@ import type {
   ExamsResponse,
   FeesResponse,
   NavRoute,
+  ProfileSummary,
   TcbrMode,
   TimetableSlot,
   TodayAttendanceStatusResponse,
 } from "@/lib/types";
 
 interface DashboardPageProps {
+  profile?: ProfileSummary | null;
   subjects: AttendanceSubject[];
   tcbrMode: TcbrMode;
   weeklyTimetable?: Record<string, TimetableSlot[]>;
@@ -57,6 +60,7 @@ interface DashboardPageProps {
 const ORDER = { danger: 0, warn: 1, safe: 2, none: 3 };
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
+  profile,
   subjects,
   tcbrMode,
   weeklyTimetable,
@@ -162,10 +166,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 md:space-y-8">
       <PageTitle title={longDate(todayIso)}>
         {onToggleExamMode && (
-          <Button look="quiet" onClick={onToggleExamMode}>
+          <Button look="quiet" className="-ml-5 sm:ml-0" onClick={onToggleExamMode}>
             {examMode ? "Hide exam shortcuts" : "Show exam shortcuts"}
           </Button>
         )}
@@ -226,44 +230,57 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             todayStatuses={todayStatus?.statuses}
             checking={checkingTodayStatus}
             onRecheck={onRecheckTodayStatus}
+            aside={
+              profile && (
+                <IdCard
+                  className="-mt-2 mr-3"
+                  profile={profile}
+                  facts={cgpa ? [{ label: "CGPA", value: cgpa.overall_cgpa.toFixed(2) }] : []}
+                />
+              )
+            }
           />
 
-          <Panel
-            flush
-            title="Attendance"
-            note={summary}
-            action={<Button onClick={() => onNavigate("attendance")}>Plan and details</Button>}
-          >
-            <ul className="divide-y divide-hairline border-t border-hairline">
-              {sorted.map((s) => (
-                <li key={s.course_code} className="px-4 py-4 md:px-5">
-                  <div className="flex items-baseline justify-between gap-4">
-                    <span className="min-w-0 font-medium">{readableName(s.course_name) || s.course_code}</span>
-                    <span className={`figure shrink-0 text-2xl ${STATUS_TEXT[s.started ? s.m.status : "none"]}`}>
+          <section className="pt-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div>
+                <h2 className="section-title">Attendance</h2>
+                <p className="mt-1.5 max-w-[65ch] text-ink-secondary">{summary}</p>
+              </div>
+              <Button onClick={() => onNavigate("attendance")}>Plan and details</Button>
+            </div>
+            <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {sorted.map((s) => {
+                const status = s.started ? s.m.status : "none";
+                return (
+                  <li key={s.course_code} className="panel flex flex-col p-5">
+                    <p className="font-medium leading-snug">{readableName(s.course_name) || s.course_code}</p>
+                    <p className={`figure mt-auto pt-6 text-4xl ${STATUS_TEXT[status]}`}>
                       {s.started ? `${s.m.percentage}%` : "New"}
-                    </span>
-                  </div>
-                  <Meter className="mt-2" value={s.started ? s.m.percentage : null} status={s.started ? s.m.status : "none"} />
-                  <p className="mt-2 text-sm text-ink-secondary">{attendanceAdvice(s.m)}</p>
-                </li>
-              ))}
+                    </p>
+                    <Meter className="mt-3" value={s.started ? s.m.percentage : null} status={status} />
+                    <p className="mt-3 text-sm text-ink-secondary">{attendanceAdvice(s.m)}</p>
+                  </li>
+                );
+              })}
             </ul>
-          </Panel>
+          </section>
         </>
       )}
 
-      <Panel flush title="At a glance">
-        <ul className="divide-y divide-hairline border-t border-hairline">
+      <section className="pt-4">
+        <h2 className="section-title">At a glance</h2>
+        <ul className="mt-4 divide-y divide-hairline border-y border-hairline">
           {glance.map((g) => (
             <li key={g.id}>
               <button
                 type="button"
                 onClick={() => onNavigate(g.id)}
-                className="flex min-h-[56px] w-full items-center gap-4 px-4 py-3 text-left hover:bg-surface-2/50 md:px-5"
+                className="flex min-h-[56px] w-full items-center gap-4 py-4 text-left hover:text-accent"
               >
-                <span className="w-24 shrink-0 text-sm text-ink-secondary">{g.label}</span>
+                <span className="w-24 shrink-0 text-sm md:w-48 text-ink-secondary">{g.label}</span>
                 <span className={`min-w-0 flex-1 ${g.private ? blur : ""}`}>
-                  <span className="figure text-xl">{g.value}</span>
+                  <span className="figure text-2xl">{g.value}</span>
                   {g.note && <span className="block truncate text-sm text-ink-secondary">{g.note}</span>}
                 </span>
                 <ChevronRight className="h-5 w-5 shrink-0 text-ink-muted" aria-hidden />
@@ -275,9 +292,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate("counselling")}
-                className="flex w-full items-center gap-4 px-4 py-3 text-left hover:bg-surface-2/50 md:px-5"
+                className="flex w-full items-center gap-4 py-4 text-left hover:text-accent"
               >
-                <span className="w-24 shrink-0 text-sm text-ink-secondary">Counselling</span>
+                <span className="w-24 shrink-0 text-sm md:w-48 text-ink-secondary">Counselling</span>
                 <span className="min-w-0 flex-1 text-sm">
                   <span className="line-clamp-2">{note.Remarks || note.Category}</span>
                   <span className="text-ink-secondary">{note.Date}</span>
@@ -287,7 +304,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </li>
           )}
         </ul>
-      </Panel>
+      </section>
 
       {onOpenWrapped && subjects.length > 0 && (
         <Button className="w-full sm:w-auto" onClick={onOpenWrapped}>

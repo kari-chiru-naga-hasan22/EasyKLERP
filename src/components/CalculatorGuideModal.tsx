@@ -33,12 +33,12 @@ export const CalculatorGuideModal: React.FC<CalculatorGuideModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 "
+      className="!m-0 fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 "
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-hairline bg-surface-1 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+        className="relative w-full max-w-3xl max-h-[90vh] flex flex-col panel shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-hairline px-5 sm:px-6 py-4 bg-surface-2/60">

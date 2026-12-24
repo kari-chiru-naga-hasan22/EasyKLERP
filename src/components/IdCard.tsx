@@ -1,0 +1,53 @@
+import React, { useEffect, useState } from "react";
+import { usePrivacy } from "@/context/PrivacyContext";
+import type { ProfileSummary } from "@/lib/types";
+import { readableName } from "@/lib/text";
+
+interface IdCardProps {
+  profile: Pick<ProfileSummary, "name" | "university_id" | "program" | "photo_url">;
+  /** Short facts at the bottom, for example the CGPA. */
+  facts?: { label: string; value: React.ReactNode }[];
+  className?: string;
+}
+
+/** The student's own card, hanging from a strap. */
+export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className = "" }) => {
+  const { privacyBlur } = usePrivacy();
+  const [noPhoto, setNoPhoto] = useState(false);
+  const blur = privacyBlur ? "privacy-blur" : "";
+  const name = readableName(profile.name);
+  const initials = name.split(" ").filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+  useEffect(() => setNoPhoto(false), [profile.photo_url]);
+
+  return (
+    <div className={`id-card w-[208px] ${className}`}>
+      <div aria-hidden className="mx-auto -mt-6 h-20 w-4 bg-[repeating-linear-gradient(0deg,#5A5D66_0_7px,#3B3D44_7px_10px)]" />
+      <div aria-hidden className="relative z-10 mx-auto -mb-2 h-4 w-9 rounded-md bg-[#C5C9D2]" />
+      <div className="sheet overflow-hidden rounded-2xl bg-surface-1 shadow-[0_24px_48px_-16px_rgb(0_0_0/0.55)]">
+        <div className="flex h-14 items-end bg-accent px-4 pb-2.5 text-sm font-semibold text-accent-fg">EasyKLERP</div>
+        <div className="p-4">
+          <div className={`h-[76px] w-[64px] overflow-hidden rounded-lg bg-surface-2 ${blur}`}>
+            {profile.photo_url && !noPhoto ? (
+              <img src={profile.photo_url} alt="" onError={() => setNoPhoto(true)} className="h-full w-full object-cover" />
+            ) : (
+              <span className="flex h-full items-center justify-center text-2xl font-medium text-ink-secondary">{initials}</span>
+            )}
+          </div>
+          <p className="mt-3 line-clamp-2 text-xl font-medium leading-[1.1] tracking-[-0.03em]">{name}</p>
+          <p className={`mt-1 text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</p>
+          {facts.length > 0 && (
+            <dl className="mt-3 flex gap-5 border-t border-hairline pt-3">
+              {facts.map((f) => (
+                <div key={f.label}>
+                  <dt className="text-xs text-ink-secondary">{f.label}</dt>
+                  <dd className={`figure text-lg ${blur}`}>{f.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

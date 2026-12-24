@@ -6,7 +6,7 @@ const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boo
 
 const BUTTON_LOOKS = {
   primary: "bg-accent text-accent-fg hover:bg-accent/90",
-  secondary: "border border-hairline-strong bg-surface-1 text-ink-primary hover:bg-surface-2",
+  secondary: "border border-hairline-strong text-ink-primary hover:border-ink-primary hover:bg-ink-primary hover:text-canvas",
   quiet: "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary",
   danger: "border border-status-danger/50 text-status-danger hover:bg-status-danger/10",
 };
@@ -14,7 +14,7 @@ type ButtonLook = keyof typeof BUTTON_LOOKS;
 
 export const buttonClass = (look: ButtonLook = "secondary", extra = "") =>
   cx(
-    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[38px]",
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[38px]",
     BUTTON_LOOKS[look],
     extra
   );
@@ -35,7 +35,7 @@ export const IconButton: React.FC<IconButtonProps> = ({ label, className = "", .
     aria-label={label}
     title={label}
     className={cx(
-      "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:h-[38px] md:w-[38px]",
+      "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-surface-2 hover:text-ink-primary disabled:opacity-40 md:h-[38px] md:w-[38px]",
       className
     )}
     {...rest}
@@ -49,8 +49,8 @@ export const PageTitle: React.FC<{ title: string; note?: React.ReactNode; childr
 }) => (
   <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div className="min-w-0">
-      <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">{title}</h1>
-      {note && <p className="mt-1 max-w-prose text-sm text-ink-secondary">{note}</p>}
+      <h1 className="display text-ink-primary">{title}</h1>
+      {note && <p className="mt-3 max-w-prose text-base text-ink-secondary">{note}</p>}
     </div>
     {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
   </header>
@@ -67,11 +67,11 @@ export const Panel: React.FC<{
   className?: string;
   children: React.ReactNode;
 }> = ({ title, note, action, flush = false, id, className = "", children }) => (
-  <section id={id} className={cx("rounded-xl border border-hairline bg-surface-1", className)}>
+  <section id={id} className={cx("panel", className)}>
     {(title || action) && (
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-4 pt-4 md:px-5">
         <div className="min-w-0">
-          {title && <h2 className="text-lg font-semibold text-ink-primary">{title}</h2>}
+          {title && <h2 className="text-xl font-medium tracking-[-0.02em] text-ink-primary">{title}</h2>}
           {note && <p className="mt-0.5 text-sm text-ink-secondary">{note}</p>}
         </div>
         {action}
@@ -93,7 +93,7 @@ export function Segmented<T extends string>({
   onChange: (next: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-lg bg-surface-2 p-1">
+    <div role="group" aria-label={label} className="flex w-fit max-w-full gap-1 overflow-x-auto scroll-quiet rounded-full bg-surface-2 p-1">
       {options.map((o) => (
         <button
           key={o.id}
@@ -101,9 +101,9 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            "min-h-[38px] shrink-0 whitespace-nowrap rounded-md px-3 text-sm transition-colors md:min-h-[32px]",
+            "min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm transition-colors md:min-h-[32px]",
             value === o.id
-              ? "bg-surface-1 font-semibold text-ink-primary shadow-sm"
+              ? "bg-ink-primary font-medium text-canvas"
               : "text-ink-secondary hover:text-ink-primary"
           )}
         >
@@ -226,14 +226,14 @@ export const Dialog: React.FC<{
     >
       <div
         className={cx(
-          "flex flex-col overflow-hidden rounded-t-2xl border border-hairline bg-surface-1 md:rounded-xl",
+          "flex flex-col overflow-hidden rounded-t-2xl border border-hairline bg-surface-1 md:rounded-2xl",
           size === "full" ? "h-[96dvh] md:h-[94dvh]" : "max-h-[92dvh] md:max-h-[88dvh]",
           className
         )}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-hairline py-2 pl-4 pr-2 md:pl-5">
           <div className="min-w-0 py-1.5">
-            <h2 id={titleId} className="text-lg font-semibold">
+            <h2 id={titleId} className="text-xl font-medium tracking-[-0.02em]">
               {title}
             </h2>
             {note && <p className="text-sm text-ink-secondary">{note}</p>}
@@ -344,7 +344,7 @@ export const Empty: React.FC<{ title: string; children?: React.ReactNode; action
   action,
 }) => (
   <div className="px-4 py-8 md:px-5">
-    <p className="text-lg font-semibold text-ink-primary">{title}</p>
+    <p className="section-title text-ink-primary">{title}</p>
     {children && <div className="mt-1 max-w-prose text-sm text-ink-secondary">{children}</div>}
     {action && <div className="mt-4 flex flex-wrap gap-2">{action}</div>}
   </div>

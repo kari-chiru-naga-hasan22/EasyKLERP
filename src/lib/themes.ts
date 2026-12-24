@@ -1,8 +1,16 @@
-export type StudioAccentId = "carbon-moss" | "burnished-brass" | "lavender-dusk" | "crimson-slate";
+export type StudioAccentId = "blue" | "violet" | "red";
+export type ThemeMode = "dark" | "light";
 
-interface AccentTone {
+/** A colour choice sets the whole page, not only the buttons. */
+interface Tone {
+  canvas: string;
+  panel: string;
+  raised: string;
+  ink: string;
+  inkSoft: string;
+  inkFaint: string;
+  /** The accent. */
   hex: string;
-  rgb: string;
   /** Text on top of the accent. */
   fg: string;
 }
@@ -10,64 +18,137 @@ interface AccentTone {
 export interface StudioAccentPalette {
   id: StudioAccentId;
   name: string;
-  dark: AccentTone;
-  light: AccentTone;
+  dark: Tone;
+  light: Tone;
 }
 
+const tone = (canvas: string, panel: string, raised: string, ink: string, inkSoft: string, inkFaint: string, hex: string, fg: string): Tone => ({
+  canvas, panel, raised, ink, inkSoft, inkFaint, hex, fg,
+});
+
+// The first one is the default and has to match src/index.css
 export const STUDIO_ACCENTS: StudioAccentPalette[] = [
   {
-    id: "carbon-moss",
-    name: "Green",
-    dark: { hex: "#54CB92", rgb: "84 203 146", fg: "12 23 18" },
-    light: { hex: "#0E7A4F", rgb: "14 122 79", fg: "255 255 255" },
+    id: "blue",
+    name: "Blue",
+    dark: tone("#0F1014", "#17181D", "#2A2C31", "#F7F8FA", "#C5C9D2", "#9EA2AD", "#97A0FF", "#0F1014"),
+    light: tone("#EEF0F3", "#FFFFFF", "#E3E6EC", "#0F1014", "#3B3D44", "#5A5D66", "#2B3BFF", "#FFFFFF"),
   },
   {
-    id: "burnished-brass",
-    name: "Gold",
-    dark: { hex: "#DCC860", rgb: "220 200 96", fg: "12 23 18" },
-    light: { hex: "#6C6000", rgb: "108 96 0", fg: "255 255 255" },
+    id: "violet",
+    name: "Violet",
+    dark: tone("#110F17", "#1A1822", "#2D2A38", "#F8F7FB", "#CAC5D6", "#A49EB3", "#B79CFF", "#110F17"),
+    light: tone("#F1EFF5", "#FFFFFF", "#E8E4EF", "#120F1A", "#413C4D", "#5F596D", "#6D28D9", "#FFFFFF"),
   },
   {
-    id: "lavender-dusk",
-    name: "Lavender",
-    dark: { hex: "#C5B1FF", rgb: "197 177 255", fg: "12 23 18" },
-    light: { hex: "#6D49B0", rgb: "109 73 176", fg: "255 255 255" },
-  },
-  {
-    id: "crimson-slate",
-    name: "Rose",
-    dark: { hex: "#F5A3C0", rgb: "245 163 192", fg: "12 23 18" },
-    light: { hex: "#A33A66", rgb: "163 58 102", fg: "255 255 255" },
+    id: "red",
+    name: "Red",
+    dark: tone("#150F10", "#1F1819", "#33292B", "#FBF7F7", "#D8C8CA", "#B29EA1", "#FF8A94", "#150F10"),
+    light: tone("#F5EFF0", "#FFFFFF", "#EEE3E5", "#180F11", "#4A3B3E", "#68575A", "#C8102E", "#FFFFFF"),
   },
 ];
 
-const ACCENT_STORAGE_KEY = "easyklerp_studio_accent_v1";
-const CANVAS = { dark: "#14211C", light: "#F3F6F4" };
+const STORAGE_KEY = "easyklerp_colour_v2";
+const OLD_STORAGE_KEY = "easyklerp_studio_accent_v1";
+/** The old default was stored for everybody, so it does not count as a choice. */
+const OLD_CHOICES: Record<string, StudioAccentId> = {
+  "lavender-dusk": "violet",
+  "crimson-slate": "red",
+  rose: "red",
+};
+
+const isId = (raw: string | null): raw is StudioAccentId => STUDIO_ACCENTS.some((a) => a.id === raw);
 
 export function getSavedStudioAccent(): StudioAccentId {
   try {
-    const raw = localStorage.getItem(ACCENT_STORAGE_KEY);
-    if (raw && STUDIO_ACCENTS.some((a) => a.id === raw)) return raw as StudioAccentId;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (isId(raw)) return raw;
+    return OLD_CHOICES[raw || ""] || OLD_CHOICES[localStorage.getItem(OLD_STORAGE_KEY) || ""] || STUDIO_ACCENTS[0].id;
   } catch {
-    // Storage is blocked: use the default
+    return STUDIO_ACCENTS[0].id; // Storage is blocked
   }
-  return "carbon-moss";
 }
+
+export function saveStudioAccent(id: StudioAccentId): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, id);
+  } catch {
+    // Storage is blocked: the choice lasts for this visit
+  }
+}
+
+/** What a student picks from: one of the colours on a light page, or the dark page. */
+export type Look = StudioAccentId | "dark";
+
+export const LOOKS: { id: Look; name: string; swatch: string }[] = [
+  ...STUDIO_ACCENTS.map((a) => ({ id: a.id, name: a.name, swatch: a.light.hex })),
+  { id: "dark", name: "Dark", swatch: STUDIO_ACCENTS[0].dark.canvas },
+];
 
 export function getAccentPalette(id: StudioAccentId): StudioAccentPalette {
   return STUDIO_ACCENTS.find((a) => a.id === id) || STUDIO_ACCENTS[0];
 }
 
-export function applyStudioAccent(id: StudioAccentId, themeMode: "dark" | "light"): void {
-  const tone = getAccentPalette(id)[themeMode];
-  const root = document.documentElement;
-  root.style.setProperty("--accent-primary", tone.rgb);
-  root.style.setProperty("--accent-fg", tone.fg);
-  // The browser's own bar on phones follows the page
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", CANVAS[themeMode]);
+/** The black area of a page. In the dark theme the page is black already, so there it is a step lighter. */
+export function slabOf(palette: StudioAccentPalette, mode: ThemeMode): { bg: string; raised: string } {
+  const { canvas, raised, ink } = palette.dark;
+  return mode === "light" ? { bg: canvas, raised } : { bg: mix(raised, canvas, 0.3), raised: mix(raised, ink, 0.06) };
+}
+
+function mix(from: string, to: string, share: number): string {
+  const part = (hex: string, i: number) => parseInt(hex.slice(i, i + 2), 16);
+  return `#${[1, 3, 5]
+    .map((i) => Math.round(part(from, i) * (1 - share) + part(to, i) * share).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+const THEME_KEY = "easyklerp_theme_v2";
+
+/** Light unless the student picked dark. The older key was written for everybody, so it is not a choice. */
+export function getSavedTheme(): ThemeMode {
   try {
-    localStorage.setItem(ACCENT_STORAGE_KEY, id);
+    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light"; // Storage is blocked
+  }
+}
+
+export function saveTheme(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_KEY, mode);
   } catch {
     // Storage is blocked: the choice lasts for this visit
   }
+}
+
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
+
+export function applyStudioAccent(id: StudioAccentId, themeMode: ThemeMode): void {
+  const palette = getAccentPalette(id);
+  const t = palette[themeMode];
+  const slab = slabOf(palette, themeMode);
+  const ink = channels(t.ink);
+  const values: Record<string, string> = {
+    "--bg-canvas": channels(t.canvas),
+    "--bg-surface-1": channels(t.panel),
+    "--bg-surface-2": channels(t.raised),
+    "--border-hairline": `rgb(${ink} / ${themeMode === "dark" ? 0.11 : 0.12})`,
+    "--border-strong": `rgb(${ink} / ${themeMode === "dark" ? 0.25 : 0.28})`,
+    "--text-primary": ink,
+    "--text-secondary": channels(t.inkSoft),
+    "--text-muted": channels(t.inkFaint),
+    "--accent-primary": channels(t.hex),
+    "--accent-fg": channels(t.fg),
+    "--slab-bg": channels(slab.bg),
+    "--slab-raised": channels(slab.raised),
+    "--slab-ink": channels(palette.dark.ink),
+    "--slab-soft": channels(palette.dark.inkSoft),
+    "--slab-faint": channels(palette.dark.inkFaint),
+    "--slab-accent": channels(palette.dark.hex),
+    "--slab-accent-fg": channels(palette.dark.fg),
+    "--sheet-accent": channels(palette.light.hex),
+  };
+  for (const [name, value] of Object.entries(values)) document.documentElement.style.setProperty(name, value);
+  // The browser's own bar on phones follows the page
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.canvas);
 }

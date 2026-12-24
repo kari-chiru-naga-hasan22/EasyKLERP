@@ -4,7 +4,9 @@ import asyncio
 import base64
 import io
 import logging
+import re
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Any
@@ -702,6 +704,54 @@ def _pdf_answer(content: bytes, filename: str) -> Response:
     )
 
 
+# Vercel refuses answers above 4.5 MB and scans are often larger, so long files travel in parts
+PDF_PART_BYTES = 3 * 1024 * 1024
+_PDF_KEEP_S = 180.0
+_PDF_KEEP_BYTES = 60 * 1024 * 1024
+_recent_pdfs: OrderedDict[tuple[str, str], tuple[float, bytes]] = OrderedDict()
+
+
+def _keep_pdf(key: tuple[str, str], content: bytes) -> None:
+    """Hold a whole file for the parts that are asked for next. Kept per student, in memory only."""
+    _recent_pdfs[key] = (time.monotonic(), content)
+    while _recent_pdfs and sum(len(kept) for _, kept in _recent_pdfs.values()) > _PDF_KEEP_BYTES:
+        _recent_pdfs.popitem(last=False)
+
+
+async def _pdf_part_answer(client: KLERPClient, raw_url: str, part: int, filename: str, missing: str) -> Response:
+    """One part of a PDF on the ERP. `X-File-Size` tells the app how many parts there are."""
+    start = part * PDF_PART_BYTES
+    now = time.monotonic()
+    for old_key in [k for k, (kept_at, _) in _recent_pdfs.items() if now - kept_at > _PDF_KEEP_S]:
+        del _recent_pdfs[old_key]
+
+    key = (client.username, raw_url)
+    whole = _recent_pdfs[key][1] if key in _recent_pdfs else None
+    if whole is None:
+        res = await client.get(
+            raw_url,
+            headers={"Range": f"bytes={start}-{start + PDF_PART_BYTES - 1}", "Accept-Encoding": "identity"},
+        )
+        sent = re.match(r"bytes (\d+)-\d+/(\d+)", res.headers.get("content-range", ""))
+        if res.status_code == 206 and sent and int(sent[1]) == start:
+            if part == 0 and not res.content.startswith(b"%PDF"):
+                raise page_error(missing)
+            answer = _pdf_answer(res.content, filename)
+            answer.headers["X-File-Size"] = sent[2]
+            return answer
+        if res.status_code != 200 or not res.content.startswith(b"%PDF"):
+            raise page_error(missing)
+        whole = res.content
+        if len(whole) > PDF_PART_BYTES:
+            _keep_pdf(key, whole)
+
+    if start >= len(whole):
+        raise HTTPException(status_code=404, detail="This file has no such part.")
+    answer = _pdf_answer(whole[start : start + PDF_PART_BYTES], filename)
+    answer.headers["X-File-Size"] = str(len(whole))
+    return answer
+
+
 @app.get("/api/exams/booklet")
 async def api_exams_booklet(
     request: Request,
@@ -728,14 +778,18 @@ async def api_exams_booklet_pdf(
     response: Response,
     url: str = Query(default=""),
     b64: str = Query(default=""),
+    part: int = Query(default=0, ge=0, le=200),
 ):
-    """The scan of one answer script."""
+    """One part of the scan of an answer script."""
     raw_url = _resolve_booklet_url(b64, url)
     client = KLERPClient(request, response)
-    res = await client.get(raw_url)
-    if res.status_code != 200 or not res.content.startswith(b"%PDF"):
-        raise page_error("The ERP did not return the scan of this answer script. Try again in a moment.")
-    return _pdf_answer(res.content, "answer_script.pdf")
+    return await _pdf_part_answer(
+        client,
+        raw_url,
+        part,
+        "answer_script.pdf",
+        "The ERP did not return the scan of this answer script. Try again in a moment.",
+    )
 
 
 @app.get("/api/exams/qp/options")
@@ -815,6 +869,7 @@ async def api_exams_qp_asset(
     request: Request,
     response: Response,
     url: str = Query(..., description="Address of a picture or PDF on the ERP"),
+    part: int | None = Query(default=None, ge=0, le=200, description="Which part of a PDF, for papers"),
 ):
     """A diagram inside a question paper, or a paper that is a PDF."""
     raw_url = sanitize_klerp_url(url)
@@ -822,6 +877,14 @@ async def api_exams_qp_asset(
         raise HTTPException(status_code=400, detail="This is not a link to the KL ERP.")
 
     client = KLERPClient(request, response)
+    if part is not None:
+        return await _pdf_part_answer(
+            client,
+            raw_url,
+            part,
+            "question_paper.pdf",
+            "The ERP did not return this question paper. Try again in a moment.",
+        )
     res = await client.get(raw_url)
     if res.status_code != 200:
         raise page_error("The ERP did not return this picture. Try again in a moment.")

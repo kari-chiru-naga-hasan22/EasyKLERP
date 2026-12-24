@@ -15,10 +15,10 @@ interface CoursesPageProps {
 
 const SEGMENT_TONES = [
   "bg-accent",
-  "bg-status-warn",
-  "bg-status-safe/70",
-  "bg-status-warn/75",
-  "bg-ink-secondary",
+  "bg-ink-primary",
+  "bg-accent/55",
+  "bg-ink-secondary/60",
+  "bg-accent/30",
 ];
 
 export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) => {
@@ -68,7 +68,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
 
   if (loading && courses.length === 0) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         Loading courses, handouts, and internals...
       </div>
     );
@@ -78,7 +78,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Courses and marks</h1>
+          <h1 className="display">Courses and marks</h1>
         </div>
         <span className="tabular-nums text-xs text-ink-secondary">
           {courses.length} Registered Courses
@@ -86,7 +86,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
       </div>
 
       {courses.length === 0 ? (
-        <div className="rounded-xl border border-hairline bg-surface-1 p-12 text-center">
+        <div className="panel p-12 text-center">
           <BookOpen className="mx-auto h-8 w-8 text-ink-muted mb-2" />
           <div className="text-sm font-medium text-ink-primary">
             No courses registered for this term
@@ -113,7 +113,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
             return (
               <div
                 key={course.course_code}
-                className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 flex flex-col justify-between"
+                className="panel p-4 sm:p-5 flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -218,7 +218,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                                   {comp.name}
                                 </span>
                               </div>
-                              <span className="tabular-nums text-status-warn shrink-0">
+                              <span className="tabular-nums text-ink-primary shrink-0">
                                 {comp.load_failed
                                   ? "Could not be loaded"
                                   : comp.posted
@@ -349,7 +349,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
       <AnimatePresence>
         {activeHandout && (
           <div
-            className="fixed inset-0 z-50 flex justify-end bg-black/70 "
+            className="!m-0 fixed inset-0 z-50 flex justify-end bg-black/70 "
             onClick={() => setActiveHandout(null)}
           >
             <motion.aside
@@ -363,7 +363,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
               {/* Drawer Header */}
               <div className="flex items-start justify-between gap-4 border-b border-hairline p-5 shrink-0">
                 <div>
-                  <div className="flex items-center gap-2 text-xs tabular-nums text-status-warn">
+                  <div className="flex items-center gap-2 text-xs tabular-nums text-ink-secondary">
                     <BookOpen className="h-4 w-4 text-accent" />
                     <span>{activeHandout.course_code}, Course Handout</span>
                   </div>
@@ -425,7 +425,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                           <div className="tabular-nums text-xs text-ink-muted">
                             Credits
                           </div>
-                          <div className="tabular-nums text-xs font-semibold text-status-warn mt-0.5">
+                          <div className="tabular-nums text-xs font-semibold text-ink-primary mt-0.5">
                             {handoutDetail.credits}
                           </div>
                         </div>
@@ -465,7 +465,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
                               className="rounded-lg border border-hairline bg-canvas p-3 space-y-1"
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <span className="tabular-nums text-xs font-semibold text-status-warn">
+                                <span className="tabular-nums text-xs font-semibold text-ink-primary">
                                   {coItem.co}
                                 </span>
                                 {coItem.btl && (

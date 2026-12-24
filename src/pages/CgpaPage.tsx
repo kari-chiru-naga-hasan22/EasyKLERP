@@ -17,7 +17,7 @@ import { usePrivacy } from "@/context/PrivacyContext";
 import { dataStore } from "@/lib/cache";
 import { CGPA_MARKS_PREFIX } from "@/lib/cache";
 import { copyToClipboard, formatResultsCgpaWhatsApp } from "@/lib/whatsappCopy";
-import { Notice } from "@/components/ui";
+import { Button, Notice, PageTitle } from "@/components/ui";
 import { plural, readableName } from "@/lib/text";
 import type { AttendanceSubject, CgpaResponse, ConsolidateMarks, CourseItem } from "@/lib/types";
 import { api } from "@/lib/api";
@@ -109,7 +109,7 @@ const InfoTip: React.FC<{ text: string; align?: "left" | "right" }> = ({ text, a
 export const CgpaPage: React.FC<CgpaPageProps> = ({ cgpa, loading, ...rest }) => {
   if (!cgpa) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         {loading ? "Loading CGPA & semester history..." : "CGPA data unavailable."}
       </div>
     );
@@ -495,23 +495,27 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3 pb-4 border-b border-hairline">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">CGPA</h1>
-        </div>
+      <PageTitle title="CGPA" />
 
-        <div className="flex flex-wrap items-center gap-2 tabular-nums text-xs">
+      <section className="slab flex flex-wrap items-end justify-between gap-x-8 gap-y-6 rounded-2xl px-5 py-6 md:px-8 md:py-8">
+        <div>
+          <p className={`figure text-[clamp(5rem,14vw,9rem)] leading-[0.85] ${privacyBlur ? "privacy-blur" : ""}`}>
+            <AnimatedNumber value={effectiveBaseCgpa} decimals={2} />
+          </p>
+          <p className="mt-5 text-ink-secondary">
+            <span className={privacyBlur ? "privacy-blur" : ""}>
+              <AnimatedNumber value={eqPct} decimals={2} suffix="%" />
+            </span>{" "}
+            from {effectiveBaseCredits} credits. <span className="text-ink-primary">{degreeClass}</span>
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
           {onOpenWrapped && (
-            <button
-              type="button"
-              onClick={onOpenWrapped}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-accent font-semibold hover:bg-accent/20 transition-all"
-            >
-              <span>Semester recap</span>
-            </button>
+            <Button look="primary" onClick={onOpenWrapped}>
+              Semester recap
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
             onClick={async () => {
               const latestSgpa = cgpa.trend?.length ? cgpa.trend[cgpa.trend.length - 1].sgpa : null;
               const ok = await copyToClipboard(
@@ -527,23 +531,11 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 setTimeout(() => setCopiedWa(false), 2000);
               }
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary hover:bg-surface-2 transition-all"
-            title="Copy CGPA summary for WhatsApp"
           >
-            {copiedWa ? <Check className="h-3.5 w-3.5 text-accent" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copiedWa ? "Copied!" : "WhatsApp"}</span>
-          </button>
-          <span className={`rounded-lg border border-status-warn/40 bg-status-warn/10 px-3 py-1.5 text-status-warn ${privacyBlur ? "privacy-blur" : ""}`}>
-            CGPA: <strong><AnimatedNumber value={effectiveBaseCgpa} decimals={2} /></strong> ({effectiveBaseCredits} cr)
-          </span>
-          <span className={`rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-ink-primary ${privacyBlur ? "privacy-blur" : ""}`}>
-            Eq: <strong><AnimatedNumber value={eqPct} decimals={2} suffix="%" /></strong>
-          </span>
-          <span className="rounded-lg border border-accent/40 bg-accent/10 px-3 py-1.5 text-accent font-semibold">
-            {degreeClass}
-          </span>
+            {copiedWa ? "Copied" : "Copy for WhatsApp"}
+          </Button>
         </div>
-      </div>
+      </section>
 
       {Boolean(cgpa.awaiting_courses?.length) && (
         <Notice title={`${plural(cgpa.awaiting_courses!.length, "course")} without a result yet`}>
@@ -552,7 +544,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
       )}
 
       {/* SGPA by semester */}
-      <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+      <section className="panel p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-ink-primary">
               Semester by semester
@@ -592,7 +584,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                     borderRadius: "8px",
                     color: "rgb(var(--text-primary))",
                     fontSize: "12px",
-                    fontFamily: 'Archivo, sans-serif',
+                    fontFamily: 'Inter Tight, sans-serif',
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: "12px" }} />
@@ -611,9 +603,9 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                   isAnimationActive={false}
                   dataKey="sgpa"
                   name="Semester SGPA"
-                  stroke="rgb(var(--status-warn))"
+                  stroke="rgb(var(--text-primary))"
                   strokeWidth={2.5}
-                  dot={{ r: 4, fill: "rgb(var(--status-warn))" }}
+                  dot={{ r: 4, fill: "rgb(var(--text-primary))" }}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -621,7 +613,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
         </section>
 
       {/* Course-Level Current Semester "What-If" & Target SGPA Grade Planner */}
-      <section className="rounded-xl border border-hairline bg-surface-1 p-5 space-y-4">
+      <section className="panel p-5 space-y-4">
         {completedTerm.isCompleted && !simulateCompletedAnyway ? (
           <div className="rounded-xl border border-accent/35 bg-accent/10 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
@@ -700,7 +692,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-status-warn/50 bg-status-warn/15 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs font-semibold text-status-warn hover:bg-status-warn/25 transition-all"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-accent/50 bg-accent/15 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs font-semibold text-accent hover:bg-accent/25 transition-all"
               title="Open complete guide for Target SGPA & Grade Planner"
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -1003,7 +995,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                 <div className="tabular-nums text-xs text-ink-secondary">
                   Projected Sem SGPA
                 </div>
-                <div className="tabular-nums text-2xl font-bold text-status-warn mt-0.5">
+                <div className="tabular-nums text-2xl font-bold text-ink-primary mt-0.5">
                   {whatIfProj.semSgpa.toFixed(2)}
                 </div>
               </div>
@@ -1454,7 +1446,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
       </section>
 
       {/* Completed Course Grades Table with Internal & External Marks */}
-      <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden space-y-0">
+      <div className="panel overflow-hidden space-y-0">
         <div className="border-b border-hairline bg-surface-2/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="text-sm font-semibold text-ink-primary flex items-center gap-2">
@@ -1771,7 +1763,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                           return (
                             <div
                               key={`${c.course_code}-mob-${idx}`}
-                              className="rounded-xl border border-hairline bg-surface-1 p-3 space-y-2 text-xs"
+                              className="panel p-3 space-y-2 text-xs"
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">

@@ -13,10 +13,8 @@ import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { formatRelativeTime } from "@/lib/cache";
 import { studentYears } from "@/lib/terms";
 import { readableName } from "@/lib/text";
-import { STUDIO_ACCENTS, type StudioAccentId } from "@/lib/themes";
+import { LOOKS, type Look } from "@/lib/themes";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
-
-export type ThemeMode = "dark" | "light";
 
 interface AppShellProps {
   route: NavRoute;
@@ -34,10 +32,8 @@ interface AppShellProps {
   refreshing: boolean;
   onRefresh: () => void;
   onLogout: () => void;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-  accentId: StudioAccentId;
-  onChangeAccent: (id: StudioAccentId) => void;
+  look: Look;
+  onChangeLook: (look: Look) => void;
   onOpenCommandPalette: () => void;
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
@@ -144,7 +140,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         </div>
       );
     }
-    const inline = { className: `${inputClass} !w-auto`, };
+    const inline = { className: `${inputClass} !w-auto !rounded-full !bg-transparent pr-2` };
     return (
       <>
         {React.cloneElement(year, { ...inline, "aria-label": "Academic year" })}
@@ -155,32 +151,31 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   const settings = (
     <div className="space-y-3">
-      <Switch label="Dark theme" checked={props.theme === "dark"} onChange={props.onToggleTheme} />
+      <div>
+        <p className="text-sm">Colour</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {LOOKS.map((look) => (
+            <button
+              key={look.id}
+              type="button"
+              aria-pressed={props.look === look.id}
+              onClick={() => props.onChangeLook(look.id)}
+              className={`flex min-h-[44px] items-center gap-2.5 rounded-full border px-3.5 text-sm ${
+                props.look === look.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
+              }`}
+            >
+              <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
+              {look.name}
+            </button>
+          ))}
+        </div>
+      </div>
       <Switch
         label="Hide marks and personal details"
         hint="Shift + P"
         checked={privacyBlur}
         onChange={togglePrivacyBlur}
       />
-      <div>
-        <p className="text-sm">Colour</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {STUDIO_ACCENTS.map((accent) => (
-            <button
-              key={accent.id}
-              type="button"
-              aria-pressed={props.accentId === accent.id}
-              onClick={() => props.onChangeAccent(accent.id)}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-sm md:min-h-[38px] ${
-                props.accentId === accent.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
-              }`}
-            >
-              <span className="h-4 w-4 rounded-full" style={{ backgroundColor: accent[props.theme].hex }} />
-              {accent.name}
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 
@@ -202,9 +197,9 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   return (
     <div className="flex min-h-[100dvh] bg-canvas text-ink-primary">
-      <aside className="no-print sticky top-0 hidden h-[100dvh] w-60 shrink-0 flex-col border-r border-hairline bg-surface-1 lg:flex">
+      <aside className="no-print sticky top-0 hidden h-[100dvh] w-60 shrink-0 flex-col lg:flex">
         <div className="px-5 pb-3 pt-5">
-          <p className="text-xl font-semibold">EasyKLERP</p>
+          <p className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</p>
           <MadeBySunnyBadge />
         </div>
         <nav aria-label="Pages" className="flex-1 space-y-0.5 overflow-y-auto px-3">
@@ -216,32 +211,49 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               onClick={() => onNavigate(id)}
               onMouseEnter={() => prefetch(id)}
               onFocus={() => prefetch(id)}
-              className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 text-left text-sm ${
+              className={`flex min-h-[40px] w-full items-center gap-3 rounded-full px-4 text-left text-sm transition-colors ${
                 route === id
-                  ? "bg-surface-2 font-semibold text-ink-primary"
-                  : "text-ink-secondary hover:bg-surface-2/60 hover:text-ink-primary"
+                  ? "bg-ink-primary font-medium text-canvas"
+                  : "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
               }`}
             >
-              <Icon className={`h-[18px] w-[18px] shrink-0 ${route === id ? "text-accent" : ""}`} aria-hidden />
+              <Icon className={"h-[18px] w-[18px] shrink-0"} aria-hidden />
               {label}
             </button>
           ))}
         </nav>
-        <div className="space-y-2 border-t border-hairline p-3">
+        <div className="space-y-2 p-3">
+          <div role="group" aria-label="Colour" className="flex gap-1 pb-1">
+            {LOOKS.map((look) => (
+              <button
+                key={look.id}
+                type="button"
+                title={look.name}
+                aria-label={look.name}
+                aria-pressed={props.look === look.id}
+                onClick={() => props.onChangeLook(look.id)}
+                className={`grid h-9 w-9 place-items-center rounded-full border-2 ${
+                  props.look === look.id ? "border-ink-primary" : "border-transparent hover:border-hairline-strong"
+                }`}
+              >
+                <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
+              </button>
+            ))}
+          </div>
           {profile && (
             <div className="px-2 text-sm">
               <p className="truncate font-medium">{readableName(profile.name)}</p>
               <p className={`text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</p>
             </div>
           )}
-          <Button look="quiet" className="w-full" onClick={props.onLogout}>
+          <Button look="quiet" className="w-full !justify-start !px-2" onClick={props.onLogout}>
             {demoMode ? "Leave the demo" : "Sign out"}
           </Button>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-hairline bg-canvas px-3 md:px-6">
+        <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-1 bg-canvas/95 px-3 md:px-6">
           <button
             type="button"
             onClick={() => setSheet("term")}
@@ -280,14 +292,18 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           </div>
         )}
         <ErpStatusBanner lastSynced={lastSynced} />
-        <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 pb-28 pt-5 md:px-6 lg:pb-10 lg:pt-8">
+        <main
+          className={`mx-auto w-full flex-1 px-4 pb-32 pt-5 md:px-6 lg:pb-16 lg:pt-8 ${
+            route === "timetable" ? "max-w-[1320px]" : "max-w-[1160px]"
+          }`}
+        >
           {props.children}
         </main>
       </div>
 
       <nav
         aria-label="Main pages"
-        className="no-print fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-hairline bg-surface-1 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="slab no-print fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 mx-auto grid max-w-md grid-cols-5 rounded-full p-1.5 ring-1 ring-white/20 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.45)] lg:hidden"
       >
         {BOTTOM_TABS.map(({ id, label, icon: Icon }) => (
           <button
@@ -295,8 +311,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
             type="button"
             aria-current={route === id ? "page" : undefined}
             onClick={() => onNavigate(id)}
-            className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${
-              route === id ? "font-semibold text-accent" : "text-ink-secondary"
+            className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] ${
+              route === id ? "bg-ink-primary font-medium text-canvas" : "text-ink-secondary"
             }`}
           >
             <Icon className="h-5 w-5" aria-hidden />
@@ -306,8 +322,8 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         <button
           type="button"
           onClick={() => setSheet("more")}
-          className={`flex h-16 flex-col items-center justify-center gap-1 text-xs ${
-            MORE_ITEMS.some((i) => i.id === route) ? "font-semibold text-accent" : "text-ink-secondary"
+          className={`flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-[11px] ${
+            MORE_ITEMS.some((i) => i.id === route) ? "bg-ink-primary font-medium text-canvas" : "text-ink-secondary"
           }`}
         >
           <Menu className="h-5 w-5" aria-hidden />

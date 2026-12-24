@@ -127,7 +127,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
         metrics.totalSubjects
       ),
       accentHex: palette.dark.hex,
-      brassHex: "#E5A93C",
+      brassHex: "#F2B950",
     };
   }, [academicYear, semester, profile, subjects, tcbrMode, cgpaData, exams, accentId, hideIdentity]);
 
@@ -193,7 +193,7 @@ export const KlWrappedModal: React.FC<KlWrappedModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="!m-0 fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div

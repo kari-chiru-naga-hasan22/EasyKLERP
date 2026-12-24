@@ -130,8 +130,8 @@ export const AcademicCalendarModal: React.FC<AcademicCalendarModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 ">
-      <div className="relative w-full max-w-2xl max-h-[92vh] flex flex-col rounded-2xl border border-hairline bg-surface-1 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="!m-0 fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 ">
+      <div className="relative w-full max-w-2xl max-h-[92vh] flex flex-col panel shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-hairline px-6 py-4 bg-surface-2/60">
           <div className="flex items-center gap-2.5">

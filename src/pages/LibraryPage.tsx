@@ -15,7 +15,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
 
   if (loading && !library) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         Loading Library books &amp; No-Due clearance...
       </div>
     );
@@ -23,7 +23,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
 
   if (!library) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs text-ink-muted">
+      <div className="panel p-8 text-xs text-ink-muted">
         Library &amp; No-Due data unavailable.
       </div>
     );
@@ -38,7 +38,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Library</h1>
+          <h1 className="display">Library</h1>
         </div>
         <span className="tabular-nums text-xs text-ink-secondary">
           Central Library &amp; Department Clearances
@@ -47,7 +47,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
 
       {/* Top 4 KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-xl border border-hairline bg-surface-1 p-4">
+        <div className="panel p-4">
           <div className="tabular-nums text-xs text-ink-secondary">
             Issued Books
           </div>
@@ -105,9 +105,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
         <button
           type="button"
           onClick={() => setTab("issued")}
-          className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
             tab === "issued"
-              ? "border-accent bg-accent text-accent-fg font-semibold"
+              ? "border-ink-primary bg-ink-primary text-canvas"
               : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
           }`}
         >
@@ -116,9 +116,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
         <button
           type="button"
           onClick={() => setTab("nodue")}
-          className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+          className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
             tab === "nodue"
-              ? "border-accent bg-accent text-accent-fg font-semibold"
+              ? "border-ink-primary bg-ink-primary text-canvas"
               : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
           }`}
         >
@@ -128,9 +128,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
           <button
             type="button"
             onClick={() => setTab("history")}
-            className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+            className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
               tab === "history"
-                ? "border-accent bg-accent text-accent-fg font-semibold"
+                ? "border-ink-primary bg-ink-primary text-canvas"
                 : "border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary"
             }`}
           >
@@ -141,7 +141,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
 
       {/* Tab Content */}
       {tab === "issued" && (
-        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <div className="panel overflow-hidden">
           {issued_books.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <BookMarked className="mx-auto h-8 w-8 text-accent" />
@@ -170,7 +170,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
                         <div className="font-medium text-ink-primary">{book.title}</div>
                         <div className="text-xs text-ink-secondary mt-0.5">{book.author}</div>
                       </td>
-                      <td className="py-3 px-4 tabular-nums text-status-warn">
+                      <td className="py-3 px-4 tabular-nums text-ink-secondary">
                         {book.accession_no}
                       </td>
                       <td className="py-3 px-4 tabular-nums text-ink-secondary">
@@ -206,7 +206,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
       )}
 
       {tab === "nodue" && (
-        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <div className="panel overflow-hidden">
           {nodue.length === 0 ? (
             <div className="p-10 text-center space-y-2">
               <ShieldCheck className="mx-auto h-8 w-8 text-accent" />
@@ -262,7 +262,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
       )}
 
       {tab === "history" && history.length > 0 && (
-        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <div className="panel overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
@@ -278,9 +278,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({ library, loading }) =>
                 {history.map((book, idx) => (
                   <tr key={`${book.accession_no}-${idx}`} className="hover:bg-surface-2/40">
                     <td className="py-3 px-4 font-sans font-medium text-ink-primary">{book.title}</td>
-                    <td className="py-3 px-4 text-status-warn">{book.accession_no}</td>
-                    <td className="py-3 px-4 text-ink-secondary">{book.issue_date}</td>
-                    <td className="py-3 px-4 text-ink-secondary">{book.due_date}</td>
+                    <td className="py-3 px-4 text-ink-secondary">{book.accession_no}</td>
+                    <td className="py-3 px-4 whitespace-nowrap text-ink-secondary">{book.issue_date}</td>
+                    <td className="py-3 px-4 whitespace-nowrap text-ink-secondary">{book.due_date}</td>
                     <td className="py-3 px-4 text-right text-ink-muted">₹{book.fine_inr}</td>
                   </tr>
                 ))}

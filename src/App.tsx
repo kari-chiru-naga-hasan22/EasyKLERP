@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppShell, type ThemeMode } from "@/components/AppShell";
+import { AppShell } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageSkeleton } from "@/components/PageSkeleton";
@@ -58,7 +58,13 @@ import { getPreviousTerm } from "@/lib/terms";
 import {
   applyStudioAccent,
   getSavedStudioAccent,
+  getSavedTheme,
+  saveTheme,
+  type ThemeMode,
+  LOOKS,
+  saveStudioAccent,
   STUDIO_ACCENTS,
+  type Look,
   type StudioAccentId,
 } from "@/lib/themes";
 import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
@@ -184,14 +190,25 @@ export const App: React.FC = () => {
   const bootedSessionRef = useRef<string | null>(null);
   const appliedBootstrapRef = useRef<BootstrapResponse | null>(null);
 
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      return localStorage.getItem("easyklerp_theme") === "light" ? "light" : "dark";
-    } catch {
-      return "dark";
-    }
-  });
+  const [theme, setTheme] = useState<ThemeMode>(getSavedTheme);
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    saveTheme(next);
+    setTheme(next);
+  };
   const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
+  // The dark page has one look. The chosen colour is kept for when the student goes back to light.
+  const look: Look = theme === "dark" ? "dark" : accentId;
+  const paletteId = theme === "dark" ? STUDIO_ACCENTS[0].id : accentId;
+  const chooseLook = (next: Look) => {
+    const mode = next === "dark" ? "dark" : "light";
+    saveTheme(mode);
+    setTheme(mode);
+    if (next !== "dark") {
+      saveStudioAccent(next);
+      setAccentId(next);
+    }
+  };
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
@@ -211,13 +228,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
-    applyStudioAccent(accentId, theme);
-    try {
-      localStorage.setItem("easyklerp_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
-  }, [theme, accentId]);
+    applyStudioAccent(paletteId, theme);
+  }, [theme, paletteId]);
 
   useEffect(() => {
     if (checkingAuth) return;
@@ -920,12 +932,9 @@ export const App: React.FC = () => {
           if (route !== "dashboard") handleNavigate("dashboard");
           setExamModeOverride((prev) => (prev === null ? true : !prev));
         }}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
         onCycleAccent={() =>
-          setAccentId((prev) => {
-            const idx = STUDIO_ACCENTS.findIndex((a) => a.id === prev);
-            return STUDIO_ACCENTS[(idx + 1) % STUDIO_ACCENTS.length].id;
-          })
+          chooseLook(LOOKS[(LOOKS.findIndex((l) => l.id === look) + 1) % LOOKS.length].id)
         }
         onExportIcs={() => {
           if (shownTimetable) {
@@ -954,7 +963,7 @@ export const App: React.FC = () => {
               tcbrMode={tcbrMode}
               cgpaData={cgpa}
               exams={exams}
-              accentId={accentId}
+              accentId={paletteId}
             />
           )}
           {telegramOpen && (
@@ -991,10 +1000,8 @@ export const App: React.FC = () => {
         refreshing={refreshing || moduleLoading}
         onRefresh={handleRefresh}
         onLogout={() => void handleLogout()}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-        accentId={accentId}
-        onChangeAccent={setAccentId}
+        look={look}
+        onChangeLook={chooseLook}
         onOpenCommandPalette={() => setCmdOpen(true)}
         attendanceDiff={attendanceDiff}
         onDismissDiff={handleDismissDiff}
@@ -1045,6 +1052,7 @@ export const App: React.FC = () => {
             <Suspense fallback={<PageSkeleton route={route} />}>
             {route === "dashboard" && (
               <DashboardPage
+                profile={scopedProfile?.summary || scopedProfileSummary}
                 subjects={shownSubjects}
                 tcbrMode={tcbrMode}
                 weeklyTimetable={timetable?.weekly}

@@ -117,7 +117,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="!m-0 fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div
@@ -294,7 +294,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
           </div>
 
           {/* Mon-Sat Overlap Grid (P1..P10) */}
-          <div className="rounded-xl border border-hairline bg-surface-1 overflow-x-auto">
+          <div className="panel overflow-x-auto">
             <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-hairline bg-surface-2 text-ink-muted">
