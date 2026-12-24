@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppShell, type ThemeMode } from "@/components/AppShell";
+import { AppShell } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageSkeleton } from "@/components/PageSkeleton";
@@ -58,6 +58,9 @@ import { getPreviousTerm } from "@/lib/terms";
 import {
   applyStudioAccent,
   getSavedStudioAccent,
+  getSavedTheme,
+  saveTheme,
+  type ThemeMode,
   STUDIO_ACCENTS,
   type StudioAccentId,
 } from "@/lib/themes";
@@ -184,13 +187,12 @@ export const App: React.FC = () => {
   const bootedSessionRef = useRef<string | null>(null);
   const appliedBootstrapRef = useRef<BootstrapResponse | null>(null);
 
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      return localStorage.getItem("easyklerp_theme") === "light" ? "light" : "dark";
-    } catch {
-      return "dark";
-    }
-  });
+  const [theme, setTheme] = useState<ThemeMode>(getSavedTheme);
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    saveTheme(next);
+    setTheme(next);
+  };
   const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
@@ -212,11 +214,6 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
     applyStudioAccent(accentId, theme);
-    try {
-      localStorage.setItem("easyklerp_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
   }, [theme, accentId]);
 
   useEffect(() => {
@@ -920,7 +917,7 @@ export const App: React.FC = () => {
           if (route !== "dashboard") handleNavigate("dashboard");
           setExamModeOverride((prev) => (prev === null ? true : !prev));
         }}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
         onCycleAccent={() =>
           setAccentId((prev) => {
             const idx = STUDIO_ACCENTS.findIndex((a) => a.id === prev);
@@ -992,7 +989,7 @@ export const App: React.FC = () => {
         onRefresh={handleRefresh}
         onLogout={() => void handleLogout()}
         theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+        onToggleTheme={toggleTheme}
         accentId={accentId}
         onChangeAccent={setAccentId}
         onOpenCommandPalette={() => setCmdOpen(true)}
@@ -1045,6 +1042,7 @@ export const App: React.FC = () => {
             <Suspense fallback={<PageSkeleton route={route} />}>
             {route === "dashboard" && (
               <DashboardPage
+                profile={scopedProfile?.summary || scopedProfileSummary}
                 subjects={shownSubjects}
                 tcbrMode={tcbrMode}
                 weeklyTimetable={timetable?.weekly}

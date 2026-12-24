@@ -34,7 +34,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
     <div className="space-y-6">
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Hall ticket</h1>
+          <h1 className="display">Hall ticket</h1>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -71,7 +71,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
       </div>
 
       {loading && !data ? (
-        <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+        <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
           Checking hallticket publication status...
         </div>
       ) : !data?.published ? (
@@ -85,10 +85,10 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
           </div>
         </div>
       ) : (
-        <div className="print-card rounded-xl border border-hairline bg-surface-1 p-6 lg:p-8 space-y-6">
+        <div className="print-card panel p-6 lg:p-8 space-y-6">
           <div className="border-b border-hairline pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="tabular-nums text-xs text-status-warn">
+              <div className="tabular-nums text-xs text-ink-secondary">
                 KL University, Official Examination Hallticket
               </div>
               <div className="mt-1 text-2xl text-ink-primary">{data.student_info}</div>
@@ -113,7 +113,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
                 {exams.map((row, idx) => (
                   <tr key={idx}>
                     {columns.map((h) => (
-                      <td key={h} className="px-3 py-2.5 text-ink-primary">
+                      <td key={h} className="px-3 py-2.5 text-ink-primary max-md:whitespace-nowrap">
                         {row[h]}
                       </td>
                     ))}

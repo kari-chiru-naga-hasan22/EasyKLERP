@@ -67,11 +67,11 @@ export const FeesPage: React.FC<FeesPageProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Fees</h1>
+          <h1 className="display">Fees</h1>
         </div>
 
         {/* Animated Sub-Tabs */}
-        <div className="inline-flex flex-wrap rounded-xl border border-hairline bg-surface-1 p-1 gap-1">
+        <div className="flex w-fit max-w-full overflow-x-auto rounded-full bg-surface-2 p-1 gap-1 scroll-quiet [&>button]:shrink-0">
           {(
             [
               { id: "payments", label: `My payments (${fees?.payments.length || 0})` },
@@ -84,7 +84,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
               <button
                 key={t.id}
                 onClick={() => setTab(t.id)}
-                className={`relative rounded-lg px-3.5 py-2 text-xs font-medium transition-colors ${
+                className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors ${
                   active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
                 }`}
               >
@@ -92,7 +92,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                   <motion.span
                     layoutId="fee-tab-pill"
                     transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-lg bg-accent"
+                    className="absolute inset-0 rounded-full bg-ink-primary"
                   />
                 )}
                 <span className="relative z-10">{t.label}</span>
@@ -126,7 +126,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
               onClick={() => setSortAsc((s) => !s)}
               className="inline-flex items-center justify-center gap-2 rounded-lg border border-hairline-strong bg-surface-1 px-4 py-2.5 text-xs font-medium text-ink-primary hover:border-status-warn/60 transition-colors"
             >
-              <ArrowUpDown className="h-3.5 w-3.5 text-status-warn" />
+              <ArrowUpDown className="h-3.5 w-3.5 text-ink-secondary" />
               <span className="tabular-nums">Price: {sortAsc ? "low to high" : "high to low"}</span>
             </button>
           </div>
@@ -164,7 +164,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
             ))}
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+          <div className="panel overflow-hidden">
             {loadingCatalog && filteredCatalog.length === 0 ? (
               <div className="p-8 text-center text-xs tabular-nums text-ink-secondary">
                 Scanning ERP payment sections concurrently...
@@ -197,7 +197,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                         >
                           <td className="px-4 py-3 font-medium text-ink-primary">{item.item}</td>
                           <td className="px-4 py-3 text-ink-secondary">{item.category}</td>
-                          <td className="px-4 py-3 text-right tabular-nums font-semibold text-status-warn">
+                          <td className="px-4 py-3 text-right tabular-nums font-semibold text-ink-primary">
                             {priceStr}
                           </td>
                           <td className="px-3 py-3 text-right">
@@ -226,7 +226,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
 
       {/* TAB 2: MY PAYMENTS */}
       {tab === "payments" && (
-        <div className="rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <div className="panel overflow-hidden">
           {loading && !fees ? (
             <div className="p-8 text-center text-xs tabular-nums text-ink-secondary">
               Loading payment receipts...
@@ -262,9 +262,9 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                           return (
                             <td
                               key={col}
-                              className={`px-4 py-3 ${
+                              className={`max-md:whitespace-nowrap px-4 py-3 ${
                                 isAmt
-                                  ? `text-right font-semibold text-status-warn ${privacyBlur ? "privacy-blur" : ""}`
+                                  ? `text-right font-semibold text-ink-primary ${privacyBlur ? "privacy-blur" : ""}`
                                   : "text-ink-primary"
                               }`}
                             >
@@ -287,7 +287,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
           {(fees?.sem_fee_structure || []).map((tbl, idx) => (
             <div
               key={idx}
-              className="rounded-xl border border-hairline bg-surface-1 overflow-hidden"
+              className="panel overflow-hidden"
             >
               <div className="border-b border-hairline bg-surface-2 px-4 py-3 text-sm font-semibold text-ink-primary">
                 {tbl.title}
@@ -319,7 +319,7 @@ export const FeesPage: React.FC<FeesPageProps> = ({
                             <td
                               key={h}
                               className={`px-4 py-2.5 ${
-                                isAmt ? "text-right font-semibold text-status-warn" : "text-ink-primary"
+                                isAmt ? "text-right font-semibold text-ink-primary" : "text-ink-primary"
                               }`}
                             >
                               {r[h]}

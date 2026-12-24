@@ -39,8 +39,8 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
       <li
         key={key}
         title={`${name}, ${formatSlotTime(slot)}`}
-        className={`absolute flex flex-col overflow-hidden rounded-lg px-2.5 py-1.5 text-xs ${
-          isLive ? "bg-accent text-accent-fg" : isToday ? "tint-accent" : "bg-surface-2"
+        className={`absolute flex flex-col overflow-hidden rounded-lg px-2.5 text-xs ${tall ? "py-2" : "py-1.5"} ${
+          isLive ? "bg-accent text-accent-fg" : isToday ? "slab" : "bg-surface-1 dark:bg-surface-2"
         }`}
         style={{
           top: y(startMin) + 1,
@@ -69,13 +69,13 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
 
   return (
     <div className={className}>
-      <div className="overflow-hidden rounded-xl border border-hairline bg-surface-1">
+      <div>
         <div className={`${COLUMNS} border-b border-hairline`}>
           <span />
           {days.map((d) => (
-            <h2 key={d.key} className={`px-3 py-3 text-sm font-semibold ${d.isToday ? "text-accent" : ""}`}>
+            <h2 key={d.key} className={`px-3 py-3 text-xl font-medium tracking-[-0.02em] ${d.isToday ? "text-accent" : ""}`}>
               {d.name}
-              {d.isToday && <span className="font-normal">, today</span>}
+              {d.isToday && <span className="sr-only">, today</span>}
             </h2>
           ))}
         </div>
@@ -90,7 +90,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
                 className="absolute inset-x-0 border-t border-hairline"
                 style={{ top: y(min) }}
               >
-                <span className="absolute left-3 top-1 text-xs tabular-nums text-ink-secondary">
+                <span className="absolute left-0 top-1 text-xs tabular-nums text-ink-secondary">
                   {Math.floor(min / 60)}:{String(min % 60).padStart(2, "0")}
                 </span>
               </div>

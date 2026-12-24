@@ -24,7 +24,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { applyStudioAccent, getSavedStudioAccent } from "@/lib/themes";
+import { applyStudioAccent, getSavedStudioAccent, getSavedTheme, saveTheme } from "@/lib/themes";
 
 type RangeDays = 7 | 14 | 30;
 type ThemeMode = "dark" | "light";
@@ -117,13 +117,12 @@ function fmtClock(iso: string | undefined): string {
 }
 
 export const AdminPage: React.FC = () => {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      return localStorage.getItem("easyklerp_theme") === "light" ? "light" : "dark";
-    } catch {
-      return "dark";
-    }
-  });
+  const [theme, setTheme] = useState<ThemeMode>(getSavedTheme);
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    saveTheme(next);
+    setTheme(next);
+  };
 
   const [checking, setChecking] = useState(true);
   const [configured, setConfigured] = useState(true);
@@ -145,11 +144,6 @@ export const AdminPage: React.FC = () => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
     applyStudioAccent(getSavedStudioAccent(), theme);
-    try {
-      localStorage.setItem("easyklerp_theme", theme);
-    } catch {
-      // Ignore storage errors
-    }
   }, [theme]);
 
   // Inject robots noindex,nofollow meta while mounted
@@ -337,7 +331,7 @@ export const AdminPage: React.FC = () => {
         <div className="absolute top-4 right-4">
           <button
             type="button"
-            onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            onClick={toggleTheme}
             aria-label="Toggle theme"
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary hover:border-hairline-strong transition-colors"
           >
@@ -345,7 +339,7 @@ export const AdminPage: React.FC = () => {
           </button>
         </div>
 
-        <div className="w-full max-w-sm rounded-2xl border border-hairline bg-surface-1 p-6 sm:p-7 shadow-sm space-y-5">
+        <div className="w-full max-w-sm panel p-6 sm:p-7 shadow-sm space-y-5">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-hairline bg-surface-2 text-accent">
               <Lock className="h-5 w-5" />
@@ -419,7 +413,7 @@ export const AdminPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting || !secretInput.trim() || lockoutSeconds > 0}
-                className="w-full inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-xs tabular-nums font-bold text-[var(--accent-fg)] hover:opacity-95 transition-opacity disabled:opacity-50"
+                className="w-full inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-xs tabular-nums font-bold text-accent-fg hover:opacity-95 transition-opacity disabled:opacity-50"
               >
                 {submitting ? (
                   <>
@@ -502,7 +496,7 @@ export const AdminPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              onClick={toggleTheme}
               aria-label="Toggle theme"
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-ink-secondary hover:text-ink-primary hover:border-hairline-strong transition-colors"
             >
@@ -535,7 +529,7 @@ export const AdminPage: React.FC = () => {
 
         {/* 6-Card KPI Grid */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Live Active (15m)</span>
               <Activity className="h-3.5 w-3.5 text-accent" />
@@ -548,7 +542,7 @@ export const AdminPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Today&apos;s Visitors</span>
               <Users className="h-3.5 w-3.5 text-ink-secondary" />
@@ -561,7 +555,7 @@ export const AdminPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Today&apos;s Logins</span>
               <ShieldCheck className="h-3.5 w-3.5 text-accent" />
@@ -577,7 +571,7 @@ export const AdminPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>All-Time Unique</span>
               <Users className="h-3.5 w-3.5 text-status-warn" />
@@ -593,7 +587,7 @@ export const AdminPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>Telegram Alerts</span>
               <Send className="h-3.5 w-3.5 text-ink-secondary" />
@@ -606,7 +600,7 @@ export const AdminPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 space-y-1.5">
+          <div className="panel p-4 space-y-1.5">
             <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted ">
               <span>KLERP Uptime ({days}D)</span>
               <Activity className="h-3.5 w-3.5 text-accent" />
@@ -622,7 +616,7 @@ export const AdminPage: React.FC = () => {
         </section>
 
         {/* Daily Trend Chart */}
-        <section className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-4">
+        <section className="panel p-4 sm:p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-ink-primary">
@@ -671,14 +665,14 @@ export const AdminPage: React.FC = () => {
                 />
                 <XAxis
                   dataKey="label"
-                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Archivo" }}
+                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Inter Tight" }}
                   axisLine={false}
                   tickLine={false}
                   minTickGap={18}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Archivo" }}
+                  tick={{ fill: "rgb(var(--text-muted))", fontSize: 10, fontFamily: "Inter Tight" }}
                   axisLine={false}
                   tickLine={false}
                 />
@@ -688,7 +682,7 @@ export const AdminPage: React.FC = () => {
                     borderColor: "var(--border-strong)",
                     borderRadius: "10px",
                     fontSize: "11px",
-                    fontFamily: "Archivo, monospace",
+                    fontFamily: "Inter Tight, sans-serif",
                     color: "rgb(var(--text-primary))",
                   }}
                   labelStyle={{ color: "rgb(var(--text-secondary))", marginBottom: 4 }}
@@ -726,7 +720,7 @@ export const AdminPage: React.FC = () => {
         {/* Bottom Grid: Feature Usage + Device Split + Upstream Health */}
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Feature Usage */}
-          <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-4">
+          <div className="panel p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-ink-primary">
                 Feature Usage ({days}D)
@@ -768,7 +762,7 @@ export const AdminPage: React.FC = () => {
           {/* Right Column: Device Split + KLERP Upstream Health */}
           <div className="space-y-4">
             {/* Device Split */}
-            <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-3.5">
+            <div className="panel p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold text-ink-primary">
                   Device Split (Today)
@@ -820,7 +814,7 @@ export const AdminPage: React.FC = () => {
             </div>
 
             {/* KLERP Upstream Health */}
-            <div className="rounded-xl border border-hairline bg-surface-1 p-4 sm:p-5 space-y-3.5">
+            <div className="panel p-4 sm:p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-ink-primary">
                   KLERP Upstream Health

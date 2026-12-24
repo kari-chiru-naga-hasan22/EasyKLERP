@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { User } from "lucide-react";
+import { IdCard } from "@/components/IdCard";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { ProfileResponse } from "@/lib/types";
 
@@ -14,7 +14,6 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
   const [activeTab, setActiveTab] = useState<string>("");
   const [pageByTable, setPageByTable] = useState<Record<string, number>>({});
   const [viewAllByTable, setViewAllByTable] = useState<Record<string, boolean>>({});
-  const [imgError, setImgError] = useState(false);
   const ROWS_PER_PAGE = 20;
 
   useEffect(() => {
@@ -23,20 +22,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
     }
   }, [profile, activeTab]);
 
-  useEffect(() => {
-    setImgError(false);
-  }, [profile?.summary?.photo_url, profile?.summary?.university_id]);
-
   if (loading && !profile) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         Loading full multi-tab student profile...
       </div>
     );
   }
   if (!profile) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs text-ink-muted">
+      <div className="panel p-8 text-xs text-ink-muted">
         Profile data unavailable.
       </div>
     );
@@ -49,37 +44,18 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Profile</h1>
+          <h1 className="display">Profile</h1>
         </div>
-        <span className="tabular-nums text-xs text-ink-secondary">
-          {profile.tab_order.length} KLERP Profile Tabs
-        </span>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Sticky Left Biodata Dossier Card */}
-        <aside className="xl:col-span-4 xl:sticky xl:top-[76px] rounded-xl border border-hairline bg-surface-1 p-6">
-          <div className="flex flex-col items-center text-center border-b border-hairline pb-5">
-            <div className={`flex h-20 w-20 items-center justify-center rounded-full border-2 border-accent/60 bg-canvas overflow-hidden ${privacyBlur ? "privacy-blur" : ""}`}>
-              {s.photo_url && !imgError ? (
-                <img
-                  key={`${s.university_id}-${s.photo_url}`}
-                  src={s.photo_url}
-                  alt={s.name}
-                  onError={() => setImgError(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <User className="h-9 w-9 text-accent" />
-              )}
-            </div>
-            <h2 className="mt-3 text-lg font-bold text-ink-primary">{s.name}</h2>
-            <div className={`mt-0.5 tabular-nums text-xs text-status-warn ${privacyBlur ? "privacy-blur" : ""}`}>
-              University ID: {s.university_id}
-            </div>
+        <aside className="xl:col-span-4 xl:sticky xl:top-[76px] panel p-6">
+          <div className="slab -mx-6 -mt-6 flex justify-center overflow-hidden rounded-t-xl pb-10">
+            <IdCard profile={s} />
           </div>
 
-          <dl className="mt-5 space-y-2.5 text-xs">
+          <dl className="mt-5 space-y-2.5 text-sm">
             {[
               ["Admission Date", s.admission_date],
               ["Date Of Birth", s.dob],
@@ -105,7 +81,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
         </aside>
 
         {/* Right 13-Tab Section Viewer */}
-        <section className="xl:col-span-8 rounded-xl border border-hairline bg-surface-1 overflow-hidden">
+        <section className="xl:col-span-8 panel overflow-hidden">
           <div className="flex flex-wrap gap-1 border-b border-hairline bg-surface-2/60 p-2.5">
             {profile.tab_order.map((tabName) => {
               const active = activeTab === tabName;
@@ -113,7 +89,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                 <button
                   key={tabName}
                   onClick={() => setActiveTab(tabName)}
-                  className={`relative rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                  className={`relative rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${
                     active ? "text-canvas font-semibold" : "text-ink-secondary hover:text-ink-primary"
                   }`}
                 >
@@ -121,7 +97,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                     <motion.span
                       layoutId="profile-tab-pill"
                       transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                      className="absolute inset-0 rounded-lg bg-accent"
+                      className="absolute inset-0 rounded-full bg-ink-primary"
                     />
                   )}
                   <span className="relative z-10">{tabName}</span>
@@ -136,7 +112,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ profile, loading }) =>
                 {activeTab}
               </h3>
               {currentSection?.tables && currentSection.tables[0]?.rows && (
-                <span className="text-xs tabular-nums text-status-warn">
+                <span className="text-xs tabular-nums text-ink-secondary">
                   {currentSection.tables[0].rows.length}{" "}
                   {currentSection.tables[0].rows.length === 1 ? "Record" : "Records"}
                 </span>

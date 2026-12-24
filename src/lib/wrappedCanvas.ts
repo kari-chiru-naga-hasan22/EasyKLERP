@@ -71,7 +71,7 @@ export async function renderWrappedPosterCanvas(
 ): Promise<void> {
   if (typeof document !== "undefined" && document.fonts) {
     try {
-      await Promise.all(["500", "600", "700"].map((w) => document.fonts.load(`${w} 24px Archivo`)));
+      await Promise.all(["500", "600", "700"].map((w) => document.fonts.load(`${w} 24px "Inter Tight"`)));
     } catch {
       // Ignore font readiness errors
     }
@@ -85,34 +85,27 @@ export async function renderWrappedPosterCanvas(
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
 
-  const accent = data.accentHex || "#2FB379";
-  const brass = data.brassHex || "#E5A93C";
-  const bg = "#0B0D0C";
-  const cardBg = "#121614";
-  const cardBg2 = "#191F1C";
-  const chalk = "#F4F1EA";
-  const muted = "#9AA19B";
-  const faint = "#636B65";
-  const hairline = "rgba(244, 241, 234, 0.11)";
+  const accent = data.accentHex || "#97A0FF";
+  const brass = data.brassHex || "#F2B950";
+  const bg = "#0F1014";
+  const cardBg = "#17181D";
+  const cardBg2 = "#2A2C31";
+  const chalk = "#F7F8FA";
+  const muted = "#C5C9D2";
+  const faint = "#9EA2AD";
+  const hairline = "rgba(247, 248, 250, 0.11)";
 
   // 1. Base background
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
   // Subtle architectural dot grid
-  ctx.fillStyle = "rgba(244, 241, 234, 0.065)";
+  ctx.fillStyle = "rgba(247, 248, 250, 0.065)";
   for (let gx = 40; gx < width; gx += 32) {
     for (let gy = 40; gy < height; gy += 32) {
       ctx.fillRect(gx, gy, 2, 2);
     }
   }
-
-  // Top radial studio glow
-  const glow = ctx.createRadialGradient(width * 0.5, 160, 20, width * 0.5, 160, 640);
-  glow.addColorStop(0, `${accent}33`);
-  glow.addColorStop(1, "rgba(11, 13, 12, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, width, 860);
 
   const padX = 72;
   const contentW = width - padX * 2;
@@ -120,12 +113,12 @@ export async function renderWrappedPosterCanvas(
 
   // 2. Top Kicker + Term Pill
   ctx.fillStyle = accent;
-  ctx.font = '700 22px Archivo, sans-serif';
+  ctx.font = '700 22px "Inter Tight", sans-serif';
   ctx.fillText("EasyKLERP semester recap", padX, y);
 
   // Term badge on right
   const termText = `${data.academicYear}, ${data.semester}`;
-  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.font = '600 20px "Inter Tight", sans-serif';
   const termMetrics = ctx.measureText(termText);
   const pillW = termMetrics.width + 36;
   drawRoundedRect(ctx, width - padX - pillW, y - 28, pillW, 42, 10);
@@ -141,7 +134,7 @@ export async function renderWrappedPosterCanvas(
 
   // 3. Identity + Vibe Tag
   ctx.fillStyle = chalk;
-  ctx.font = '700 56px Archivo, sans-serif';
+  ctx.font = '700 56px "Inter Tight", sans-serif';
   const displayName = data.hideIdentity
     ? "KL University Student"
     : data.studentName || "KL University Student";
@@ -149,7 +142,7 @@ export async function renderWrappedPosterCanvas(
 
   y += 42;
   ctx.fillStyle = muted;
-  ctx.font = '500 24px Archivo, sans-serif';
+  ctx.font = '500 24px "Inter Tight", sans-serif';
   const idText = data.hideIdentity
     ? "Name hidden"
     : data.universityId || "KL University";
@@ -157,7 +150,7 @@ export async function renderWrappedPosterCanvas(
 
   y += 34;
   // Vibe Pill
-  ctx.font = '700 22px Archivo, sans-serif';
+  ctx.font = '700 22px "Inter Tight", sans-serif';
   const vibeLabel = data.vibeTag;
   const vibeW = ctx.measureText(vibeLabel).width + 40;
   drawRoundedRect(ctx, padX, y, vibeW, 46, 23);
@@ -183,7 +176,7 @@ export async function renderWrappedPosterCanvas(
   // Left half: CGPA / SGPA
   const halfW = contentW / 2;
   ctx.fillStyle = muted;
-  ctx.font = '600 22px Archivo, sans-serif';
+  ctx.font = '600 22px "Inter Tight", sans-serif';
   ctx.fillText("Results", padX + 42, y + 58);
 
   const primaryGpa =
@@ -193,11 +186,11 @@ export async function renderWrappedPosterCanvas(
       ? data.sgpa.toFixed(2)
       : "—";
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 132 : 108}px Archivo, sans-serif`;
+  ctx.font = `700 ${format === "story" ? 132 : 108}px "Inter Tight", sans-serif`;
   ctx.fillText(primaryGpa, padX + 40, y + (format === "story" ? 210 : 178));
 
   ctx.fillStyle = accent;
-  ctx.font = '600 24px Archivo, sans-serif';
+  ctx.font = '600 24px "Inter Tight", sans-serif';
   const gpaCaption =
     data.cgpa !== null && data.cgpa > 0
       ? data.sgpa
@@ -215,15 +208,15 @@ export async function renderWrappedPosterCanvas(
 
   // Right half: Attendance Health
   ctx.fillStyle = muted;
-  ctx.font = '600 22px Archivo, sans-serif';
+  ctx.font = '600 22px "Inter Tight", sans-serif';
   ctx.fillText("Attendance", padX + halfW + 42, y + 58);
 
   ctx.fillStyle = data.overallAttendancePct >= 85 ? accent : brass;
-  ctx.font = `700 ${format === "story" ? 132 : 108}px Archivo, sans-serif`;
+  ctx.font = `700 ${format === "story" ? 132 : 108}px "Inter Tight", sans-serif`;
   ctx.fillText(`${data.overallAttendancePct}%`, padX + halfW + 40, y + (format === "story" ? 210 : 178));
 
   ctx.fillStyle = muted;
-  ctx.font = '600 24px Archivo, sans-serif';
+  ctx.font = '600 24px "Inter Tight", sans-serif';
   ctx.fillText(
     `${data.safeSubjects}/${data.totalSubjects} subjects at 85% or more`,
     padX + halfW + 42,
@@ -245,15 +238,15 @@ export async function renderWrappedPosterCanvas(
   ctx.stroke();
 
   ctx.fillStyle = muted;
-  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.font = '600 20px "Inter Tight", sans-serif';
   ctx.fillText("Hours attended", padX + 36, y + 52);
 
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 76 : 62}px Archivo, sans-serif`;
+  ctx.font = `700 ${format === "story" ? 76 : 62}px "Inter Tight", sans-serif`;
   ctx.fillText(`${data.totalAttendedHours}`, padX + 36, y + (format === "story" ? 148 : 124));
 
   ctx.fillStyle = faint;
-  ctx.font = '500 22px Archivo, sans-serif';
+  ctx.font = '500 22px "Inter Tight", sans-serif';
   ctx.fillText(`of ${data.totalConductedHours} held`, padX + 36, y + statH - 34);
 
   // Card B: Condonation Fee (Flat ₹500/sem)
@@ -289,15 +282,15 @@ export async function renderWrappedPosterCanvas(
       : "₹500 a semester";
 
   ctx.fillStyle = muted;
-  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.font = '600 20px "Inter Tight", sans-serif';
   ctx.fillText(condTitle, cardBX + 36, y + 52);
 
   ctx.fillStyle = condStatus === "saved" ? accent : brass;
-  ctx.font = `700 ${condStatus === "detention" ? 48 : format === "story" ? 76 : 62}px Archivo, sans-serif`;
+  ctx.font = `700 ${condStatus === "detention" ? 48 : format === "story" ? 76 : 62}px "Inter Tight", sans-serif`;
   ctx.fillText(condValue, cardBX + 36, y + (format === "story" ? 148 : 124));
 
   ctx.fillStyle = faint;
-  ctx.font = '500 22px Archivo, sans-serif';
+  ctx.font = '500 22px "Inter Tight", sans-serif';
   ctx.fillText(condSub, cardBX + 36, y + statH - 34);
 
   y += statH + (format === "story" ? 36 : 26);
@@ -311,19 +304,19 @@ export async function renderWrappedPosterCanvas(
   ctx.stroke();
 
   ctx.fillStyle = accent;
-  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.font = '600 20px "Inter Tight", sans-serif';
   ctx.fillText("Best subject", padX + 38, y + 54);
 
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 42 : 34}px Archivo, sans-serif`;
+  ctx.font = `700 ${format === "story" ? 42 : 34}px "Inter Tight", sans-serif`;
   const subjHeadline = `${data.topSubjectCode}${data.topSubjectName ? `, ${data.topSubjectName}` : ""}`;
   ctx.fillText(subjHeadline.slice(0, 38), padX + 38, y + (format === "story" ? 130 : 110));
 
   ctx.fillStyle = muted;
-  ctx.font = '600 24px Archivo, sans-serif';
+  ctx.font = '600 24px "Inter Tight", sans-serif';
   ctx.fillText(data.topSubjectMeta || "", padX + 38, y + topH - 42);
 
-  // 7. Footer: easyklerp.vercel.app · Made by Sunny (Sunny in #C8A8FF lavender)
+  // 7. Footer: easyklerp.vercel.app · Made by Sunny
   const footerY = height - (format === "story" ? 96 : 64);
   ctx.strokeStyle = hairline;
   ctx.beginPath();
@@ -331,7 +324,7 @@ export async function renderWrappedPosterCanvas(
   ctx.lineTo(width - padX, footerY - 46);
   ctx.stroke();
 
-  ctx.font = '600 24px Archivo, sans-serif';
+  ctx.font = '600 24px "Inter Tight", sans-serif';
   const leftFooter = "easyklerp.vercel.app ,  Made by ";
   const sunnyWord = "Sunny";
   const totalFooterW = ctx.measureText(leftFooter + sunnyWord).width;
@@ -339,8 +332,8 @@ export async function renderWrappedPosterCanvas(
 
   ctx.fillStyle = muted;
   ctx.fillText(leftFooter, startFooterX, footerY);
-  ctx.fillStyle = "#C8A8FF";
-  ctx.font = '700 24px Archivo, sans-serif';
+  ctx.fillStyle = accent;
+  ctx.font = '700 24px "Inter Tight", sans-serif';
   ctx.fillText(sunnyWord, startFooterX + ctx.measureText(leftFooter).width, footerY);
 }
 

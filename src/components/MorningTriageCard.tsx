@@ -8,7 +8,7 @@ import { formatSlotTime, getIstDateParts } from "@/lib/periodTimings";
 import { getIstTodayIso } from "@/lib/semesterEngine";
 import { classTypeName, longDate, plural, readableName } from "@/lib/text";
 import type { AttendanceSubject, TcbrMode, TimetableSlot, TodayHourStatus } from "@/lib/types";
-import { Button, IconButton, Meter, Panel, STATUS_TEXT } from "./ui";
+import { Button, IconButton, Meter, STATUS_TEXT } from "./ui";
 
 interface MorningTriageCardProps {
   weekly?: Record<string, TimetableSlot[]>;
@@ -19,6 +19,8 @@ interface MorningTriageCardProps {
   todayStatuses?: Record<string, TodayHourStatus[] | null>;
   checking?: boolean;
   onRecheck?: () => void;
+  /** Stands beside today on wide screens. */
+  aside?: React.ReactNode;
 }
 
 const isMarked = (s: TriageSlotItem) => s.postingState === "present" || s.postingState === "absent";
@@ -71,6 +73,19 @@ interface DayPanelProps {
   checking?: boolean;
   action?: React.ReactNode;
   footer?: React.ReactNode;
+  /** Today stands on black with the ID card beside it, the next day lies open on the page. */
+  lead?: boolean;
+  aside?: React.ReactNode;
+}
+
+/** The answer in one line. */
+function headline(open: number, safe: number, attend: number, total: number, isToday: boolean): string {
+  const day = isToday ? "today" : "that day";
+  if (open === 0) return isToday ? `${plural(total, "class", "classes")} today` : plural(total, "class", "classes");
+  if (attend === open) return open === 1 ? "Attend this one" : `Attend all ${open}`;
+  if (safe === open) return open === 1 ? "1 class, safe to skip" : `All ${open} are safe to skip`;
+  if (safe === 0) return `Better not to skip ${day}`;
+  return `${safe} of ${open} safe to skip`;
 }
 
 /** The classes of one day: what is posted already, and what skipping the others would do. */
@@ -84,6 +99,8 @@ const DayPanel: React.FC<DayPanelProps> = ({
   checking = false,
   action,
   footer,
+  lead = false,
+  aside,
 }) => {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const isToday = minutesNow !== undefined;
@@ -98,13 +115,13 @@ const DayPanel: React.FC<DayPanelProps> = ({
   const middle = open.filter((s) => s.verdict === "condoned").length;
   const attend = open.length - safe - middle;
   const note = [
-    ended > 0 && unread < ended && `Attendance posted for ${count(isMarked)} of ${plural(ended, "finished class", "finished classes")}`,
-    safe > 0 && `${safe} safe to skip`,
-    middle > 0 && `${middle} would take you below 85%`,
-    attend > 0 && `${attend} to attend`,
+    ended > 0 && unread < ended && `Attendance is posted for ${count(isMarked)} of ${plural(ended, "finished class", "finished classes")}.`,
+    middle > 0 && `${plural(middle, "class", "classes")} would take you below 85%.`,
+    attend > 0 && attend < open.length && `${plural(attend, "class", "classes")} you should attend.`,
+    open.length > 1 && "Each class is counted on its own. Tick several to see them together.",
   ]
     .filter(Boolean)
-    .join(", ");
+    .join(" ");
 
   const toggle = (slotId: string) =>
     setSelected((before) => {
@@ -114,28 +131,32 @@ const DayPanel: React.FC<DayPanelProps> = ({
     });
 
   return (
-    <Panel
-      id={id}
-      flush
-      title={title}
-      note={note || undefined}
-      action={
-        <div className="flex items-center gap-1">
-          {open.length > 1 && (
-            <Button
-              onClick={() => setSelected(chosen.length === open.length ? new Set() : new Set(open.map((s) => s.id)))}
-            >
-              {chosen.length === open.length
-                ? "Clear"
-                : open.length < slots.length
-                  ? "Try skipping the rest"
-                  : "Try skipping the whole day"}
-            </Button>
-          )}
-          {action}
+    <section id={id} className={lead ? "slab flex gap-10 overflow-hidden rounded-2xl px-4 md:px-8" : ""}>
+      <div className={`min-w-0 flex-1 ${lead ? "py-6 md:py-8" : ""}`}>
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-5">
+          <div className="min-w-0">
+            <h2 className={lead ? "text-base text-ink-secondary" : "section-title"}>{title}</h2>
+            <p className={lead ? "display mt-2 max-w-[12ch]" : "mt-1.5 font-medium text-accent"}>
+              {headline(open.length, safe, attend, slots.length, isToday)}
+            </p>
+            {note && <p className="mt-3 max-w-[60ch] text-sm text-ink-secondary">{note}</p>}
+          </div>
+          <div className="flex items-center gap-1">
+            {open.length > 1 && (
+              <Button
+                look={lead ? "primary" : "secondary"}
+                onClick={() => setSelected(chosen.length === open.length ? new Set() : new Set(open.map((s) => s.id)))}
+              >
+                {chosen.length === open.length
+                  ? "Clear"
+                  : open.length < slots.length
+                    ? "Try skipping the rest"
+                    : "Try skipping the whole day"}
+              </Button>
+            )}
+            {action}
+          </div>
         </div>
-      }
-    >
       <ul className="divide-y divide-hairline border-t border-hairline">
         {slots.map((item) => {
           const pill = pillOf(item, checking);
@@ -162,7 +183,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
                   )}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-medium text-ink-primary">{readableName(item.courseName)}</span>
+                  <span className="block text-lg font-medium tracking-[-0.015em] text-ink-primary">{readableName(item.courseName)}</span>
                   <span className="block text-sm text-ink-secondary">
                     {classTypeName(item.ltps)}
                     {item.periods > 1 && `, ${item.periods} hours`}
@@ -187,11 +208,11 @@ const DayPanel: React.FC<DayPanelProps> = ({
               </span>
             </>
           );
-          const rowClass = "flex items-start gap-3 px-4 py-3 sm:items-center md:px-5";
+          const rowClass = "flex items-start gap-3 py-4 sm:items-center";
           return (
             <li key={item.id}>
               {canPick ? (
-                <label className={`${rowClass} cursor-pointer hover:bg-surface-2/50`}>{row}</label>
+                <label className={`${rowClass} cursor-pointer`}>{row}</label>
               ) : (
                 <div className={rowClass}>{row}</div>
               )}
@@ -201,8 +222,8 @@ const DayPanel: React.FC<DayPanelProps> = ({
       </ul>
 
       {impacts.length > 0 && (
-        <div className="space-y-4 border-t border-hairline bg-surface-2/40 px-4 py-4 md:px-5" aria-live="polite">
-          <p className="font-semibold">If you skip {plural(chosen.length, "class", "classes")}</p>
+        <div className="space-y-4 border-t border-hairline-strong pt-5" aria-live="polite">
+          <p className="text-lg font-medium">If you skip {plural(chosen.length, "class", "classes")}</p>
           {impacts.map((impact) => (
             <div key={impact.courseCode}>
               <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
@@ -221,8 +242,10 @@ const DayPanel: React.FC<DayPanelProps> = ({
           ))}
         </div>
       )}
-      {footer && <p className="border-t border-hairline px-4 py-3 text-sm text-ink-secondary md:px-5">{footer}</p>}
-    </Panel>
+      {footer && <p className="border-t border-hairline pt-3 text-sm text-ink-secondary">{footer}</p>}
+      </div>
+      {aside && <div className="hidden shrink-0 lg:block">{aside}</div>}
+    </section>
   );
 };
 
@@ -236,6 +259,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
   todayStatuses,
   checking = false,
   onRecheck,
+  aside,
 }) => {
   const todayIso = getIstTodayIso(now);
   const { minutesOfDay } = getIstDateParts(now);
@@ -260,13 +284,19 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
   return (
     <>
       {today.length === 0 ? (
-        <Panel title="No classes today">
-          <p className="text-sm text-ink-secondary">{noClassReason(days.today)}</p>
-        </Panel>
+        <section className="slab flex min-h-[260px] gap-10 overflow-hidden rounded-2xl px-4 md:px-8">
+          <div className="flex-1 self-end py-6 md:py-8">
+            <h2 className="display">No classes today</h2>
+            <p className="mt-3 text-ink-secondary">{noClassReason(days.today)}</p>
+          </div>
+          {aside && <div className="hidden shrink-0 pb-10 lg:block">{aside}</div>}
+        </section>
       ) : (
         <DayPanel
           {...common}
           key={todayIso}
+          lead
+          aside={aside}
           id="morning-triage-card"
           title={todayIsOver ? "Today's classes" : "Can I skip today?"}
           slots={today}

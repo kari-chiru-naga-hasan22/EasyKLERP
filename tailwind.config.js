@@ -1,5 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  // On touch screens a hover look would stay after the tap
+  future: { hoverOnlyWhenSupported: true },
   darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
@@ -26,7 +28,12 @@ export default {
         },
       },
       fontFamily: {
-        sans: ["Archivo", "system-ui", "sans-serif"],
+        sans: ['"Inter Tight"', "system-ui", "sans-serif"],
+      },
+      borderRadius: {
+        lg: "12px",
+        xl: "18px",
+        "2xl": "24px",
       },
       fontSize: {
         xs: ["13px", "18px"],

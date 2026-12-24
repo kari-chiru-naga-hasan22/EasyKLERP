@@ -10,7 +10,7 @@ interface CounsellingPageProps {
 export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading }) => {
   if (loading && !data) {
     return (
-      <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
+      <div className="panel p-8 text-xs tabular-nums text-ink-secondary">
         Loading counselling diary...
       </div>
     );
@@ -20,7 +20,7 @@ export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading 
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Counselling</h1>
+          <h1 className="display">Counselling</h1>
         </div>
         <span className="tabular-nums text-xs text-ink-secondary">
           {data?.entries?.length || 0} Recorded Sessions
@@ -28,7 +28,7 @@ export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading 
       </div>
 
       {data?.counselor && (
-        <div className="rounded-xl border border-hairline bg-surface-1 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="rounded-lg bg-accent/15 border border-accent/35 p-2.5 text-accent">
               <UserCheck className="h-5 w-5" />
@@ -45,13 +45,13 @@ export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading 
           </div>
           <div className="text-xs tabular-nums text-ink-secondary space-y-0.5 sm:text-right">
             <div>{data.counselor.cabin}</div>
-            <div className="text-status-warn">{data.counselor.email}</div>
+            <div className="text-accent">{data.counselor.email}</div>
           </div>
         </div>
       )}
 
       {(data?.entries || []).length === 0 ? (
-        <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-center text-xs text-ink-muted">
+        <div className="panel p-8 text-center text-xs text-ink-muted">
           No counselling diary entries recorded.
         </div>
       ) : (
@@ -59,7 +59,7 @@ export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading 
           {data!.entries.map((entry, idx) => (
             <div
               key={idx}
-              className="relative rounded-xl border border-hairline bg-surface-1 p-5 space-y-2"
+              className="relative panel p-5 space-y-2"
             >
               <span className="absolute -left-[25px] top-6 h-2.5 w-2.5 rounded-full border-2 border-canvas bg-accent" />
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -71,7 +71,7 @@ export const CounsellingPage: React.FC<CounsellingPageProps> = ({ data, loading 
                 </div>
                 <div className="flex items-center gap-2 text-xs tabular-nums text-ink-secondary">
                   {entry.Term && <span>{entry.Term}</span>}
-                  {entry.Date && <span className="text-status-warn">{entry.Date}</span>}
+                  {entry.Date && <span className="text-ink-secondary">{entry.Date}</span>}
                 </div>
               </div>
               <p className="text-xs leading-relaxed text-ink-secondary">

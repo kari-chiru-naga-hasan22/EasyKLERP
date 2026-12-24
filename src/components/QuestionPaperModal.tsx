@@ -164,7 +164,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 lg:p-6"
+      className="!m-0 fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 lg:p-6"
       onClick={onClose}
     >
       <motion.div
@@ -178,18 +178,18 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
         {/* Top Command Toolbar */}
         <div className="flex items-center justify-between border-b border-hairline px-4 py-3 bg-surface-2/80 shrink-0 gap-3 no-print">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-status-warn shrink-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-accent shrink-0">
               <BookOpen className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap text-xs">
-                <span className="tabular-nums font-bold text-status-warn">{paper?.course_code || courseCode}</span>
+                <span className="tabular-nums font-bold text-accent">{paper?.course_code || courseCode}</span>
                 <span className="text-ink-muted">•</span>
                 <span className="rounded bg-surface-1 px-1.5 py-0.5 tabular-nums text-xs text-ink-secondary border border-hairline">
                   {paper?.degree || examName}
                 </span>
                 {(paper?.set_no ?? setNo) !== null && (
-                  <span className="rounded bg-status-warn/10 px-1.5 py-0.5 tabular-nums text-xs font-semibold text-status-warn border border-status-warn/30">
+                  <span className="rounded bg-accent/10 px-1.5 py-0.5 tabular-nums text-xs font-semibold text-accent border border-accent/30">
                     Set {paper?.set_no ?? setNo}
                   </span>
                 )}
@@ -211,13 +211,13 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
               onClick={() => setPaperSheetMode((prev) => !prev)}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                 paperSheetMode
-                  ? "bg-status-warn/90 text-status-warn border-status-warn dark:bg-status-warn/40 dark:text-status-warn dark:border-status-warn/60"
+                  ? "bg-ink-primary text-canvas border-ink-primary"
                   : "bg-surface-1 text-ink-secondary border-hairline hover:text-ink-primary"
               }`}
-              title="Toggle Paper Sheet Mode (Crisp high-contrast archival paper for diagram clarity) [P]"
+              title="White paper, clearer for diagrams (P)"
             >
               <Sun className="h-3.5 w-3.5" />
-              <span className="hidden md:inline">Paper Sheet</span>
+              <span className="hidden md:inline">White paper</span>
             </button>
 
             {/* Copy as Markdown Button */}
@@ -263,15 +263,15 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink-muted" />
                 <input
                   type="text"
-                  placeholder="Filter questions or keywords..."
+                  placeholder="Search the questions"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-status-warn/60 focus:outline-none"
+                  className="w-full rounded-lg border border-hairline bg-surface-2 pl-8 pr-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent/60 focus:outline-none"
                 />
               </div>
 
               <div className="flex items-center justify-between text-xs tabular-nums text-ink-muted px-0.5">
-                <span>{paper?.questions?.length || 0} Questions Total</span>
+                <span>{paper?.questions?.length || 0} questions</span>
                 {paper?.max_marks && <span>Max {paper.max_marks} marks</span>}
               </div>
             </div>
@@ -280,7 +280,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
             <div className="flex-1 overflow-y-auto divide-y divide-hairline p-1">
               {filteredQuestions.length === 0 ? (
                 <div className="p-6 text-center text-xs text-ink-muted">
-                  No matching questions found.
+                  No questions to list.
                 </div>
               ) : (
                 filteredQuestions.map((q) => {
@@ -291,7 +291,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                       onClick={() => scrollToQuestion(q.q_no)}
                       className={`w-full text-left p-2.5 rounded-lg transition-colors flex items-start justify-between gap-2 text-xs ${
                         isActive
-                          ? "bg-status-warn/15 text-ink-primary border border-status-warn/40"
+                          ? "bg-accent/15 text-ink-primary border border-accent/40"
                           : "hover:bg-surface-2 text-ink-secondary hover:text-ink-primary"
                       }`}
                     >
@@ -302,7 +302,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                             {q.marks}M
                           </span>
                           {q.co && (
-                            <span className="tabular-nums text-xs text-status-warn bg-status-warn/10 px-1 rounded">
+                            <span className="tabular-nums text-xs text-accent bg-accent/10 px-1 rounded">
                               {q.co}
                             </span>
                           )}
@@ -318,32 +318,27 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
               )}
             </div>
 
-            {/* Rail Footer */}
-            <div className="p-3 border-t border-hairline bg-surface-2/40 text-xs text-ink-muted flex items-center justify-between tabular-nums">
-              <span>Shortcuts: P (Paper) • Esc</span>
-              <span>KLU QP ARCHIVE</span>
-            </div>
           </div>
 
           {/* Right Main Reading Pane */}
           <div
             className={`lg:col-span-9 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 transition-colors ${
               paperSheetMode
-                ? "bg-[#F7F5F0] text-[#1E2320]"
+                ? "sheet bg-canvas"
                 : "bg-canvas text-ink-primary"
             }`}
           >
             {loading && (
               <div className="flex flex-col items-center justify-center min-h-[400px] gap-3 text-ink-secondary text-sm">
-                <div className="h-8 w-8 animate-spin rounded-full border-2 border-status-warn border-t-transparent" />
-                <span>Loading question paper from examination vault...</span>
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-accent border-t-transparent" />
+                <span>Loading the question paper</span>
               </div>
             )}
 
             {error && (
-              <div className="max-w-md mx-auto my-12 rounded-xl border border-status-warn bg-status-warn/40 p-6 text-center">
+              <div className="max-w-md mx-auto my-12 rounded-xl border border-status-warn/40 bg-status-warn/10 p-6 text-center">
                 <FileText className="mx-auto h-8 w-8 text-status-warn" />
-                <h4 className="mt-2 text-sm font-semibold text-status-warn">Question Paper Unavailable</h4>
+                <h4 className="mt-2 text-sm font-semibold text-ink-primary">This question paper could not be opened</h4>
                 <p className="mt-1 text-xs text-ink-muted">{error}</p>
               </div>
             )}
@@ -358,11 +353,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
               <div className="max-w-4xl mx-auto space-y-6">
                 {/* Official University Paper Header Card */}
                 <div
-                  className={`rounded-xl border p-6 shadow-sm transition-colors ${
-                    paperSheetMode
-                      ? "bg-white border-[#E4DFD5] text-[#1E2320]"
-                      : "bg-surface-1 border-hairline text-ink-primary"
-                  }`}
+                  className="panel p-6"
                 >
                   <div className="border-b pb-4 mb-4 border-current/15 text-center space-y-1">
                     <div className="text-xs tabular-nums opacity-70">
@@ -376,7 +367,7 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                         Academic Year: {paper.academic_year}
                       </div>
                     )}
-                    <div className="text-base sm:text-xl font-bold tabular-nums text-status-warn pt-1">
+                    <div className="text-base sm:text-xl font-bold tabular-nums text-accent pt-1">
                       {paper.course_code || courseCode}, {paper.course_name || courseName}
                     </div>
                     {(paper.set_no ?? setNo) !== null && (
@@ -410,16 +401,14 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                         ref={(el) => (questionRefs.current[q.q_no] = el)}
                         className={`rounded-xl border p-5 transition-all scroll-mt-6 ${
                           isJumpTarget
-                            ? "ring-2 ring-status-warn border-status-warn shadow-md"
-                            : paperSheetMode
-                            ? "bg-white border-[#E4DFD5] shadow-sm hover:border-[#D5CFC3]"
-                            : "bg-surface-1 border-hairline hover:border-hairline-strong"
+                            ? "ring-2 ring-accent border-accent shadow-md"
+                            : "border-transparent bg-surface-1"
                         }`}
                       >
                         {/* Question Header Meta Strip */}
                         <div className="flex items-center justify-between gap-3 border-b pb-3 mb-3 border-current/10">
                           <div className="flex items-center gap-2">
-                            <span className="tabular-nums font-bold text-sm sm:text-base text-status-warn">
+                            <span className="tabular-nums font-bold text-sm sm:text-base text-accent">
                               Question {q.q_no}
                             </span>
                             <span className="tabular-nums text-xs px-2 py-0.5 rounded font-semibold bg-current/5 border border-current/15">
@@ -458,10 +447,6 @@ export const QuestionPaperModal: React.FC<QuestionPaperModalProps> = ({
                   })}
                 </div>
 
-                {/* Printable Paper Footer */}
-                <div className="border-t pt-4 text-center text-xs tabular-nums opacity-60">
-                  KL Deemed to be University • Confidential Examination Script • End of Question Paper
-                </div>
               </div>
             )}
           </div>

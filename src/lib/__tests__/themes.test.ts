@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Node modules have no types here, and only the tests use one
 import { readFileSync } from "node:fs";
-import { STUDIO_ACCENTS } from "../themes";
+import { slabOf, STUDIO_ACCENTS } from "../themes";
 
 const css: string = readFileSync("src/index.css", "utf8");
 const cssBlock = (mode: "dark" | "light") => css.slice(css.indexOf(`[data-theme="${mode}"]`)).split("}")[0];
@@ -18,25 +18,28 @@ function contrast(a: number[], b: number[]) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-describe.each(STUDIO_ACCENTS.flatMap((p) => (["dark", "light"] as const).map((mode) => ({ name: p.name, mode, t: p[mode] }))))(
+describe.each(STUDIO_ACCENTS.flatMap((p) => (["dark", "light"] as const).map((mode) => ({ name: p.name, mode, p, t: p[mode] }))))(
   "$name, $mode",
-  ({ mode, t }) => {
+  ({ mode, p, t }) => {
     it("keeps every text readable", () => {
       const weak: string[] = [];
       const check = (what: string, text: number[], back: string | number[]) => {
         const ratio = contrast(text, typeof back === "string" ? rgb(back) : back);
         if (ratio < 4.5) weak.push(`${what} on ${back}: ${ratio.toFixed(2)}`);
       };
-      // Today in the timetable stands on a wash of the accent
-      const wash = rgb(t.panel).map((v, i) => v * 0.85 + rgb(t.hex)[i] * 0.15);
-      for (const back of [t.canvas, t.panel, t.raised, wash]) {
+      for (const back of [t.canvas, t.panel, t.raised]) {
         check("ink", rgb(t.ink), back);
         check("soft", rgb(t.inkSoft), back);
-        if (back !== wash) check("faint", rgb(t.inkFaint), back);
-        if (back !== wash) check("accent", rgb(t.hex), back);
+        check("faint", rgb(t.inkFaint), back);
+        check("accent", rgb(t.hex), back);
         for (const s of ["safe", "warn", "danger"]) check(s, cssValue(mode, `--status-${s}`), back);
       }
       check("button", rgb(t.fg), t.hex);
+      const slab = slabOf(p, mode);
+      for (const back of [slab.bg, slab.raised]) {
+        for (const c of [p.dark.ink, p.dark.inkSoft, p.dark.hex]) check(`slab ${c}`, rgb(c), back);
+        for (const s of ["safe", "warn", "danger"]) check(`slab ${s}`, cssValue("dark", `--status-${s}`), back);
+      }
       expect(weak).toEqual([]);
     });
   }
@@ -53,5 +56,8 @@ it("starts with the same colours before the app has loaded", () => {
     expect(cssValue(mode, "--text-muted")).toEqual(rgb(t.inkFaint));
     expect(cssValue(mode, "--accent-primary")).toEqual(rgb(t.hex));
     expect(cssValue(mode, "--accent-fg")).toEqual(rgb(t.fg));
+    const slab = slabOf(STUDIO_ACCENTS[0], mode);
+    expect(cssValue(mode, "--slab-bg")).toEqual(rgb(slab.bg));
+    expect(cssValue(mode, "--slab-raised")).toEqual(rgb(slab.raised));
   }
 });
