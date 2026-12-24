@@ -4,6 +4,9 @@ from datetime import date, datetime
 from typing import Any, Optional
 
 
+# The only academic year the dates in this file are for
+CALENDAR_YEAR = "2026-2027"
+
 PUBLIC_HOLIDAYS_2026_27: list[dict[str, Any]] = [
     {"id": "h_indep", "name": "Independence Day", "date": "2026-08-15", "enabled": True},
     {"id": "h_ganesh", "name": "Vinayaka Chavithi (Ganesh Chaturthi)", "date": "2026-09-14", "enabled": True},
@@ -604,7 +607,7 @@ TRACK_REGISTRY: dict[str, dict[str, Any]] = {
 def get_academic_calendar_payload(
     track_id: str,
     semester_label: str,
-    academic_year: str = "2026-2027",
+    academic_year: str = CALENDAR_YEAR,
 ) -> dict[str, Any]:
     """Retrieve full configuration payload for a specific track, term, and academic year."""
     track = TRACK_REGISTRY.get(track_id) or TRACK_REGISTRY["ug_sem_y3_y4"]

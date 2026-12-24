@@ -25,7 +25,6 @@ import {
   Palette,
   RefreshCw,
   Search,
-  Send,
   Settings,
   Sparkles,
   Sun,
@@ -37,10 +36,6 @@ import { formatRelativeTime } from "@/lib/cache";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
 import { useOnlineStatus } from "@/components/OfflineBanner";
-import {
-  TelegramAlertsModal,
-  type TelegramLinkPayload,
-} from "@/components/TelegramAlertsModal";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { STUDIO_ACCENTS, type StudioAccentId } from "@/lib/themes";
@@ -48,7 +43,6 @@ import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 export type ThemeMode = "dark" | "light";
-export type { TelegramLinkPayload };
 
 interface AppShellProps {
   route: NavRoute;
@@ -73,7 +67,6 @@ interface AppShellProps {
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
   onOpenWrapped?: () => void;
-  onOpenTelegramAlerts?: () => Promise<TelegramLinkPayload | string | null> | void;
   children: React.ReactNode;
 }
 
@@ -145,11 +138,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   attendanceDiff,
   onDismissDiff,
   onOpenWrapped,
-  onOpenTelegramAlerts,
   children,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
-  const [tgModalOpen, setTgModalOpen] = useState(false);
   const [campusOpen, setCampusOpen] = useState(() =>
     CAMPUS_NAV_ITEMS.some((i) => i.id === route)
   );
@@ -168,6 +159,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const { slowPending } = useErpHealth();
   const { privacyBlur, togglePrivacyBlur } = usePrivacy();
   const pageTitle = getPageTitle(route);
+  const termsReady = termOptions.academic_years.length > 0 && termOptions.semesters.length > 0;
   const diffCount = attendanceDiff?.items?.length || 0;
 
   const currentYearLabel =
@@ -381,9 +373,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                   <div className="text-xs font-semibold text-ink-primary truncate">{profile.name}</div>
                   <div className="mt-0.5 flex items-center justify-between text-[11px] font-mono text-ink-secondary tabular-nums">
                     <span className={privacyBlur ? "privacy-blur" : ""}>{profile.university_id}</span>
-                    <span className="text-[10px] font-semibold text-brass">
-                      YR {studyYear}
-                    </span>
+                    {studyYear > 0 && (
+                      <span className="text-[10px] font-semibold text-brass">YR {studyYear}</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -452,7 +444,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1.5 font-mono text-[11px] font-medium text-ink-primary hover:border-hairline-strong"
               >
                 <span className="truncate max-w-[100px]">
-                  {formatCompactTermPill(currentYearLabel, currentSemLabel)}
+                  {termsReady ? formatCompactTermPill(currentYearLabel, currentSemLabel) : "Loading"}
                 </span>
                 <ChevronDown className="h-3 w-3 text-ink-muted shrink-0" />
               </button>
@@ -465,6 +457,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     value={yearId}
                     onChange={(e) => onTermChange(e.target.value, semId)}
                     aria-label="Academic Year"
+                disabled={!termsReady}
                     className="w-full min-h-[44px] rounded-lg border border-hairline bg-canvas px-2.5 py-2 text-base font-mono text-ink-primary focus:border-emerald focus:outline-none"
                   >
                     {termOptions.academic_years.map((y) => (
@@ -480,6 +473,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       setTermMenuOpen(false);
                     }}
                     aria-label="Semester"
+                disabled={!termsReady}
                     className="w-full min-h-[44px] rounded-lg border border-hairline bg-canvas px-2.5 py-2 text-base font-medium text-ink-primary focus:border-emerald focus:outline-none"
                   >
                     {termOptions.semesters.map((s) => (
@@ -499,8 +493,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 value={yearId}
                 onChange={(e) => onTermChange(e.target.value, semId)}
                 aria-label="Academic Year"
+                disabled={!termsReady}
                 className="bg-transparent px-1.5 py-0.5 text-xs font-mono text-ink-primary focus:outline-none cursor-pointer"
               >
+                {!termsReady && <option value="">Loading</option>}
                 {termOptions.academic_years.map((y) => (
                   <option key={y.id} value={y.id} className="bg-surface-1 text-ink-primary">
                     {y.label}
@@ -512,8 +508,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                 value={semId}
                 onChange={(e) => onTermChange(yearId, e.target.value)}
                 aria-label="Semester"
+                disabled={!termsReady}
                 className="bg-transparent px-1.5 py-0.5 text-xs font-medium text-ink-primary focus:outline-none cursor-pointer"
               >
+                {!termsReady && <option value="">term</option>}
                 {termOptions.semesters.map((s) => (
                   <option key={s.id} value={s.id} className="bg-surface-1 text-ink-primary">
                     {s.label}
@@ -594,20 +592,6 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Telegram Alerts (hidden in demo mode) */}
-            {!demoMode && onOpenTelegramAlerts && (
-              <button
-                type="button"
-                onClick={() => setTgModalOpen(true)}
-                title="Telegram Attendance Alerts (8:30 PM IST)"
-                aria-label="Telegram Alerts"
-                className="flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-0 lg:px-2.5 items-center justify-center gap-1.5 rounded-lg border border-hairline bg-surface-1 text-xs font-medium text-ink-primary hover:border-emerald/50 hover:bg-surface-2 transition-colors"
-              >
-                <Send className="h-4 w-4 lg:h-3.5 lg:w-3.5" />
-                <span className="hidden lg:inline">Alerts</span>
-              </button>
-            )}
 
             {/* Refresh */}
             <button
@@ -819,7 +803,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {profile?.university_id && (
                     <span className={privacyBlur ? "privacy-blur" : ""}>{profile.university_id}</span>
                   )}
-                  <span>· YR {studyYear}</span>
+                  {studyYear > 0 && <span>· YR {studyYear}</span>}
                   <span>· {isOnline ? `Synced ${formatRelativeTime(lastSynced)}` : "Offline"}</span>
                 </div>
               </div>
@@ -1009,17 +993,6 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </div>
         </div>
-      )}
-      {!demoMode && onOpenTelegramAlerts && (
-        <TelegramAlertsModal
-          isOpen={tgModalOpen}
-          onClose={() => setTgModalOpen(false)}
-          isOnline={isOnline}
-          onRequestLink={async () => {
-            const res = await onOpenTelegramAlerts();
-            return res ?? null;
-          }}
-        />
       )}
     </div>
   );

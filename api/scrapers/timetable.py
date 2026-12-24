@@ -1,12 +1,28 @@
 from __future__ import annotations
 
+import logging
 import re
-from datetime import datetime
 from typing import Any
 
-from bs4 import BeautifulSoup
+from fastapi import HTTPException
 
-from . import COURSE_NAMES, clean_text, extract_csrf
+from api.clock import ist_today
+from api.term_detector import resolve_term_ids
+
+from . import (
+    COURSE_NAMES,
+    FALLBACK_ACADEMIC_YEARS,
+    FALLBACK_SEMESTERS,
+    clean_text,
+    extract_csrf,
+    extract_select_options,
+    get_page,
+    make_soup,
+    parse_course_names,
+)
+from .courses import fetch_handout_list
+
+logger = logging.getLogger(__name__)
 
 TIMETABLE_URL = "index.php?r=timetables%2Funiversitymasteracademictimetableview%2Findividualstudenttimetableget"
 
@@ -82,7 +98,7 @@ DAY_ORDER = ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
 
 
 def parse_timetable_html(html: str) -> dict[str, Any]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     weekly: dict[str, list[dict[str, Any]]] = {d: [] for d in DAY_ORDER}
 
     for table in soup.find_all("table"):
@@ -115,12 +131,14 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 if not slot_text or slot_text.upper() in ("-", "—", "FREE", "BREAK", "LUNCH"):
                     continue
 
-                start_t = KL_PERIOD_TIMES.get(period_start, (f"P{period_start}", f"P{period_start}"))[0]
-                end_t = KL_PERIOD_TIMES.get(period_end, (f"P{period_end}", f"P{period_end}"))[1]
+                # The ERP shows only period numbers. Times stay empty for periods without a known time.
+                known = period_start in KL_PERIOD_TIMES and period_end in KL_PERIOD_TIMES
+                start_t = KL_PERIOD_TIMES[period_start][0] if known else ""
+                end_t = KL_PERIOD_TIMES[period_end][1] if known else ""
                 parts = slot_text.split("-")
                 course_code = extract_course_code(slot_text)
                 room = parts[-1].strip() if len(parts) >= 3 else ""
-                course_title = COURSE_NAMES.get(course_code, f"Course {course_code}")
+                course_title = COURSE_NAMES.get(course_code, "")
                 ltps = extract_slot_ltps(slot_text)
                 raw_slots.append(
                     {
@@ -153,10 +171,11 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 else:
                     slot["periods"] = slot["period_end"] - slot["period_start"] + 1
                     merged.append(slot)
-            weekly[day_label] = merged
+            # A day can take more than one row
+            weekly[day_label] = sorted([*weekly[day_label], *merged], key=lambda s: s["period_start"])
         break
 
-    today_key = DAY_ORDER[min(datetime.now().weekday(), 5)]
+    today_key = [*DAY_ORDER, "SUN"][ist_today().weekday()]
     return {
         "weekly": weekly,
         "today_day": today_key,
@@ -164,39 +183,56 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
     }
 
 
+async def _add_course_names(client, html: str, year_id: str, sem_id: str, parsed: dict[str, Any]) -> None:
+    """The timetable shows only course codes. Their names are on the list of registered courses."""
+    unnamed = [slot for slots in parsed["weekly"].values() for slot in slots if not slot["course_name"]]
+    if not unnamed:
+        return
+    try:
+        names = parse_course_names(await fetch_handout_list(client, extract_csrf(html), year_id, sem_id))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Could not load the course names for the timetable: %r", exc)
+        names = {}
+    for slot in unnamed:
+        slot["course_name"] = names.get(slot["course_code"]) or slot["course_code"]
+
+
 async def fetch_timetable(
     client,
     year_id: str = "",
     sem_id: str = "",
 ) -> dict[str, Any]:
-    target_year = str(year_id).strip() or "29"
-    target_sem = str(sem_id).strip() or "1"
+    if not year_id or not sem_id:
+        form_html = await get_page(client, TIMETABLE_URL)
+        year_id, sem_id = resolve_term_ids(
+            extract_select_options(form_html, ["academicyear"]) or FALLBACK_ACADEMIC_YEARS,
+            extract_select_options(form_html, ["semesterid", "semester"]) or FALLBACK_SEMESTERS,
+            year_id,
+            sem_id,
+            uni_id=getattr(client, "username", ""),
+        )
 
-    param_url = (
+    html = await get_page(
+        client,
         f"{TIMETABLE_URL}"
-        f"&UniversityMasterAcademicTimetableView%5Bacademicyear%5D={target_year}"
-        f"&UniversityMasterAcademicTimetableView%5Bsemesterid%5D={target_sem}"
+        f"&UniversityMasterAcademicTimetableView%5Bacademicyear%5D={year_id}"
+        f"&UniversityMasterAcademicTimetableView%5Bsemesterid%5D={sem_id}",
     )
-    res = await client.get(param_url)
-    html = res.text
     parsed = parse_timetable_html(html)
-    if any(parsed.get("weekly", {}).values()):
-        return parsed
-
-    # Post fallback
-    try:
-        csrf = extract_csrf(html)
+    if not any(parsed["weekly"].values()):
+        # Some versions of this page only answer to its form
         posted = await client.post(
             TIMETABLE_URL,
             data={
-                "_csrf": csrf,
-                "DynamicModel[academicyear]": target_year,
-                "DynamicModel[semesterid]": target_sem,
+                "_csrf": extract_csrf(html),
+                "DynamicModel[academicyear]": year_id,
+                "DynamicModel[semesterid]": sem_id,
             },
         )
-        if posted and posted.text:
-            parsed = parse_timetable_html(posted.text)
-    except Exception:
-        pass
+        parsed = parse_timetable_html(posted.text)
 
+    await _add_course_names(client, html, year_id, sem_id, parsed)
+    parsed["term"] = {"year_id": year_id, "sem_id": sem_id}
     return parsed

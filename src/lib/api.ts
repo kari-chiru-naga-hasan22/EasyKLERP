@@ -310,6 +310,17 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       });
     }
 
+    // A 200 without JSON is not our API (a proxy, captive portal or app shell answered)
+    if (data === null || typeof data !== "object") {
+      const err = new ApiError(
+        "EasyKLERP sent an answer that could not be read. Please try again.",
+        res.status,
+        { errorCode: "EASYKLERP_UNREACHABLE" }
+      );
+      emitErpHealth({ error: err });
+      throw err;
+    }
+
     return data as T;
   } finally {
     endInFlight();
@@ -513,24 +524,19 @@ export const api = {
     return fetchJson<CgpaResponse>(refresh ? "/api/cgpa?refresh=true" : "/api/cgpa");
   },
 
-  cgpaMarks: async (
-    items: { course_code: string; detail_url?: string | null; term?: string }[],
-    demo = false
-  ): Promise<CgpaMarksResponse> => {
+  /** The marks come back in the order of `items`, with null for each course that could not be loaded. */
+  cgpaMarks: async (items: { detail_url?: string | null }[], demo = false): Promise<CgpaMarksResponse> => {
     if (demo) {
-      const demoMarks: Record<string, ConsolidateMarks> = {};
-      items.forEach((it) => {
-        demoMarks[it.course_code] = {
-          internal_marks: 38,
-          external_marks: 44,
-          total_marks: 82,
-          external_theory_marks: 24,
-          external_theory_status: "P",
-          external_labs_marks: 20,
-          external_labs_status: "P",
-        };
-      });
-      return { synced_at: new Date().toISOString(), marks: demoMarks };
+      const marks: ConsolidateMarks = {
+        internal_marks: 38,
+        external_marks: 44,
+        total_marks: 82,
+        external_theory_marks: 24,
+        external_theory_status: "P",
+        external_labs_marks: 20,
+        external_labs_status: "P",
+      };
+      return { synced_at: new Date().toISOString(), marks: items.map(() => marks) };
     }
     return fetchJson<CgpaMarksResponse>("/api/cgpa/marks", {
       method: "POST",

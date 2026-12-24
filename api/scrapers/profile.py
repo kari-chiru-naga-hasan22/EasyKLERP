@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import re
 from typing import Any
 from urllib.parse import urljoin
 
-from bs4 import BeautifulSoup
-
-from . import KLERP_BASE_URL, clean_text, parse_generic_table
+from . import KLERP_BASE_URL, clean_text, fetch_paginated_grid, get_page, load_page, make_soup, parse_generic_table
 
 PROFILE_URL = "index.php?r=studentinfo%2Fstudentprofileinfo%2Fviewprofileindi"
 
+# Every ERP page carries the student's photo inside its HTML
+_INLINE_PHOTO_RE = re.compile(r"""data:\s*(image/[a-z+]+)[^,"']*,\s*([A-Za-z0-9+/=\s]+)""", re.IGNORECASE)
+
+_MAX_PHOTOS = 40
 _USER_PHOTO_CACHE: dict[str, tuple[str, bytes]] = {}
 
 
@@ -25,11 +28,18 @@ def get_user_photo(username: str = "") -> tuple[str, bytes] | None:
 def set_user_photo(username: str, mime: str, data: bytes) -> None:
     uid = (username or "").strip()
     if uid and uid != "student":
+        _USER_PHOTO_CACHE.pop(uid, None)
+        while len(_USER_PHOTO_CACHE) >= _MAX_PHOTOS:
+            del _USER_PHOTO_CACHE[next(iter(_USER_PHOTO_CACHE))]
         _USER_PHOTO_CACHE[uid] = (mime, data)
 
 
+def forget_user_photo(username: str) -> None:
+    _USER_PHOTO_CACHE.pop((username or "").strip(), None)
+
+
 def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     summary: dict[str, Any] = {
         "name": "",
         "university_id": "",
@@ -45,29 +55,14 @@ def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any
         "fields": {},
     }
 
-    # 1. Profile photo
-    # Look for base64 photo or user photo tag. Store bytes in memory cache, avoid 1MB JSON string.
-    for img in soup.find_all("img"):
-        src = img.get("src", "")
-        if "data:image" in src.lower() or "data: image" in src.lower():
-            try:
-                parts = src.split(",", 1)
-                if len(parts) == 2:
-                    header = parts[0]
-                    mime = "image/jpeg"
-                    if "png" in header.lower():
-                        mime = "image/png"
-                    data_clean = parts[1].strip()
-                    img_bytes = base64.b64decode(data_clean)
-                    set_user_photo(client_username, mime, img_bytes)
-            except Exception:
-                pass
+    # 1. Profile photo. The app loads it from its own address, so this answer stays small.
+    photo = _INLINE_PHOTO_RE.search(html)
+    if photo:
+        try:
+            set_user_photo(client_username, photo.group(1).lower(), base64.b64decode(photo.group(2)))
             summary["photo_url"] = "/api/profile/photo"
-            break
-        elif "profile" in src.lower() or "avatar" in src.lower() or "student" in src.lower():
-            if not summary["photo_url"] and not src.endswith("smalllogo.png") and not src.endswith("klerp1.png"):
-                summary["photo_url"] = "/api/profile/photo"
-                break
+        except binascii.Error:
+            pass
 
     # 2. Extract Name & ID from profile header box
     header_div = soup.find("div", class_=lambda c: c and "fs-5" in c and "fw-medium" in c)
@@ -154,7 +149,7 @@ def parse_profile_summary(html: str, client_username: str = "") -> dict[str, Any
 
 
 def parse_tab_content(html: str) -> dict[str, Any]:
-    soup = BeautifulSoup(html, "html.parser")
+    soup = make_soup(html)
     kv: dict[str, str] = {}
     tables_out: list[dict[str, Any]] = []
 
@@ -185,23 +180,16 @@ def parse_tab_content(html: str) -> dict[str, Any]:
 
 
 async def fetch_profile_summary_fast(client) -> dict[str, Any]:
-    """
-    Lightweight profile fetch that only queries the main profile page
-    to extract student name, ID, admission date, and photo.
-    Runs in ~300ms without fetching the 13 sub-tabs.
-    """
-    res = await client.get(PROFILE_URL)
-    username = getattr(client, "username", "")
-    return parse_profile_summary(res.text, client_username=username)
+    """Only the main profile page: name, ID, admission date and photo, without the 13 tabs."""
+    return parse_profile_summary(
+        await get_page(client, PROFILE_URL), client_username=getattr(client, "username", "")
+    )
 
 
 async def fetch_full_profile(client) -> dict[str, Any]:
-    res = await client.get(PROFILE_URL)
-    html = res.text
-    username = getattr(client, "username", "")
-    summary = parse_profile_summary(html, client_username=username)
-
-    soup = BeautifulSoup(html, "html.parser")
+    """The profile with all its tabs. `partial` is True when a tab did not load."""
+    html = await get_page(client, PROFILE_URL)
+    soup = make_soup(html)
     tab_links: list[tuple[str, str]] = []
     tab_container = soup.find(class_="cst-tabs") or soup.find("ul", class_="nav-tabs")
     if tab_container:
@@ -211,55 +199,32 @@ async def fetch_full_profile(client) -> dict[str, Any]:
             if label and href and not href.startswith("#"):
                 tab_links.append((label, urljoin(f"{KLERP_BASE_URL}/", href)))
 
-    tabs_data: dict[str, Any] = {}
+    sem = asyncio.Semaphore(6)
+
+    async def _fetch_tab(url: str) -> dict[str, Any]:
+        async with sem:
+            first_html = await load_page(client, url) or await load_page(client, url)
+        if first_html is None:
+            return {"fields": {}, "tables": [], "load_failed": True}
+        content = parse_tab_content(first_html)
+        # Long lists, such as Courses, go over several pages
+        pages = await fetch_paginated_grid(client, first_html)
+        for page_html in pages[1:]:
+            for table, more in zip(content["tables"], parse_tab_content(page_html)["tables"]):
+                table["rows"].extend(more["rows"])
+        if not pages.complete:
+            content["load_failed"] = True
+        return content
+
     if tab_links:
-        sem = asyncio.Semaphore(6)
-
-        async def _fetch_tab(label: str, url: str):
-            async with sem:
-                try:
-                    t_res = await client.get(url)
-                    tab_content = parse_tab_content(t_res.text)
-
-                    # Check for pagination (e.g. Courses tab has pages 1, 2, 3, 4...)
-                    soup_tab = BeautifulSoup(t_res.text, "html.parser")
-                    pag = soup_tab.find("ul", class_="pagination")
-                    if pag and tab_content.get("tables"):
-                        max_page = 1
-                        for a in pag.find_all("a"):
-                            t = a.get_text(strip=True)
-                            if t.isdigit():
-                                max_page = max(max_page, int(t))
-
-                        if max_page > 1:
-                            sub_pages = [f"{url}&page={p}" for p in range(2, max_page + 1)]
-                            page_responses = await asyncio.gather(
-                                *[client.get(p_url) for p_url in sub_pages],
-                                return_exceptions=True,
-                            )
-                            for p_res in page_responses:
-                                if not isinstance(p_res, Exception) and p_res.status_code == 200:
-                                    p_content = parse_tab_content(p_res.text)
-                                    if p_content.get("tables") and len(p_content["tables"]) > 0:
-                                        tab_content["tables"][0]["rows"].extend(
-                                            p_content["tables"][0]["rows"]
-                                        )
-
-                    return label, tab_content
-                except Exception:
-                    return label, {"fields": {}, "tables": []}
-
-        results = await asyncio.gather(*[_fetch_tab(l, u) for l, u in tab_links])
-        for label, data in results:
-            tabs_data[label] = data
+        contents = await asyncio.gather(*[_fetch_tab(url) for _, url in tab_links])
+        tabs = {label: content for (label, _), content in zip(tab_links, contents)}
     else:
-        tabs_data["Personal Information"] = parse_tab_content(html)
-
-    # Ensure tab order matches tab_links order
-    ordered_keys = [l for l, _ in tab_links if l in tabs_data] or list(tabs_data.keys())
+        tabs = {"Personal Information": parse_tab_content(html)}
 
     return {
-        "summary": summary,
-        "tabs": tabs_data,
-        "tab_order": ordered_keys,
+        "summary": parse_profile_summary(html, client_username=getattr(client, "username", "")),
+        "tabs": tabs,
+        "tab_order": list(tabs),
+        "partial": any(content.get("load_failed") for content in tabs.values()),
     }

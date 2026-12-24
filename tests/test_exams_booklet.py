@@ -43,7 +43,7 @@ def test_booklet_ssrf_external_url_returns_400():
     assert r.status_code == 400
 
 
-def test_booklet_upstream_timeout_returns_502():
+def test_booklet_timeout_is_reported_as_a_timeout():
     target_b64 = base64.urlsafe_b64encode(b"/index.php?r=test/booklet").decode("ascii").rstrip("=")
     tc = TestClient(app)
     with patch(
@@ -51,4 +51,5 @@ def test_booklet_upstream_timeout_returns_502():
         return_value=_make_mock_client(httpx.ReadTimeout("KLERP timed out")),
     ):
         r = tc.get("/api/exams/booklet", params={"b64": target_b64})
-    assert r.status_code == 502
+    assert r.status_code == 504
+    assert r.json()["error_code"] == "KLERP_TIMEOUT"

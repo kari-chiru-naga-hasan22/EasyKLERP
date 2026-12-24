@@ -1,5 +1,6 @@
 export type TcbrMode = "official" | "all_tcbr" | "raw";
-export type AttendanceStatus = "safe" | "warn" | "danger";
+/** "none" means no class has been counted yet, so there is no percentage to judge. */
+export type AttendanceStatus = "safe" | "warn" | "danger" | "none";
 
 export interface TermOption {
   id: string;
@@ -431,7 +432,7 @@ export interface CgpaResponse {
 
 export interface CgpaMarksResponse {
   synced_at: string;
-  marks: Record<string, ConsolidateMarks>;
+  marks: (ConsolidateMarks | null)[];
 }
 
 export interface CounsellingResponse {
@@ -454,6 +455,8 @@ export interface BootstrapResponse {
   detected_on_date?: string;
   relogged?: boolean;
   fallback_notice?: string | null;
+  /** True when a part could not be read, so the answer should not be saved. */
+  partial?: boolean;
   profile_summary: ProfileSummary;
   defaults: TermDefaults;
   options: TermOptionsBundle;

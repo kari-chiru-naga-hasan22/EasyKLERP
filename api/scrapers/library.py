@@ -3,229 +3,187 @@ from __future__ import annotations
 import asyncio
 from datetime import datetime
 import re
-from typing import Any
+from typing import Any, Optional
 
-from bs4 import BeautifulSoup
+from api.clock import ist_today
 
-from . import clean_text
+from . import clean_text, get_page, load_page, make_soup
 
-CANDIDATE_LIBRARY_URLS = [
-    "index.php?r=library%2Flibraryissuedbooks%2Findex",
-    "index.php?r=library%2Fstudentlibrary%2Findex",
-    "index.php?r=library%2Fbookissue%2Fstudentindex",
-]
+# The student menu links to these pages: My Book Borrowings, My Dues History and My Dues/Fines
+BORROWINGS_URL = "index.php?r=library%2Fborrowers%2Fmy_circulation_history"
+LIBRARY_DUES_URL = "index.php?r=library%2Faccountlines%2Fmy_dues_history"
+DUES_URL = "index.php?r=nodues%2Fnoduesstudentdocumentsinfo%2Fmy_dues_fines_student"
 
-CANDIDATE_NODUE_URLS = [
-    "index.php?r=nodue%2Fnodue%2Fstudentindex",
-    "index.php?r=nodue%2Fstudentnodue%2Findex",
-    "index.php?r=studentnodue%2Findex",
-]
+DATE_FORMATS = ("%d-%m-%Y", "%Y-%m-%d", "%d-%b-%Y")
 
 
 def _parse_amount(raw: str) -> float:
-    m = re.search(r"(\d+(?:\.\d+)?)", (raw or "").replace(",", ""))
-    return float(m.group(1)) if m else 0.0
+    m = re.search(r"-?\d+(?:\.\d+)?", (raw or "").replace(",", ""))
+    return float(m.group(0)) if m else 0.0
+
+
+def _parse_date(raw: str):
+    token = (raw or "").strip().replace("/", "-").split(" ")[0]
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(token, fmt).date()
+        except ValueError:
+            continue
+    return None
 
 
 def _compute_book_status(due_date_str: str, fine_inr: float, raw_status: str = "") -> str:
     rs = raw_status.strip().lower()
     if fine_inr > 0 or "overdue" in rs:
         return "Overdue"
-    if due_date_str:
-        cleaned = due_date_str.strip().replace("/", "-")
-        for fmt in ("%d-%m-%Y", "%Y-%m-%d", "%d-%b-%Y"):
-            try:
-                due_dt = datetime.strptime(cleaned, fmt).date()
-                diff = (due_dt - datetime.now().date()).days
-                if diff < 0:
-                    return "Overdue"
-                if diff <= 3:
-                    return "Due Soon"
-                return "Active"
-            except ValueError:
-                continue
+    due = _parse_date(due_date_str)
+    if due:
+        days_left = (due - ist_today()).days
+        if days_left < 0:
+            return "Overdue"
+        return "Due Soon" if days_left <= 3 else "Active"
     if "return" in rs:
         return "Returned"
     return "Active"
 
 
+def _read_tables(html: str):
+    """Yield (headers, list of {header: cell}) for each table, without its "No results found" rows."""
+    for table in make_soup(html).find_all("table"):
+        headers = [clean_text(th.get_text()).lower() for th in table.find_all("th")]
+        body_rows = table.find_all("tr")
+        if not headers and body_rows:
+            headers = [clean_text(c.get_text()).lower() for c in body_rows[0].find_all(["th", "td"])]
+        rows: list[dict[str, str]] = []
+        for tr in body_rows[1:]:
+            cells = [clean_text(td.get_text()) for td in tr.find_all("td")]
+            joined = " ".join(cells).lower()
+            if len(cells) < 2 or "no results found" in joined or "no records" in joined:
+                continue
+            rows.append(dict(zip(headers, cells)))
+        yield headers, rows
+
+
+def _pick(row: dict[str, str], *keys: str) -> str:
+    for key in keys:
+        for header, value in row.items():
+            if key in header:
+                return value
+    return ""
+
+
 def parse_library_html(html: str) -> dict[str, list[dict[str, Any]]]:
-    """Parse issued books and optional borrow history tables from KLERP Library HTML."""
-    soup = BeautifulSoup(html, "html.parser")
+    """Split the borrowed books into those the student still has and those already returned."""
     issued_books: list[dict[str, Any]] = []
     history: list[dict[str, Any]] = []
 
-    for table in soup.find_all("table"):
-        headers = [clean_text(th.get_text()).lower() for th in table.find_all("th")]
-        if not headers:
-            first_tr = table.find("tr")
-            if first_tr:
-                headers = [clean_text(c.get_text()).lower() for c in first_tr.find_all(["th", "td"])]
-
+    for headers, rows in _read_tables(html):
         if not any(k in " ".join(headers) for k in ("book", "title", "accession", "due", "issue")):
             continue
-
-        is_history_table = any("return" in h for h in headers) and not any("due" in h for h in headers)
-
-        rows = table.find_all("tr")[1:]
-        for tr in rows:
-            cells = [clean_text(td.get_text()) for td in tr.find_all("td")]
-            if not cells or len(cells) < 2:
-                continue
-            row_joined = " ".join(cells).lower()
-            if "no results found" in row_joined or "no records" in row_joined:
-                continue
-
-            row_map: dict[str, str] = {}
-            for idx, h in enumerate(headers):
-                if idx < len(cells):
-                    row_map[h] = cells[idx]
-
-            def pick(*keys: str) -> str:
-                for k in keys:
-                    for h, val in row_map.items():
-                        if k in h:
-                            return val
-                return ""
-
-            title = pick("book title", "title", "book name", "book") or cells[1 if len(cells) > 1 else 0]
-            author = pick("author")
-            accession_no = pick("accession", "acc no", "book no", "barcode")
-            issue_date = pick("issue date", "issued on", "issue")
-            due_date = pick("due date", "due on", "due")
-            return_date = pick("return date", "returned")
-            fine_str = pick("fine", "penalty", "dues", "amount")
-            raw_status = pick("status")
-            fine_inr = _parse_amount(fine_str)
-
-            item = {
-                "title": title,
-                "author": author or "—",
-                "accession_no": accession_no or "—",
-                "issue_date": issue_date or "—",
-                "due_date": due_date or return_date or "—",
-                "status": "Returned" if (is_history_table or return_date) else _compute_book_status(due_date, fine_inr, raw_status),
+        for row in rows:
+            due_date = _pick(row, "due")
+            return_date = _pick(row, "return")
+            fine_inr = max(0.0, _parse_amount(_pick(row, "fine", "penalty", "amount")))
+            raw_status = _pick(row, "status")
+            returned = bool(_parse_date(return_date)) or raw_status.strip().lower().startswith("return")
+            book = {
+                "title": _pick(row, "book title", "title", "book name", "book") or "Untitled book",
+                "author": ", ".join(
+                    part.strip()
+                    for part in _pick(row, "author").strip('"').split(",")
+                    if part.strip() and part.strip().upper() != "NA"
+                ) or "—",
+                "accession_no": _pick(row, "accession", "acc no", "book no", "barcode") or "—",
+                "issue_date": _pick(row, "issue") or "—",
+                "due_date": due_date or "—",
+                "return_date": return_date or "—",
+                "status": "Returned" if returned else _compute_book_status(due_date, fine_inr, raw_status),
                 "fine_inr": fine_inr,
             }
-            if is_history_table or item["status"] == "Returned":
-                history.append(item)
-            else:
-                issued_books.append(item)
+            (history if returned else issued_books).append(book)
 
+    history.sort(key=lambda b: str(_parse_date(b["return_date"]) or ""), reverse=True)
     return {"issued_books": issued_books, "history": history}
 
 
+def parse_library_fines(html: str) -> float:
+    """What the student still owes the library."""
+    owed = 0.0
+    for headers, rows in _read_tables(html):
+        if any("outstanding" in h for h in headers):
+            owed += sum(_parse_amount(_pick(row, "outstanding")) for row in rows)
+    return round(max(0.0, owed), 2)
+
+
 def parse_nodue_html(html: str) -> list[dict[str, Any]]:
-    """Parse No-Due clearance table from KLERP HTML."""
-    soup = BeautifulSoup(html, "html.parser")
+    """Each office with what the student owes it, from the dues page or a no-dues application."""
     nodue_rows: list[dict[str, Any]] = []
 
-    for table in soup.find_all("table"):
-        headers = [clean_text(th.get_text()).lower() for th in table.find_all("th")]
-        if not headers:
-            first_tr = table.find("tr")
-            if first_tr:
-                headers = [clean_text(c.get_text()).lower() for c in first_tr.find_all(["th", "td"])]
-
-        if not any(k in " ".join(headers) for k in ("department", "nodue", "no due", "clearance", "status", "dues")):
+    for headers, rows in _read_tables(html):
+        joined = " ".join(headers)
+        if sum(h.endswith(" due") for h in headers) >= 3:
+            # "Consolidate Due List": one row with a column for each kind of fee
+            for row in rows[:1]:
+                for header, value in row.items():
+                    if header.endswith(" due"):
+                        nodue_rows.append(_due_row(header[: -len(" due")].capitalize(), _parse_amount(value)))
+            continue
+        if "year of study" in joined or not any(
+            k in joined for k in ("department", "nodue", "no due", "clearance", "status", "dues")
+        ):
             continue
 
-        for tr in table.find_all("tr")[1:]:
-            cells = [clean_text(td.get_text()) for td in tr.find_all("td")]
-            if not cells or len(cells) < 2:
-                continue
-            row_joined = " ".join(cells).lower()
-            if "no results found" in row_joined or "no records" in row_joined:
-                continue
-
-            row_map: dict[str, str] = {}
-            for idx, h in enumerate(headers):
-                if idx < len(cells):
-                    row_map[h] = cells[idx]
-
-            def pick(*keys: str) -> str:
-                for k in keys:
-                    for h, val in row_map.items():
-                        if k in h:
-                            return val
-                return ""
-
-            dept = pick("department", "section", "unit") or cells[1 if len(cells) > 1 and cells[0].isdigit() else 0]
-            raw_status = pick("status", "clearance") or "Cleared"
-            remarks = pick("remark", "reason", "comment") or "—"
-            dues_str = pick("due", "fine", "amount")
-            dues_inr = _parse_amount(dues_str)
-
-            status_norm = "Pending" if ("pending" in raw_status.lower() or "due" in raw_status.lower() or dues_inr > 0) else "Cleared"
+        for row in rows:
+            amount = _parse_amount(_pick(row, "to pay", "dues", "due amount", "fine amount", "amount"))
+            status = _pick(row, "status", "clearance").lower()
             nodue_rows.append(
-                {
-                    "department": dept,
-                    "status": status_norm,
-                    "remarks": remarks,
-                    "dues_inr": dues_inr,
-                }
+                _due_row(
+                    _pick(row, "department", "authority", "section", "unit") or "University office",
+                    amount,
+                    remarks=_pick(row, "remark", "reason", "comment", "details"),
+                    pending="pending" in status or "due" in status.split(),
+                )
             )
 
     return nodue_rows
 
 
-async def _discover_sidebar_urls(client) -> tuple[list[str], list[str]]:
-    lib_urls: list[str] = []
-    nodue_urls: list[str] = []
-    try:
-        res = await client.get("index.php?r=site%2Findexindi")
-        soup = BeautifulSoup(res.text, "html.parser")
-        for a in soup.find_all("a", href=True):
-            txt = clean_text(a.get_text()).lower()
-            href = a["href"].strip()
-            if not href or href.startswith("#") or "logout" in href.lower():
-                continue
-            if "nodue" in txt or "no-due" in txt or "nodue" in href.lower():
-                nodue_urls.append(href.lstrip("/"))
-            elif any(k in txt or k in href.lower() for k in ("library", "issued book", "circulation")):
-                lib_urls.append(href.lstrip("/"))
-    except Exception:
-        pass
-    return lib_urls + CANDIDATE_LIBRARY_URLS, nodue_urls + CANDIDATE_NODUE_URLS
+def _due_row(department: str, amount: float, remarks: str = "", pending: bool = False) -> dict[str, Any]:
+    owed = max(0.0, amount)
+    return {
+        "department": department,
+        "status": "Pending" if pending or owed > 0 else "Cleared",
+        "remarks": remarks or "—",
+        "dues_inr": owed,
+    }
 
 
 async def fetch_library_and_nodue(client) -> dict[str, Any]:
-    """Fetch Library issued books, history, and No-Due clearance concurrently."""
-    lib_candidates, nodue_candidates = await _discover_sidebar_urls(client)
-
-    async def _fetch_first_valid(urls: list[str], parser):
-        for u in urls:
-            try:
-                res = await client.get(u)
-                if res.status_code == 200 and "<table" in res.text.lower():
-                    return parser(res.text)
-            except Exception:
-                continue
-        return None
-
-    lib_res, nodue_res = await asyncio.gather(
-        _fetch_first_valid(lib_candidates, parse_library_html),
-        _fetch_first_valid(nodue_candidates, parse_nodue_html),
+    """Borrowed books, library fines and what the student owes each office."""
+    books_html, fines_html, dues_html = await asyncio.gather(
+        get_page(client, BORROWINGS_URL),
+        load_page(client, LIBRARY_DUES_URL),
+        load_page(client, DUES_URL),
     )
 
-    issued_books = (lib_res or {}).get("issued_books", [])
-    history = (lib_res or {}).get("history", [])
-    nodue = nodue_res if isinstance(nodue_res, list) else []
+    books = parse_library_html(books_html)
+    issued_books = books["issued_books"]
+    library_fine: Optional[float] = parse_library_fines(fines_html) if fines_html is not None else None
+    nodue = parse_nodue_html(dues_html) if dues_html is not None else []
 
-    overdue_count = sum(1 for b in issued_books if b.get("status") == "Overdue")
-    total_fine_inr = sum(float(b.get("fine_inr") or 0) for b in issued_books) + sum(
-        float(n.get("dues_inr") or 0) for n in nodue
-    )
-    nodue_cleared = all(n.get("status") == "Cleared" for n in nodue) and total_fine_inr == 0
-
+    total_owed = (library_fine or 0.0) + sum(row["dues_inr"] for row in nodue)
+    known = library_fine is not None and dues_html is not None
     return {
         "summary": {
             "issued_count": len(issued_books),
-            "overdue_count": overdue_count,
-            "total_fine_inr": round(total_fine_inr, 2),
-            "nodue_cleared": nodue_cleared,
+            "overdue_count": sum(1 for b in issued_books if b["status"] == "Overdue"),
+            "library_fine_inr": library_fine,
+            "total_fine_inr": round(total_owed, 2),
+            # None means the ERP did not answer, which is not the same as having no dues
+            "nodue_cleared": all(r["status"] == "Cleared" for r in nodue) and total_owed == 0 if known else None,
         },
         "issued_books": issued_books,
-        "history": history,
+        "history": books["history"],
         "nodue": nodue,
+        "partial": not known,
     }

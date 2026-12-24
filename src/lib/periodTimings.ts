@@ -67,6 +67,18 @@ export function getIstDateParts(now = new Date()): {
   };
 }
 
+/** Today's weekday (IST) and its classes. Sundays have none. */
+export function getTodaySchedule(
+  weekly: Record<string, TimetableSlot[]> | undefined | null,
+  now = new Date()
+): { dayKey: (typeof DAY_KEYS)[number]; slots: TimetableSlot[] } {
+  const { dayKey } = getIstDateParts(now);
+  const slots = [...(weekly?.[dayKey] || [])].sort(
+    (a, b) => getSlotTimeRange(a).startMin - getSlotTimeRange(b).startMin
+  );
+  return { dayKey, slots };
+}
+
 export interface LiveClassStatus {
   state: "live" | "upcoming" | "wrapped";
   slot?: TimetableSlot;

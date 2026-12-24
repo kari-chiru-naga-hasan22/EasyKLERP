@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextvars
+import hashlib
 import io
 import json
+import logging
 import os
 import time
 from typing import Any, Optional
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from pathlib import Path
 
@@ -19,7 +21,10 @@ except ImportError:
     pass
 
 def get_terminal_erp_creds() -> Optional[dict[str, str]]:
-    """Load ERP student credentials stored by C:\\Education\\vs\\terminal in ~/.kl_erp/config.json."""
+    """Load ERP credentials the companion terminal tool saved on this computer (~/.kl_erp/config.json)."""
+    if os.getenv("VERCEL"):
+        # A hosted copy serves every student, so it must never sign visitors in as one of them.
+        return None
     cfg_path = Path.home() / ".kl_erp" / "config.json"
     if cfg_path.exists():
         try:
@@ -58,9 +63,80 @@ COOKIE_PREAUTH = "klerp_preauth"
 COOKIE_SESSION = "klerp_session"
 COOKIE_CREDS = "klerp_creds"
 
-# Process-stable fallback for local dev only; set EASYKLERP_SECRET_KEY in Vercel env vars
-_ENV_KEY = os.getenv("EASYKLERP_SECRET_KEY", "").strip()
-_FERNET = Fernet(_ENV_KEY.encode("utf-8")) if _ENV_KEY else Fernet(Fernet.generate_key())
+logger = logging.getLogger(__name__)
+
+# "Keep me signed in" lasts this long after the last visit, and every visit starts it again.
+REMEMBER_MAX_AGE = 60 * 60 * 24 * 180
+RENEW_COOKIES_AFTER_S = 60 * 60 * 12
+
+SESSION_ENDED = "Your ERP session ended. Sign in again to continue."
+WRONG_CREDENTIALS = "Incorrect ERP username or password."
+CAPTCHA_NEEDED = "Type the characters shown in the picture to sign in."
+
+_PLACEHOLDER_KEYS = {"replace-with-your-fernet-key"}
+
+
+def _fernet_from_secret(secret: str) -> Fernet:
+    """Use a real Fernet key as it is, and turn any other secret text into one."""
+    try:
+        return Fernet(secret.encode("utf-8"))
+    except (ValueError, TypeError):
+        digest = hashlib.sha256(secret.encode("utf-8")).digest()
+        return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def _read_or_create_local_key(key_path: Path) -> Optional[Fernet]:
+    """Keep one key per computer, so restarting the server doesn't sign anyone out."""
+    for _ in range(3):
+        try:
+            return Fernet(key_path.read_text(encoding="utf-8").strip().encode("utf-8"))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return None
+        except ValueError:
+            # Another server process may be writing it right now; replace it only if it stays broken.
+            time.sleep(0.05)
+            try:
+                return Fernet(key_path.read_text(encoding="utf-8").strip().encode("utf-8"))
+            except (OSError, ValueError):
+                try:
+                    key_path.unlink()
+                except OSError:
+                    return None
+        try:
+            key_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(key_path, "x", encoding="utf-8") as fh:
+                fh.write(Fernet.generate_key().decode("ascii"))
+            os.chmod(key_path, 0o600)
+        except FileExistsError:
+            continue
+        except OSError:
+            return None
+    return None
+
+
+def _load_session_cipher() -> tuple[Fernet, str]:
+    """
+    Return the cipher for the sign-in cookies and where its key came from:
+    "env" (EASYKLERP_SECRET_KEY), "file" (saved on this computer) or "temporary".
+    With a temporary key everyone is signed out whenever the server restarts.
+    """
+    secret = os.getenv("EASYKLERP_SECRET_KEY", "").strip()
+    if secret and secret not in _PLACEHOLDER_KEYS:
+        return _fernet_from_secret(secret), "env"
+    if not os.getenv("VERCEL"):
+        saved = _read_or_create_local_key(Path.home() / ".easyklerp" / "secret.key")
+        if saved:
+            return saved, "file"
+    logger.warning(
+        "EASYKLERP_SECRET_KEY is not set, so students are signed out whenever the server restarts. "
+        "Set it to keep them signed in."
+    )
+    return Fernet(Fernet.generate_key()), "temporary"
+
+
+_FERNET, SESSION_KEY_SOURCE = _load_session_cipher()
 
 DEFAULT_HEADERS = {
     "User-Agent": (
@@ -115,6 +191,11 @@ class KlerpUnavailableError(Exception):
         self.retry_after_s = retry_after_s
 
 
+def page_error(detail: str = "The ERP could not open this page. Try again in a moment.") -> KlerpUnavailableError:
+    """One ERP page failed while the ERP itself is up, so the app must not say that the ERP is down."""
+    return KlerpUnavailableError(detail, upstream_status=500)
+
+
 def is_circuit_open() -> tuple[bool, int]:
     global _CB_OPEN_UNTIL
     now = time.time()
@@ -143,7 +224,8 @@ def reset_circuit_breaker() -> None:
 
 
 def is_klerp_gateway_error(status_code: int, body_text: str = "") -> bool:
-    if status_code in (500, 502, 503, 504):
+    """True when the whole ERP is down. A 500 only means that one page failed, so it doesn't count."""
+    if status_code in (502, 503, 504):
         return True
     if status_code >= 400 and body_text:
         low = body_text.lower()
@@ -176,6 +258,99 @@ def decrypt_payload(token: Optional[str]) -> Optional[dict[str, Any]]:
         return json.loads(raw.decode("utf-8"))
     except (InvalidToken, ValueError, TypeError):
         return None
+
+
+def _token_age_s(token: Optional[str]) -> float:
+    if not token:
+        return 0.0
+    try:
+        return max(0.0, time.time() - _FERNET.extract_timestamp(token.encode("utf-8")))
+    except (InvalidToken, ValueError, TypeError):
+        return 0.0
+
+
+def _queue_cookie(request: Request, name: str, value: Optional[str], max_age: Optional[int] = None) -> None:
+    """
+    Remember a cookie change for this request. The API middleware adds it to whatever response is sent,
+    so a fresh sign-in is also saved when the endpoint returns a file or an error.
+    A value of None deletes the cookie.
+    """
+    queued = getattr(request.state, "queued_cookies", None)
+    if queued is None:
+        queued = {}
+        request.state.queued_cookies = queued
+    queued[name] = (value, max_age)
+
+
+def apply_queued_cookies(request: Request, response: Response) -> None:
+    queued = getattr(request.state, "queued_cookies", None) or {}
+    for name, (value, max_age) in queued.items():
+        options = {"httponly": True, "samesite": "lax", "secure": _is_secure_cookie(request)}
+        if value is None:
+            response.delete_cookie(name, **options)
+        else:
+            # Without max_age the browser drops the cookie when it closes.
+            response.set_cookie(key=name, value=value, max_age=max_age, **options)
+
+
+def save_session(
+    request: Request,
+    username: str,
+    cookies: dict[str, str],
+    remember: bool,
+    password: Optional[str] = None,
+) -> None:
+    """Keep the student signed in: until the browser closes, or for months when they asked us to remember them."""
+    max_age = REMEMBER_MAX_AGE if remember else None
+    session = {"cookies": cookies, "username": username, "remember": remember}
+    _queue_cookie(request, COOKIE_SESSION, encrypt_payload(session), max_age)
+    if remember and password:
+        creds = {"username": username, "password": password}
+        _queue_cookie(request, COOKIE_CREDS, encrypt_payload(creds), REMEMBER_MAX_AGE)
+
+
+def forget_session(request: Request) -> None:
+    for name in (COOKIE_PREAUTH, COOKIE_SESSION, COOKIE_CREDS):
+        _queue_cookie(request, name, None)
+
+
+def renew_session_if_due(
+    request: Request,
+    session: Optional[dict[str, Any]],
+    creds: Optional[dict[str, Any]],
+) -> None:
+    """Start the "keep me signed in" period again on a visit, at most twice a day."""
+    if not session or not session.get("cookies"):
+        return
+    remember = bool(session.get("remember", creds is not None))
+    if not remember or _token_age_s(request.cookies.get(COOKIE_SESSION)) < RENEW_COOKIES_AFTER_S:
+        return
+    save_session(
+        request,
+        username=session.get("username") or (creds or {}).get("username") or "",
+        cookies=session["cookies"],
+        remember=True,
+        password=(creds or {}).get("password"),
+    )
+
+
+def is_trusted_klerp_url(url: str) -> bool:
+    """Only KL University pages may be opened with a student's ERP session."""
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or parsed.username or parsed.password:
+        return False
+    own_host = (urlparse(KLERP_BASE_URL).hostname or "").lower()
+    return host == own_host or host == "kluniversity.in" or host.endswith(".kluniversity.in")
+
+
+def _is_file(res: httpx.Response) -> bool:
+    """PDFs and pictures: there is no page text in them worth decoding."""
+    ctype = res.headers.get("content-type", "")
+    return any(kind in ctype for kind in ("application/pdf", "image/", "octet-stream"))
 
 
 def composite_captcha_white_bg(png_bytes: bytes) -> bytes:
@@ -253,8 +428,11 @@ async def perform_klerp_login(
             retry_after_s=retry_after,
         )
 
+    if auto_solve and _OCR_ENGINE is None:
+        raise HTTPException(status_code=401, detail=CAPTCHA_NEEDED)
+
     attempts = max_retries if auto_solve else 1
-    last_error = "Unable to authenticate with KLERP."
+    last_error = "The ERP did not accept the sign-in. Try again."
 
     for attempt in range(1, attempts + 1):
         t0 = time.perf_counter()
@@ -322,13 +500,13 @@ async def perform_klerp_login(
                     or "invalid username" in body_lower
                     or "wrong password" in body_lower
                 ):
-                    raise HTTPException(status_code=401, detail="Incorrect ERP username or password.")
+                    raise HTTPException(status_code=401, detail=WRONG_CREDENTIALS)
 
                 if "verification code is incorrect" in body_lower or "captcha" in body_lower:
-                    last_error = "Captcha verification failed. Please retry."
+                    last_error = "Those characters didn't match the picture. Try the new one."
                     continue
 
-                last_error = "KLERP rejected the login attempt."
+                last_error = "The ERP did not accept the sign-in. Try again."
         except httpx.TimeoutException:
             latency_ms = int((time.perf_counter() - t0) * 1000)
             record_klerp_failure()
@@ -349,10 +527,19 @@ async def perform_klerp_login(
 
 _USER_RELOGIN_LOCKS: dict[str, asyncio.Lock] = {}
 _USER_LAST_COOKIES: dict[str, tuple[float, dict[str, str]]] = {}
+_SHARED_RELOGIN_S = 15.0
+
+ERP_DOWN = "Official KL ERP (newerp.kluniversity.in) is currently down or not responding."
+ERP_SLOW = "Official KL ERP (newerp.kluniversity.in) is taking too long to respond."
 
 
 class KLERPClient:
-    """Stateless async KLERP proxy with transparent ddddocr auto-relogin and connection pooling."""
+    """One student's connection to the ERP for one API request, with automatic sign-in renewal."""
+
+    # Raised by one on every renewal, so requests running side by side renew the sign-in only once.
+    _generation = 0
+    _uses_terminal_creds = False
+    _retired_clients: tuple[httpx.AsyncClient, ...] = ()
 
     def __init__(self, request: Request, response: Response):
         self.request = request
@@ -366,7 +553,9 @@ class KLERPClient:
             # Check terminal ERP credentials if available locally
             terminal_creds = get_terminal_erp_creds()
             if terminal_creds:
+                self._uses_terminal_creds = True
                 self.creds_data = terminal_creds
+                self.username = terminal_creds["username"]
                 sess_path = Path.home() / ".kl_erp" / "session.json"
                 cached_cookies = {}
                 if sess_path.exists():
@@ -382,6 +571,17 @@ class KLERPClient:
 
         self.cookies: dict[str, str] = dict((self.session_data or {}).get("cookies", {}))
         self._http_client: Optional[httpx.AsyncClient] = None
+        if not self._uses_terminal_creds:
+            renew_session_if_due(request, self.session_data, self.creds_data)
+        self._register_for_cleanup()
+
+    def _register_for_cleanup(self) -> None:
+        """Let the API middleware close the connections of endpoints that don't do it themselves."""
+        open_clients = getattr(self.request.state, "klerp_clients", None)
+        if open_clients is None:
+            open_clients = []
+            self.request.state.klerp_clients = open_clients
+        open_clients.append(self)
 
     async def __aenter__(self):
         return self
@@ -401,61 +601,144 @@ class KLERPClient:
         return self._http_client
 
     async def close(self) -> None:
-        if self._http_client and not self._http_client.is_closed:
-            await self._http_client.aclose()
+        """Close every connection. Only for the end of a request, when nothing is still loading."""
+        clients = (*self._retired_clients, self._http_client)
+        self._retired_clients = ()
+        self._http_client = None
+        for http_client in clients:
+            if http_client is not None and not http_client.is_closed:
+                await http_client.aclose()
+
+    def _use_cookies(self, fresh_cookies: dict[str, str]) -> None:
+        """Switch to a new ERP session. Requests still running on the old connection may finish first."""
+        self.cookies = dict(fresh_cookies)
+        self._generation += 1
+        self.relogged = True
+        if self._http_client is not None:
+            self._retired_clients = (*self._retired_clients, self._http_client)
             self._http_client = None
 
-    async def _relogin(self) -> None:
-        await self.close()
+    async def _relogin(self, seen_generation: Optional[int] = None) -> None:
+        """
+        Sign in again with the remembered details. `seen_generation` is the session the caller's
+        failed request used: if another request has renewed it since, there is nothing left to do.
+        """
         if not self.creds_data:
-            raise HTTPException(
-                status_code=401,
-                detail="KLERP session expired. Please sign in again.",
-            )
+            raise HTTPException(status_code=401, detail=SESSION_ENDED)
         uname = self.creds_data.get("username", "") or self.username
-        if uname not in _USER_RELOGIN_LOCKS:
-            _USER_RELOGIN_LOCKS[uname] = asyncio.Lock()
-        lock = _USER_RELOGIN_LOCKS[uname]
+        lock = _USER_RELOGIN_LOCKS.setdefault(uname, asyncio.Lock())
 
         async with lock:
-            cached = _USER_LAST_COOKIES.get(uname)
-            if cached and (time.time() - cached[0] < 15.0) and cached[1]:
-                self.cookies = dict(cached[1])
-                self.relogged = True
+            if seen_generation is not None and seen_generation != self._generation:
                 return
 
-            fresh_cookies = await perform_klerp_login(
-                username=self.creds_data["username"],
-                password=self.creds_data["password"],
-                auto_solve=True,
-                max_retries=6,
-            )
-            self.cookies = fresh_cookies
-            self.relogged = True
-            _USER_LAST_COOKIES[uname] = (time.time(), fresh_cookies)
+            shared = _USER_LAST_COOKIES.get(uname)
+            if shared and (time.time() - shared[0] < _SHARED_RELOGIN_S) and shared[1]:
+                fresh_cookies = shared[1]
+            else:
+                try:
+                    fresh_cookies = await perform_klerp_login(
+                        username=self.creds_data["username"],
+                        password=self.creds_data["password"],
+                        auto_solve=True,
+                        max_retries=6,
+                    )
+                except HTTPException as exc:
+                    if exc.detail == WRONG_CREDENTIALS:
+                        # The password was changed on the ERP. Stop trying the old one, or the ERP may lock the account.
+                        forget_session(self.request)
+                        raise HTTPException(
+                            status_code=401,
+                            detail="The ERP no longer accepts your saved password. Sign in with your current one.",
+                        )
+                    raise HTTPException(status_code=401, detail=SESSION_ENDED)
+                _USER_LAST_COOKIES[uname] = (time.time(), dict(fresh_cookies))
 
-            token = encrypt_payload({"cookies": fresh_cookies, "username": self.creds_data["username"]})
-            self.response.set_cookie(
-                key=COOKIE_SESSION,
-                value=token,
-                max_age=60 * 60 * 24 * 7,
-                httponly=True,
-                samesite="lax",
-                secure=_is_secure_cookie(self.request),
-            )
-            # Sync with terminal session file if available
-            try:
-                sess_path = Path.home() / ".kl_erp" / "session.json"
-                sess_path.parent.mkdir(parents=True, exist_ok=True)
-                with open(sess_path, "w", encoding="utf-8") as f:
-                    json.dump({"cookies": fresh_cookies, "timestamp": time.time()}, f, indent=2)
-            except Exception:
-                pass
+            self._use_cookies(fresh_cookies)
+            if self._uses_terminal_creds:
+                self._save_terminal_session()
+            else:
+                save_session(
+                    self.request,
+                    self.creds_data["username"],
+                    self.cookies,
+                    remember=True,
+                    password=self.creds_data["password"],
+                )
+
+    def _save_terminal_session(self) -> None:
+        """Share the renewed session with the terminal tool that owns these credentials."""
+        try:
+            sess_path = Path.home() / ".kl_erp" / "session.json"
+            sess_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(sess_path, "w", encoding="utf-8") as f:
+                json.dump({"cookies": self.cookies, "timestamp": time.time()}, f, indent=2)
+        except OSError:
+            pass
 
     def _build_url(self, path_or_url: str) -> str:
         if path_or_url.startswith("http://") or path_or_url.startswith("https://"):
+            if not is_trusted_klerp_url(path_or_url):
+                # The student's ERP cookies go along with every request, so never send one anywhere else.
+                raise HTTPException(status_code=400, detail="That link is not a KL ERP page.")
+            if path_or_url.startswith("http://") and KLERP_BASE_URL.startswith("https://"):
+                return "https://" + path_or_url[len("http://"):]
             return path_or_url
         return urljoin(f"{KLERP_BASE_URL}/", path_or_url.lstrip("/"))
+
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: Optional[dict[str, Any]] = None,
+        data: Optional[dict[str, Any]] = None,
+        headers: Optional[dict[str, str]] = None,
+    ) -> httpx.Response:
+        t0 = time.perf_counter()
+
+        def elapsed_ms() -> int:
+            return int((time.perf_counter() - t0) * 1000)
+
+        client = await self.get_http_client()
+        retried = False
+        while True:
+            try:
+                res = await client.request(method, url, params=params, data=data, headers=headers)
+                break
+            except (httpx.RemoteProtocolError, httpx.ReadError):
+                # The ERP often drops idle connections. Every request sent from here only reads data
+                # (POSTs are search forms), so it is safe to send it once more.
+                if retried:
+                    record_klerp_failure()
+                    raise KlerpUnavailableError(ERP_DOWN, latency_ms=elapsed_ms())
+                retried = True
+                await asyncio.sleep(0.3)
+            except httpx.TimeoutException:
+                record_klerp_failure()
+                raise KlerpTimeoutError(ERP_SLOW, latency_ms=elapsed_ms())
+            except httpx.RequestError:
+                record_klerp_failure()
+                raise KlerpUnavailableError(ERP_DOWN, latency_ms=elapsed_ms())
+
+        latency_ms = elapsed_ms()
+        if is_klerp_gateway_error(res.status_code, "" if _is_file(res) else res.text):
+            record_klerp_failure()
+            raise KlerpUnavailableError(ERP_DOWN, upstream_status=res.status_code, latency_ms=latency_ms)
+
+        # The ERP answered, so it is up. A 500 means this one page failed, which must not block the others.
+        record_klerp_success()
+        if res.status_code == 500:
+            raise page_error()
+
+        KLERP_LATENCY_MS_VAR.set(latency_ms)
+        resp_obj = getattr(self, "response", None)
+        if resp_obj is not None and hasattr(resp_obj, "headers"):
+            resp_obj.headers["X-KLERP-Latency-Ms"] = str(latency_ms)
+
+        if client is self._http_client:
+            self.cookies.update(extract_cookies_dict(client))
+        return res
 
     async def request_raw(
         self,
@@ -467,96 +750,37 @@ class KLERPClient:
         headers: Optional[dict[str, str]] = None,
         retry_on_expiry: bool = True,
     ) -> httpx.Response:
+        url = self._build_url(path_or_url)
         open_now, retry_after = is_circuit_open()
         if open_now:
-            raise KlerpUnavailableError(
-                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                circuit_open=True,
-                retry_after_s=retry_after,
-            )
+            raise KlerpUnavailableError(ERP_DOWN, circuit_open=True, retry_after_s=retry_after)
 
+        generation = self._generation
         if not self.cookies and self.creds_data:
-            await self._relogin()
+            await self._relogin(generation)
+            generation = self._generation
 
-        url = self._build_url(path_or_url)
-        client = await self.get_http_client()
-        t0 = time.perf_counter()
-        try:
-            res = await client.request(method, url, params=params, data=data, headers=headers)
-        except (httpx.RemoteProtocolError, httpx.ReadError) as exc:
-            # At most 1 quick retry for transient dropped sockets on idempotent GET calls
-            if method.upper() == "GET":
-                await asyncio.sleep(0.3)
-                await self.close()
-                client = await self.get_http_client()
-                try:
-                    res = await client.request(method, url, params=params, data=data, headers=headers)
-                except httpx.TimeoutException:
-                    latency_ms = int((time.perf_counter() - t0) * 1000)
-                    record_klerp_failure()
-                    raise KlerpTimeoutError(
-                        "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
-                        latency_ms=latency_ms,
-                    )
-                except httpx.RequestError:
-                    latency_ms = int((time.perf_counter() - t0) * 1000)
-                    record_klerp_failure()
-                    raise KlerpUnavailableError(
-                        "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                        latency_ms=latency_ms,
-                    )
-            else:
-                latency_ms = int((time.perf_counter() - t0) * 1000)
-                record_klerp_failure()
-                raise KlerpUnavailableError(
-                    f"Official KL ERP (newerp.kluniversity.in) dropped the connection: {exc}",
-                    latency_ms=latency_ms,
-                )
-        except httpx.TimeoutException:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
-            record_klerp_failure()
-            raise KlerpTimeoutError(
-                "Official KL ERP (newerp.kluniversity.in) is taking too long to respond.",
-                latency_ms=latency_ms,
-            )
-        except httpx.RequestError:
-            latency_ms = int((time.perf_counter() - t0) * 1000)
-            record_klerp_failure()
-            raise KlerpUnavailableError(
-                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                latency_ms=latency_ms,
-            )
+        res = await self._send(method, url, params=params, data=data, headers=headers)
+        if not retry_on_expiry or _is_file(res) or not is_login_page(res.text, str(res.url)):
+            return res
 
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        if is_klerp_gateway_error(res.status_code, res.text):
-            record_klerp_failure()
-            raise KlerpUnavailableError(
-                "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                upstream_status=res.status_code,
-                latency_ms=latency_ms,
-            )
-
-        record_klerp_success()
-        KLERP_LATENCY_MS_VAR.set(latency_ms)
-        resp_obj = getattr(self, "response", None)
-        if resp_obj is not None and hasattr(resp_obj, "headers"):
-            resp_obj.headers["X-KLERP-Latency-Ms"] = str(latency_ms)
-
-        for k, v in extract_cookies_dict(client).items():
-            self.cookies[k] = v
-
-        if retry_on_expiry and is_login_page(res.text, str(res.url)):
-            await self._relogin()
-            return await self.request_raw(
-                method,
-                path_or_url,
-                params=params,
-                data=data,
-                headers=headers,
-                retry_on_expiry=False,
-            )
-
+        await self._relogin(generation)
+        if data and "_csrf" in data:
+            # The form token belongs to the ended session, so take a new one before sending the form again.
+            data = {**data, "_csrf": await self._fresh_csrf(headers)}
+            if headers and "X-CSRF-Token" in headers:
+                headers = {**headers, "X-CSRF-Token": data["_csrf"]}
+        res = await self._send(method, url, params=params, data=data, headers=headers)
+        if not _is_file(res) and is_login_page(res.text, str(res.url)):
+            raise HTTPException(status_code=401, detail=SESSION_ENDED)
         return res
+
+    async def _fresh_csrf(self, headers: Optional[dict[str, str]]) -> str:
+        page_url = (headers or {}).get("Referer") or f"{KLERP_BASE_URL}/index.php?r=site%2Findex"
+        page = await self._send("GET", self._build_url(page_url))
+        soup = BeautifulSoup(page.text, "html.parser")
+        field = soup.find("input", {"name": "_csrf"}) or soup.find("meta", {"name": "csrf-token"})
+        return (field.get("value") or field.get("content") or "") if field else ""
 
     async def get(
         self,
@@ -584,33 +808,42 @@ class LoginRequest(BaseModel):
     captcha: Optional[str] = None
     auto_solve_captcha: bool = False
     remember_me: bool = True
+    # Sign in with the details this browser already remembers, so only the captcha has to be typed.
+    use_remembered: bool = False
+    # Sign in with the details the companion terminal tool saved on this computer.
     use_saved_creds: bool = False
 
 
 @router.get("/saved-creds")
 async def auth_saved_creds():
-    """Detect if credentials from C:\\Education\\vs\\terminal (~/.kl_erp/config.json) exist."""
+    """Tell the sign-in page whether the companion terminal tool saved a login on this computer."""
     saved = get_terminal_erp_creds()
     if saved:
         return {"available": True, "username": saved["username"]}
     return {"available": False, "username": None}
 
 
+PREAUTH_MAX_AGE = 60 * 15
+
+
 @router.get("/init")
-async def auth_init(request: Request, response: Response):
+async def auth_init(request: Request):
     """Fetch fresh KLERP pre-auth PHPSESSID, CSRF token, and base64 captcha image."""
+    t0 = time.perf_counter()
     async with httpx.AsyncClient(
-        headers=DEFAULT_HEADERS, follow_redirects=True, timeout=20.0
+        headers=DEFAULT_HEADERS, follow_redirects=True, timeout=KLERP_TIMEOUT
     ) as client:
         try:
             page = await client.get(LOGIN_URL)
             csrf, captcha_url = extract_login_form_meta(page.text)
             cap_res = await client.get(captcha_url)
-        except httpx.HTTPError as exc:
-            raise HTTPException(
-                status_code=503,
-                detail=f"Could not reach KLERP ({KLERP_BASE_URL}): {exc}",
-            )
+        except httpx.TimeoutException:
+            raise KlerpTimeoutError(ERP_SLOW, latency_ms=int((time.perf_counter() - t0) * 1000))
+        except httpx.HTTPError:
+            raise KlerpUnavailableError(ERP_DOWN, latency_ms=int((time.perf_counter() - t0) * 1000))
+
+        if page.status_code >= 400 or cap_res.status_code >= 400 or not csrf:
+            raise KlerpUnavailableError(ERP_DOWN, upstream_status=page.status_code)
 
         cleaned_png = composite_captcha_white_bg(cap_res.content)
         b64 = base64.b64encode(cleaned_png).decode("ascii")
@@ -621,14 +854,7 @@ async def auth_init(request: Request, response: Response):
             }
         )
 
-    response.set_cookie(
-        key=COOKIE_PREAUTH,
-        value=preauth_token,
-        max_age=300,
-        httponly=True,
-        samesite="lax",
-        secure=_is_secure_cookie(request),
-    )
+    _queue_cookie(request, COOKIE_PREAUTH, preauth_token, PREAUTH_MAX_AGE)
     return {
         "captcha_image": f"data:image/png;base64,{b64}",
         "ocr_available": _OCR_ENGINE is not None,
@@ -636,21 +862,34 @@ async def auth_init(request: Request, response: Response):
 
 
 @router.post("/login")
-async def auth_login(payload: LoginRequest, request: Request, response: Response):
+async def auth_login(payload: LoginRequest, request: Request):
     username = (payload.username or "").strip()
     password = payload.password or ""
+    auto_solve = payload.auto_solve_captcha
+    remember = payload.remember_me
 
-    if payload.use_saved_creds or (not username and not password):
+    if payload.use_remembered:
+        remembered = decrypt_payload(request.cookies.get(COOKIE_CREDS))
+        if not remembered:
+            raise HTTPException(status_code=400, detail="Enter your ERP ID and password to sign in.")
+        username, password, remember = remembered["username"], remembered["password"], True
+    elif payload.use_saved_creds:
         saved = get_terminal_erp_creds()
         if not saved:
             raise HTTPException(status_code=400, detail="No saved Terminal ERP credentials found.")
-        username = saved["username"]
-        password = saved["password"]
-        auto_solve = True
-    else:
-        auto_solve = payload.auto_solve_captcha
+        username, password, auto_solve = saved["username"], saved["password"], True
 
-    preauth = decrypt_payload(request.cookies.get(COOKIE_PREAUTH))
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="Enter your ERP ID and password to sign in.")
+
+    preauth = None
+    if not auto_solve:
+        if not (payload.captcha or "").strip():
+            raise HTTPException(status_code=400, detail=CAPTCHA_NEEDED)
+        preauth = decrypt_payload(request.cookies.get(COOKIE_PREAUTH))
+        if not preauth or _token_age_s(request.cookies.get(COOKIE_PREAUTH)) > PREAUTH_MAX_AGE:
+            raise HTTPException(status_code=400, detail="That picture has expired. Type the characters in the new one.")
+
     cookies = await perform_klerp_login(
         username=username,
         password=password,
@@ -660,49 +899,27 @@ async def auth_login(payload: LoginRequest, request: Request, response: Response
         max_retries=6,
     )
 
-    secure = _is_secure_cookie(request)
-    session_token = encrypt_payload({"cookies": cookies, "username": username})
-    response.set_cookie(
-        key=COOKIE_SESSION,
-        value=session_token,
-        max_age=60 * 60 * 24 * 7,
-        httponly=True,
-        samesite="lax",
-        secure=secure,
-    )
-    response.delete_cookie(COOKIE_PREAUTH)
-
-    if payload.remember_me:
-        creds_token = encrypt_payload(
-            {"username": username, "password": password}
-        )
-        response.set_cookie(
-            key=COOKIE_CREDS,
-            value=creds_token,
-            max_age=60 * 60 * 24 * 30,
-            httponly=True,
-            samesite="lax",
-            secure=secure,
-        )
-    else:
-        response.delete_cookie(COOKIE_CREDS)
-
+    forget_session(request)
+    save_session(request, username, cookies, remember=remember, password=password)
     return {
         "authenticated": True,
         "username": username,
-        "auto_relogin_enabled": payload.remember_me,
+        "auto_relogin_enabled": remember and _OCR_ENGINE is not None,
     }
 
 
 @router.post("/logout")
-async def auth_logout(request: Request, response: Response):
+async def auth_logout(request: Request):
     from api.cache import invalidate_user_cache
-    session_data = decrypt_payload(request.cookies.get(COOKIE_SESSION))
-    if session_data and session_data.get("username"):
-        invalidate_user_cache(session_data["username"])
-    response.delete_cookie(COOKIE_PREAUTH)
-    response.delete_cookie(COOKIE_SESSION)
-    response.delete_cookie(COOKIE_CREDS)
+    from api.scrapers.profile import forget_user_photo
+
+    for name in (COOKIE_SESSION, COOKIE_CREDS):
+        username = (decrypt_payload(request.cookies.get(name)) or {}).get("username")
+        if username:
+            invalidate_user_cache(username)
+            forget_user_photo(username)
+            _USER_LAST_COOKIES.pop(username, None)
+    forget_session(request)
     return {"authenticated": False}
 
 
@@ -710,9 +927,10 @@ async def auth_logout(request: Request, response: Response):
 async def auth_status(request: Request):
     session = decrypt_payload(request.cookies.get(COOKIE_SESSION))
     creds = decrypt_payload(request.cookies.get(COOKIE_CREDS))
-    active = session or creds
+    renew_session_if_due(request, session, creds)
     return {
-        "authenticated": bool(active),
-        "username": (active or {}).get("username"),
-        "auto_relogin_enabled": bool(creds),
+        "authenticated": bool(session or creds),
+        "username": (session or creds or {}).get("username"),
+        "remembered_username": (creds or {}).get("username"),
+        "auto_relogin_enabled": bool(creds) and _OCR_ENGINE is not None,
     }

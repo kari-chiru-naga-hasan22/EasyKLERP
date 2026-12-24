@@ -1,83 +1,65 @@
 from __future__ import annotations
 
-from typing import Any
+import asyncio
+import logging
+from typing import Any, Optional
 
 import httpx
 
+# httpx writes every address it calls to the log at this level, and Telegram's hold the bot's token
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
-class TelegramBlockedError(Exception):
-    """Raised when the user blocked the bot (HTTP 403)."""
+TELEGRAM_API_URL = "https://api.telegram.org"
 
 
 class TelegramAPIError(Exception):
-    """Raised on non-403 Telegram Bot API errors."""
+    """Telegram did not accept a message or did not answer."""
 
-    def __init__(self, status_code: int, message: str) -> None:
-        super().__init__(f"Telegram API {status_code}: {message}")
-        self.status_code = status_code
-        self.message = message
+
+class TelegramBlockedError(TelegramAPIError):
+    """The student blocked the bot or deleted the chat."""
 
 
 class TelegramClient:
-    """Async Telegram Bot API wrapper using httpx."""
+    def __init__(self, bot_token: str, http: httpx.AsyncClient) -> None:
+        self._address = f"{TELEGRAM_API_URL}/bot{bot_token}"
+        self._http = http
 
-    def __init__(self, bot_token: str, timeout: float = 10.0) -> None:
-        self.base_url = f"https://api.telegram.org/bot{bot_token}"
-        self.timeout = timeout
-
-    async def _post(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
-            resp = await client.post(f"{self.base_url}/{method}", json=payload)
-            if resp.status_code == 403:
-                raise TelegramBlockedError("Bot was blocked by the user")
-            data = resp.json() if resp.content else {}
-            if resp.status_code >= 400 or not data.get("ok", False):
-                desc = data.get("description") if isinstance(data, dict) else resp.text
-                if resp.status_code == 403 or "blocked" in str(desc).lower():
-                    raise TelegramBlockedError(str(desc))
-                raise TelegramAPIError(resp.status_code, str(desc))
+    async def call(self, method: str, payload: dict[str, Any], *, try_again: bool = True) -> dict[str, Any]:
+        try:
+            response = await self._http.post(f"{self._address}/{method}", json=payload)
+            data = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            # Only the kind of failure, because the full text can hold the address with the token
+            raise TelegramAPIError(type(exc).__name__) from None
+        if data.get("ok"):
             return data
 
-    async def send_message(
-        self,
-        chat_id: int,
-        text: str,
-        reply_markup: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "chat_id": int(chat_id),
+        reason = str(data.get("description") or f"HTTP {response.status_code}")
+        if response.status_code == 403 or "chat not found" in reason.lower():
+            raise TelegramBlockedError(reason)
+        if response.status_code == 429 and try_again:
+            await asyncio.sleep(min(int((data.get("parameters") or {}).get("retry_after") or 1), 5))
+            return await self.call(method, payload, try_again=False)
+        raise TelegramAPIError(reason)
+
+    async def send_message(self, chat_id: int, text: str, keyboard: Optional[dict[str, Any]] = None) -> None:
+        await self.call("sendMessage", self._message(chat_id, text, keyboard))
+
+    async def edit_message(self, chat_id: int, message_id: int, text: str) -> None:
+        await self.call("editMessageText", {**self._message(chat_id, text), "message_id": message_id})
+
+    async def answer_button(self, callback_id: str, text: str = "") -> None:
+        await self.call("answerCallbackQuery", {"callback_query_id": callback_id, "text": text})
+
+    @staticmethod
+    def _message(chat_id: int, text: str, keyboard: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        message: dict[str, Any] = {
+            "chat_id": chat_id,
             "text": text,
             "parse_mode": "HTML",
-            "disable_web_page_preview": True,
+            "link_preview_options": {"is_disabled": True},
         }
-        if reply_markup:
-            payload["reply_markup"] = reply_markup
-        return await self._post("sendMessage", payload)
-
-    async def edit_message_text(
-        self,
-        chat_id: int,
-        message_id: int,
-        text: str,
-        reply_markup: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        payload: dict[str, Any] = {
-            "chat_id": int(chat_id),
-            "message_id": int(message_id),
-            "text": text,
-            "parse_mode": "HTML",
-            "disable_web_page_preview": True,
-        }
-        if reply_markup:
-            payload["reply_markup"] = reply_markup
-        return await self._post("editMessageText", payload)
-
-    async def answer_callback_query(
-        self,
-        callback_query_id: str,
-        text: str | None = None,
-    ) -> dict[str, Any]:
-        payload: dict[str, Any] = {"callback_query_id": callback_query_id}
-        if text:
-            payload["text"] = text
-        return await self._post("answerCallbackQuery", payload)
+        if keyboard:
+            message["reply_markup"] = keyboard
+        return message

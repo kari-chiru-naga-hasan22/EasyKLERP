@@ -1,5 +1,13 @@
-const CACHE_PREFIX = "easyklerp_cache_v4:";
-const LEGACY_CACHE_PREFIXES = ["easyklerp_cache_v1:", "easyklerp_cache_v2:", "easyklerp_cache_v3:"];
+const CACHE_PREFIX = "easyklerp_cache_v5:";
+export const CGPA_MARKS_PREFIX = "easyklerp_cgpa_marks_v3:";
+const LEGACY_CACHE_PREFIXES = [
+  "easyklerp_cache_v1:",
+  "easyklerp_cache_v2:",
+  "easyklerp_cache_v3:",
+  "easyklerp_cache_v4:",
+  // Earlier marks were not separated per student and could contain demo marks
+  "easyklerp:cgpa_marks",
+];
 export const LAST_UID_KEY = "easyklerp_last_uid";
 
 let _activeCacheUid = "";
@@ -31,7 +39,7 @@ export interface CachedRecord<T> {
 }
 
 export const TTL = {
-  PERMANENT: Infinity,
+  PAST_TERM: 24 * 60 * 60 * 1000,              // 24 hours (late attendance posts and revaluation still change old terms)
   PROFILE_OR_CATALOG: 7 * 24 * 60 * 60 * 1000, // 7 days (student profile rarely changes)
   CATALOG: 24 * 60 * 60 * 1000,                // 24 hours
   COURSES: 3 * 60 * 60 * 1000,                 // 3 hours (handouts & internals rarely change minute-to-minute)
@@ -41,7 +49,7 @@ export const TTL = {
 
 export function getModuleTTL(moduleName: string, isPastTerm = false): number {
   if (isPastTerm) {
-    return TTL.PERMANENT;
+    return TTL.PAST_TERM;
   }
   switch (moduleName) {
     case "profile":
@@ -66,7 +74,6 @@ export function getModuleTTL(moduleName: string, isPastTerm = false): number {
 
 export function isCacheFresh<T>(record: CachedRecord<T> | null, ttlMs: number): boolean {
   if (!record || !record.savedAt) return false;
-  if (ttlMs === Infinity) return true;
   const age = Date.now() - new Date(record.savedAt).getTime();
   return age >= 0 && age < ttlMs;
 }
@@ -75,7 +82,8 @@ export function readCache<T>(key: string): CachedRecord<T> | null {
   try {
     const raw = localStorage.getItem(scopedKey(key));
     if (!raw) return null;
-    return JSON.parse(raw) as CachedRecord<T>;
+    const record = JSON.parse(raw) as CachedRecord<T> | null;
+    return record && record.data !== null && record.data !== undefined ? record : null;
   } catch {
     return null;
   }
@@ -125,7 +133,8 @@ export function clearAllCache(): void {
         k &&
         (k.startsWith(CACHE_PREFIX) ||
           LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p)) ||
-          k.startsWith("easyklerp_att_snapshot") ||
+          k.startsWith("easyklerp_att_prev_snapshot") ||
+          k.startsWith("easyklerp_att_last_diff") ||
           k.startsWith("easyklerp_cgpa_marks") ||
           k === LAST_UID_KEY)
       ) {

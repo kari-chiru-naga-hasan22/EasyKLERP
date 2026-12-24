@@ -3,8 +3,9 @@ from __future__ import annotations
 import time
 from typing import Any, Optional
 
-# In-memory TTL cache: { cache_key: (timestamp, data) }
+# In-memory TTL cache, oldest entry first: { cache_key: (timestamp, data) }
 _CACHE: dict[str, tuple[float, Any]] = {}
+_MAX_ENTRIES = 1000
 
 
 def get_cached(key: str, ttl: float = 600.0) -> Optional[Any]:
@@ -19,7 +20,10 @@ def get_cached(key: str, ttl: float = 600.0) -> Optional[Any]:
 
 
 def set_cached(key: str, data: Any) -> None:
-    """Store item in cache with current timestamp."""
+    """Store item in cache with current timestamp. The oldest items make room when it is full."""
+    _CACHE.pop(key, None)
+    while len(_CACHE) >= _MAX_ENTRIES:
+        del _CACHE[next(iter(_CACHE))]
     _CACHE[key] = (time.time(), data)
 
 

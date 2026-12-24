@@ -8,19 +8,25 @@ from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
+from fastapi import HTTPException
 
-logger = logging.getLogger(__name__)
+from api.auth import page_error
 
 from . import (
     COURSE_NAMES,
     clean_text,
     extract_csrf,
+    extract_select_options,
     fetch_paginated_grid,
+    get_page,
+    load_page,
     make_soup,
     parse_generic_table,
     safe_float,
     safe_int,
 )
+
+logger = logging.getLogger(__name__)
 
 END_RESULT_URL = "index.php?r=studentinfo%2Fstudentendexamresult%2Fsemendresult"
 SEATING_URL = "index.php?r=examsection%2Fexam-invigilator-student-room-allotment-info%2Fstud_my_seating_plan"
@@ -604,12 +610,16 @@ def parse_answer_scripts_table(html: str) -> list[dict[str, Any]]:
 def _collect_answer_scripts(html_pages: list[str]) -> list[dict[str, Any]]:
     """Extract structured rows for In Sem Answer Scripts with booklet and revaluation links."""
     all_rows: list[dict[str, Any]] = []
-    seen: set[tuple[str, str, str]] = set()
+    seen: set[tuple[str, ...]] = set()
 
     for html in html_pages:
         page_rows = parse_answer_scripts_table(html)
         for r in page_rows:
-            key = (r.get("course_code") or "", r.get("exam") or "", r.get("eval_no") or "")
+            # The same course can have the same exam in another term, or a script of another type
+            key = tuple(
+                r.get(k) or ""
+                for k in ("course_code", "exam", "eval_no", "academic_year", "semester", "type", "booklet_url")
+            )
             # Only deduplicate if course_code and exam are non-empty
             if key[0] and key[1]:
                 if key in seen:
@@ -718,8 +728,6 @@ def parse_booklet_page(html: str) -> dict[str, Any]:
         "title": title,
         "student_name": student_name,
         "pdf_url": pdf_url,
-        "total_pages": 0,
-        "pages": [],
         "questions": questions,
         "summary": {
             "total_obtained": total_obtained,
@@ -732,148 +740,130 @@ def parse_booklet_page(html: str) -> dict[str, Any]:
     }
 
 
+_NO_SUMMARY = {
+    "registered_credits": None,
+    "obtained_credits": None,
+    "cumulative_points": None,
+    "sgpa": None,
+}
+
+
+async def _fetch_end_results(client, form_html: str, year_id: str, sem_id: str) -> dict[str, Any]:
+    """Semester results of one term, each course with its internal and external marks."""
+    soup = make_soup(form_html)
+    target_year = resolve_klerp_select(soup, "dynamicmodel-academicyear", year_id)
+    target_sem = resolve_klerp_select(soup, "dynamicmodel-semester", sem_id)
+
+    html = form_html
+    if target_year or target_sem:
+        posted = await client.post(
+            END_RESULT_URL,
+            data={
+                "_csrf": extract_csrf(form_html),
+                "DynamicModel[academicyear]": target_year,
+                "DynamicModel[semester]": target_sem,
+            },
+        )
+        html = posted.text
+
+    rows = parse_end_results_table(html)
+    sem = asyncio.Semaphore(8)
+
+    async def _add_marks(row: dict[str, Any]) -> bool:
+        url = row.get("detail_url")
+        if not url or not is_safe_booklet_url(url):
+            return True
+        async with sem:
+            detail_html = await load_page(client, url)
+        if detail_html is None:
+            return False
+        marks = parse_consolidate_info(detail_html)
+        row.update(marks)
+        for column, key in (("Internal", "internal_marks"), ("External", "external_marks"), ("Total", "total_marks")):
+            if marks.get(key) is not None:
+                row[column] = str(marks[key])
+        return True
+
+    loaded = await asyncio.gather(*[_add_marks(row) for row in rows])
+    return {
+        "end_results": rows,
+        "end_results_summary": parse_semendresult_summary(html),
+        "end_results_options": {
+            "academic_years": extract_select_options(form_html, ["dynamicmodel-academicyear"]),
+            "semesters": extract_select_options(form_html, ["dynamicmodel-semester"]),
+            "selected_year": target_year,
+            "selected_sem": target_sem,
+        },
+        "partial": not all(loaded),
+    }
+
+
 async def fetch_exams_bundle(
     client,
     year_id: str = "",
     sem_id: str = "",
 ) -> dict[str, Any]:
-    res_page, seat_page, script_page, take_page = await asyncio.gather(
-        client.get(END_RESULT_URL),
-        client.get(SEATING_URL),
-        client.get(ANSWER_SCRIPTS_URL),
-        client.get(TAKE_EXAM_URL),
-        return_exceptions=True,
+    """
+    Results, seating, answer scripts and online exams. Each part stands on its own: `failed_parts`
+    names the ones the ERP did not return, so the app never shows them as "nothing found".
+    """
+
+    async def _results() -> dict[str, Any]:
+        return await _fetch_end_results(client, await get_page(client, END_RESULT_URL), year_id, sem_id)
+
+    async def _grid(url: str, max_pages: int, collect) -> dict[str, Any]:
+        pages = await fetch_paginated_grid(client, await get_page(client, url), max_pages=max_pages)
+        return {"rows": collect(pages), "partial": not pages.complete}
+
+    async def _online() -> dict[str, Any]:
+        return {"rows": _collect_table_rows([await get_page(client, TAKE_EXAM_URL)]), "partial": False}
+
+    parts = dict(
+        zip(
+            ("end_results", "seating", "answer_scripts", "online_exams"),
+            await asyncio.gather(
+                _results(),
+                _grid(SEATING_URL, 10, _collect_seating_rows),
+                _grid(ANSWER_SCRIPTS_URL, 10, _collect_answer_scripts),
+                _online(),
+                return_exceptions=True,
+            ),
+        )
     )
+    errors = {name: part for name, part in parts.items() if isinstance(part, BaseException)}
+    for name, exc in errors.items():
+        if isinstance(exc, HTTPException) or len(errors) == len(parts):
+            raise exc
+        logger.error("Could not load the exam part %s: %r", name, exc)
 
-    end_results: list[dict[str, Any]] = []
-    end_results_options: dict[str, Any] = {
-        "academic_years": [],
-        "semesters": [],
-        "selected_year": "",
-        "selected_sem": "",
-    }
-
-    if not isinstance(res_page, Exception):
-        html = res_page.text
-        soup = make_soup(html)
-
-        # Extract available dropdown options from semendresult form
-        ay_sel = soup.find("select", id="dynamicmodel-academicyear")
-        sem_sel = soup.find("select", id="dynamicmodel-semester")
-
-        if ay_sel:
-            end_results_options["academic_years"] = [
-                {"id": opt.get("value"), "label": clean_text(opt.get_text())}
-                for opt in ay_sel.find_all("option")
-                if opt.get("value")
-            ]
-        if sem_sel:
-            end_results_options["semesters"] = [
-                {"id": opt.get("value"), "label": clean_text(opt.get_text())}
-                for opt in sem_sel.find_all("option")
-                if opt.get("value")
-            ]
-
-        target_year = resolve_klerp_select(soup, "dynamicmodel-academicyear", year_id)
-        target_sem = resolve_klerp_select(soup, "dynamicmodel-semester", sem_id)
-
-        end_results_options["selected_year"] = target_year
-        end_results_options["selected_sem"] = target_sem
-
-        if target_year or target_sem:
-            csrf = extract_csrf(html)
-            try:
-                posted = await client.post(
-                    END_RESULT_URL,
-                    data={
-                        "_csrf": csrf,
-                        "DynamicModel[academicyear]": target_year,
-                        "DynamicModel[semester]": target_sem,
-                    },
-                )
-                if posted.status_code == 200:
-                    html = posted.text
-            except Exception:
-                pass
-
-        end_results = parse_end_results_table(html)
-        end_results_summary = parse_semendresult_summary(html)
-
-        # Hydrate internal & external marks concurrently for each subject row with detail_url
-        if end_results:
-            sem = asyncio.Semaphore(8)
-
-            async def _hydrate_row(row: dict[str, Any]) -> None:
-                d_url = row.get("detail_url")
-                if not d_url or not is_safe_booklet_url(d_url):
-                    return
-                async with sem:
-                    try:
-                        r_view = await client.get(d_url)
-                        if r_view.status_code == 200:
-                            marks = parse_consolidate_info(r_view.text)
-                            row.update(marks)
-                            if marks.get("internal_marks") is not None:
-                                row["Internal"] = str(marks["internal_marks"])
-                            if marks.get("external_marks") is not None:
-                                row["External"] = str(marks["external_marks"])
-                            if marks.get("total_marks") is not None:
-                                row["Total"] = str(marks["total_marks"])
-                    except Exception:
-                        pass
-
-            await asyncio.gather(*[_hydrate_row(r) for r in end_results], return_exceptions=True)
-    else:
-        logger.error("Failed to fetch End Result page: %s", res_page, exc_info=res_page)
-        end_results_summary = {
-            "registered_credits": None,
-            "obtained_credits": None,
-            "cumulative_points": None,
-            "sgpa": None,
+    results = parts["end_results"]
+    if isinstance(results, BaseException):
+        results = {
+            "end_results": [],
+            "end_results_summary": dict(_NO_SUMMARY),
+            "end_results_options": {"academic_years": [], "semesters": [], "selected_year": "", "selected_sem": ""},
+            "partial": True,
         }
 
-    seating: list[dict[str, Any]] = []
-    if isinstance(seat_page, Exception):
-        logger.error("Failed to fetch Exam Seating Room page: %s", seat_page, exc_info=seat_page)
-    elif seat_page.status_code != 200:
-        logger.warning("Exam Seating Room page returned HTTP %s", seat_page.status_code)
-    else:
-        pages = await fetch_paginated_grid(client, seat_page.text, max_pages=10)
-        seating = _collect_seating_rows(pages)
-
-    answer_scripts: list[dict[str, Any]] = []
-    if isinstance(script_page, Exception):
-        logger.error("Failed to fetch Answer Scripts page: %s", script_page, exc_info=script_page)
-    elif script_page.status_code != 200:
-        logger.warning("Answer Scripts page returned HTTP %s", script_page.status_code)
-    else:
-        pages = await fetch_paginated_grid(client, script_page.text, max_pages=6)
-        answer_scripts = _collect_answer_scripts(pages)
-
-    online_exams: list[dict[str, str]] = []
-    if isinstance(take_page, Exception):
-        logger.error("Failed to fetch Take Exam page: %s", take_page, exc_info=take_page)
-    elif take_page.status_code != 200:
-        logger.warning("Take Exam page returned HTTP %s", take_page.status_code)
-    else:
-        online_exams = _collect_table_rows([take_page.text])
+    def rows_of(name: str) -> list[dict[str, Any]]:
+        return [] if name in errors else parts[name]["rows"]
 
     return {
-        "end_results": end_results,
-        "end_results_summary": end_results_summary,
-        "end_results_options": end_results_options,
-        "seating": seating,
-        "answer_scripts": answer_scripts,
-        "online_exams": online_exams,
+        **results,
+        "seating": rows_of("seating"),
+        "answer_scripts": rows_of("answer_scripts"),
+        "online_exams": rows_of("online_exams"),
+        "failed_parts": sorted(errors),
+        "partial": bool(errors) or any(part.get("partial") for part in parts.values() if isinstance(part, dict)),
     }
 
 
 async def fetch_qp_options(client) -> dict[str, Any]:
     """Fetch dropdown options from Take an Exam page."""
-    res = await client.get(TAKE_EXAM_URL)
-    soup = make_soup(res.text)
+    html = await get_page(client, TAKE_EXAM_URL)
+    soup = make_soup(html)
 
-    csrf = extract_csrf(res.text)
+    csrf = extract_csrf(html)
     sprofile_input = soup.find(id="catid1")
     sprofile_id = sprofile_input["value"] if sprofile_input and sprofile_input.has_attr("value") else ""
 
@@ -914,8 +904,7 @@ async def fetch_qp_courses(
         csrf = opts.get("csrf", "")
 
     if not csrf:
-        res = await client.get(TAKE_EXAM_URL)
-        csrf = extract_csrf(res.text)
+        csrf = extract_csrf(await get_page(client, TAKE_EXAM_URL))
 
     post_data = {
         "_csrf": csrf,
@@ -928,30 +917,23 @@ async def fetch_qp_courses(
         headers={"X-Requested-With": "XMLHttpRequest"},
     )
 
-    courses: list[dict[str, Any]] = []
-    if ajax_res.status_code == 200:
-        try:
-            data = ajax_res.json()
-            raw_output = data.get("output", [])
-            if isinstance(raw_output, list):
-                for item in raw_output:
-                    c_id = str(item.get("id", ""))
-                    name_raw = clean_text(item.get("name", ""))
-                    code = ""
-                    name = name_raw
-                    if "-" in name_raw:
-                        parts = name_raw.split("-", 1)
-                        code = parts[0].strip()
-                        name = parts[1].strip()
-                    courses.append({
-                        "id": c_id,
-                        "code": code,
-                        "name": name,
-                        "label": name_raw,
-                    })
-        except Exception:
-            pass
+    try:
+        listed = ajax_res.json().get("output")
+    except (ValueError, AttributeError):
+        raise page_error("The ERP did not return the course list. Try again in a moment.")
 
+    courses: list[dict[str, Any]] = []
+    for item in listed if isinstance(listed, list) else []:
+        label = clean_text(item.get("name", ""))
+        code, dash, name = label.partition("-")
+        courses.append(
+            {
+                "id": str(item.get("id", "")),
+                "code": code.strip() if dash else "",
+                "name": name.strip() if dash else label,
+                "label": label,
+            }
+        )
     return courses
 
 
@@ -971,8 +953,7 @@ async def fetch_qp_components(
         csrf = opts.get("csrf", "")
 
     if not csrf:
-        page = await client.get(TAKE_EXAM_URL)
-        csrf = extract_csrf(page.text)
+        csrf = extract_csrf(await get_page(client, TAKE_EXAM_URL))
 
     post_data = {
         "_csrf": csrf,
@@ -1073,19 +1054,24 @@ def parse_qp_paper_html(
     base_asset_proxy_url: str = "/api/exams/qp/asset?url=",
 ) -> dict[str, Any]:
     """Parse question paper HTML from KLERP viewqp into sanitized structured JSON."""
-    soup = make_soup(html)
+    soup = make_soup(html, keep_images=True)
 
     # Strip scripts, forms, inputs, buttons, and styles
-    for tag in soup.find_all(["script", "form", "input", "button", "meta"]):
+    for tag in soup.find_all(["script", "form", "input", "button", "meta", "iframe", "object", "embed"]):
         tag.decompose()
+    # The app shows this HTML as it is, so nothing in it may run code
+    for tag in soup.find_all(True):
+        for attr in [a for a in tag.attrs if a.lower().startswith("on")]:
+            del tag[attr]
+        if str(tag.get("href", "")).strip().lower().startswith("javascript:"):
+            del tag["href"]
 
     # Rewrite img src through asset proxy
     for img in soup.find_all("img"):
         src = img.get("src", "").strip()
         if src:
-            if not src.startswith("http"):
-                src = urljoin("https://newerp.kluniversity.in", src)
-            img["src"] = f"{base_asset_proxy_url}{quote(src)}"
+            if not src.startswith("data:image/"):  # Some diagrams are inside the page itself
+                img["src"] = f"{base_asset_proxy_url}{quote(urljoin('https://newerp.kluniversity.in', src))}"
             img["loading"] = "lazy"
             img["style"] = "max-width: 100%; height: auto; display: inline-block; border-radius: 4px;"
 
@@ -1164,7 +1150,7 @@ def parse_qp_paper_html(
 
         marks_str = clean_text(tds[2].get_text())
         m_match = re.search(r"(\d+(?:\.\d+)?)", marks_str)
-        marks = float(m_match.group(1)) if m_match else 0
+        marks = float(m_match.group(1)) if m_match else 0.0
         if marks.is_integer():
             marks = int(marks)
 
@@ -1198,6 +1184,6 @@ def parse_qp_paper_html(
         "instructions": instructions or "Answer All Questions",
         "total_questions": len(questions),
         "questions": questions,
-        "raw_html": str(soup),
+        "raw_html": str(table),
     }
 

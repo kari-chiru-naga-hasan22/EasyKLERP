@@ -1,4 +1,4 @@
-import { getIstDateParts } from "./periodTimings";
+import { ceilPercent, hasClasses } from "./attendanceMath";
 import type { AttendanceSubject, TcbrMode } from "./types";
 
 const STREAK_STORAGE_KEY = "easyklerp_safe_streak_v1";
@@ -8,7 +8,9 @@ export const FLAT_CONDONATION_FEE_INR = 500;
 export type CondonationFeeStatus = "none" | "saved" | "at_risk" | "detention";
 
 export interface StudentMetricsSummary {
+  /** Subjects with at least one counted class. */
   totalSubjects: number;
+  notStartedCount: number;
   safeCount: number;
   borderlineSafeCount: number;
   condonationRiskCount: number;
@@ -50,24 +52,24 @@ function daysBetween(dateA: string, dateB: string): number {
 export function updateAndReadSafeStreak(
   allSafe: boolean,
   totalSubjects: number,
-  now = new Date()
+  now = new Date(),
+  scope = ""
 ): number {
   if (totalSubjects === 0) return 0;
-  // Touch getIstDateParts to keep timezone handling consistent
-  getIstDateParts(now);
+  const storageKey = scope ? `${STREAK_STORAGE_KEY}:${scope}` : STREAK_STORAGE_KEY;
   const today = getIstDateStamp(now);
 
   try {
-    const raw = localStorage.getItem(STREAK_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     const prev: StreakRecord | null = raw ? JSON.parse(raw) : null;
 
     if (!allSafe) {
-      localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify({ lastDate: today, streak: 0 }));
+      localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: 0 }));
       return 0;
     }
 
     if (!prev || !prev.lastDate) {
-      localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify({ lastDate: today, streak: 1 }));
+      localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: 1 }));
       return 1;
     }
 
@@ -81,7 +83,7 @@ export function updateAndReadSafeStreak(
       nextStreak = 1;
     }
 
-    localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify({ lastDate: today, streak: nextStreak }));
+    localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: nextStreak }));
     return nextStreak;
   } catch {
     return allSafe ? 1 : 0;
@@ -91,9 +93,12 @@ export function updateAndReadSafeStreak(
 export function computeStudentMetrics(
   subjects: AttendanceSubject[],
   tcbrMode: TcbrMode,
-  options: { updateStreak?: boolean } = {}
+  options: { updateStreak?: boolean; streakScope?: string } = {}
 ): StudentMetricsSummary {
-  const totalSubjects = subjects.length;
+  // Subjects with no classes yet have no percentage, so they are neither safe nor at risk.
+  const started = subjects.filter((s) => hasClasses(s.modes[tcbrMode]));
+  const totalSubjects = started.length;
+  const notStartedCount = subjects.length - totalSubjects;
   let safeCount = 0;
   let borderlineSafeCount = 0;
   let condonationRiskCount = 0;
@@ -104,9 +109,8 @@ export function computeStudentMetrics(
   let totalAttendedClasses = 0;
   let totalConductedClasses = 0;
 
-  for (const subj of subjects) {
+  for (const subj of started) {
     const m = subj.modes[tcbrMode];
-    if (!m) continue;
 
     totalWeightedAtt += m.weighted_attended;
     totalWeightedCon += m.weighted_conducted;
@@ -128,20 +132,18 @@ export function computeStudentMetrics(
 
   const allSafe = totalSubjects > 0 && safeCount === totalSubjects;
   const safeStreakDays = options.updateStreak
-    ? updateAndReadSafeStreak(allSafe, totalSubjects)
+    ? updateAndReadSafeStreak(allSafe, totalSubjects, new Date(), options.streakScope)
     : allSafe
-    ? Math.max(1, updateAndReadSafeStreak(true, totalSubjects))
+    ? 1
     : 0;
 
-  const overallWeightedPct =
-    totalWeightedCon > 0
-      ? Math.ceil((totalWeightedAtt / totalWeightedCon) * 100)
-      : 0;
+  const overallWeightedPct = ceilPercent(totalWeightedAtt, totalWeightedCon);
 
   let condonationStatus: CondonationFeeStatus = "none";
   let condonationAmountInr = 0;
   let condonationHeadline = "—";
-  let condonationSubtext = "No subjects published yet";
+  let condonationSubtext =
+    notStartedCount > 0 ? "No classes conducted yet" : "No subjects published yet";
   let condonationSavedInr = 0;
   let condonationAtRiskInr = 0;
 
@@ -179,6 +181,7 @@ export function computeStudentMetrics(
 
   return {
     totalSubjects,
+    notStartedCount,
     safeCount,
     borderlineSafeCount,
     condonationRiskCount,

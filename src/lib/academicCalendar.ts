@@ -13,6 +13,7 @@ import {
   generateRecurringHolidays,
   parseAcademicYearSpan,
 } from "./semesterEngine";
+import type { TermDefaults } from "./types";
 
 export interface HolidayItem {
   id: string;
@@ -724,6 +725,34 @@ export const DEFAULT_EVEN_SEM_2026_27: AcademicCalendarConfig = {
 
 const STORAGE_PREFIX = "easyklerp_academic_calendar_v2:";
 
+/** One storage key per track + academic year + term, whichever form the term key comes in. */
+function calendarStorageKey(termKey: string, trackId: string): string {
+  const [y1, y2] = parseAcademicYearSpan(termKey);
+  const term = termKey.includes("|") ? termKey.split("|").slice(-1)[0].trim() : "Even Sem";
+  return `${STORAGE_PREFIX}${trackId}:${y1}-${y2}|${term.toLowerCase()}`;
+}
+
+/** The calendar the student edited for this term, if there is one. */
+export function getSavedAcademicCalendarConfig(
+  termKey: string,
+  trackId = "ug_sem_y3_y4"
+): AcademicCalendarConfig | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(calendarStorageKey(termKey, trackId)) || "null");
+    if (
+      parsed?.classworkStart &&
+      parsed?.lastInstructionDay &&
+      Array.isArray(parsed.holidays) &&
+      Array.isArray(parsed.exclusions)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // Fall back to the built-in calendar
+  }
+  return null;
+}
+
 export function getAcademicCalendarConfig(
   termKey = "",
   trackId = "ug_sem_y3_y4"
@@ -733,19 +762,8 @@ export function getAcademicCalendarConfig(
   const semPart = termKey.includes("|") ? termKey.split("|").slice(-1)[0].trim() : "";
   const effectiveKey = termKey || `${ayLabel}|Even Sem`;
 
-  const compositeKey = `${trackId}:${effectiveKey}`;
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${compositeKey}`) ||
-      localStorage.getItem(`${STORAGE_PREFIX}${effectiveKey}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.classworkStart && parsed.lastInstructionDay) {
-        return parsed;
-      }
-    }
-  } catch {
-    // Fall back to built-in track or dynamic derivation
-  }
+  const saved = getSavedAcademicCalendarConfig(effectiveKey, trackId);
+  if (saved) return saved;
 
   const track = TRACK_REGISTRY[trackId] || TRACK_REGISTRY.ug_sem_y3_y4;
   const terms = track.terms;
@@ -810,9 +828,10 @@ export function getAcademicCalendarConfig(
 
 export function saveAcademicCalendarConfig(config: AcademicCalendarConfig): void {
   try {
-    const compositeKey = `${config.trackId || "ug_sem_y3_y4"}:${config.termKey}`;
-    localStorage.setItem(`${STORAGE_PREFIX}${compositeKey}`, JSON.stringify(config));
-    localStorage.setItem(`${STORAGE_PREFIX}${config.termKey}`, JSON.stringify(config));
+    localStorage.setItem(
+      calendarStorageKey(config.termKey, config.trackId || "ug_sem_y3_y4"),
+      JSON.stringify(config)
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -823,9 +842,7 @@ export function resetAcademicCalendarConfig(
   trackId = "ug_sem_y3_y4"
 ): AcademicCalendarConfig {
   try {
-    const compositeKey = `${trackId}:${termKey}`;
-    localStorage.removeItem(`${STORAGE_PREFIX}${compositeKey}`);
-    localStorage.removeItem(`${STORAGE_PREFIX}${termKey}`);
+    localStorage.removeItem(calendarStorageKey(termKey, trackId));
   } catch {
     // Ignore
   }
@@ -894,6 +911,11 @@ export function calculateInstructionalWeekdays(
     return false;
   });
 
+  // A term never runs longer than a year; this keeps a mistyped year from freezing the page
+  const lastDay = new Date(start);
+  lastDay.setDate(lastDay.getDate() + 400);
+  if (end > lastDay) end.setTime(lastDay.getTime());
+
   const curr = new Date(start);
   while (curr <= end) {
     const dayOfWeek = curr.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
@@ -932,4 +954,27 @@ export function calculateInstructionalWeekdays(
   }
 
   return counts;
+}
+
+/** The student's own edits first, then the server's calendar for this exact term, then the built-in one. */
+export function resolveCalendarConfig(
+  termDefaults?: TermDefaults | null,
+  selectedYearLabel?: string,
+  selectedSemLabel?: string
+): AcademicCalendarConfig {
+  const trackId = termDefaults?.track_id || "ug_sem_y3_y4";
+  const yearLbl = selectedYearLabel || termDefaults?.academic_year_label || "2026-2027";
+  const semLbl = selectedSemLabel || termDefaults?.semester_label || "Even Sem";
+  const termKey = `${yearLbl}|${semLbl}`;
+  const saved = getSavedAcademicCalendarConfig(termKey, trackId);
+  if (saved) return saved;
+  const active = termDefaults?.active_calendar as AcademicCalendarConfig | undefined;
+  if (
+    active?.classworkStart &&
+    active.semesterLabel?.toLowerCase() === semLbl.toLowerCase() &&
+    (!active.academicYear || active.academicYear === yearLbl)
+  ) {
+    return { ...active, holidays: active.holidays || [], exclusions: active.exclusions || [] };
+  }
+  return getAcademicCalendarConfig(termKey, trackId);
 }

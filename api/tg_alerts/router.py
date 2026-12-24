@@ -1,432 +1,286 @@
 from __future__ import annotations
 
-import asyncio
 import hmac
 import logging
 import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, AsyncIterator
 
-from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, Field
+import httpx
+from fastapi import APIRouter, HTTPException, Request, Response
+
+from api.auth import KLERPClient
+from api.clock import ist_now
 
 from .client import TelegramAPIError, TelegramBlockedError, TelegramClient
-from .config import load_config
-from .engine import (
-    build_tomorrow_triage,
-    get_staleness_tier,
-    is_muted,
-    to_ist,
-)
+from .config import TgConfig, load_config
+from .engine import age_in_days, plan_day
 from .formatters import (
-    format_linked_welcome,
-    format_nightly_alert,
-    format_stale_nudge,
-    format_start_unlinked,
-    format_status_reply,
-    format_token_expired,
-    format_tomorrow_reply,
-    mute_options_keyboard,
-    nightly_alert_keyboard,
-    refresh_keyboard,
+    OLD_AFTER_DAYS,
+    format_connected,
+    format_help,
+    format_link_expired,
+    format_not_connected,
+    format_status,
+    format_tomorrow,
+    open_app_keyboard,
+    pause_keyboard,
 )
-from .store import (
-    TOKEN_TTL_SECONDS,
-    UpstashStore,
-    derive_student_key,
-    mask_roll_number,
-    trim_snapshot,
-)
+from .nightly import is_paused, send_evening_alerts
+from .snapshot import Snapshot, Text
+from .store import TOKEN_TTL_SECONDS, AlertStore, AlertStoreError, derive_student_key, mask_roll_number
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-
-class LinkRequest(BaseModel):
-    university_id: str = Field(..., min_length=1)
-    attendance: list[dict[str, Any]] = Field(default_factory=list)
-    timetable_weekly: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
-    synced_at: str | None = None
-
-
-class SyncRequest(BaseModel):
-    university_id: str = Field(..., min_length=1)
-    attendance: list[dict[str, Any]] | None = None
-    timetable_weekly: dict[str, list[dict[str, Any]]] | None = None
-    synced_at: str | None = None
+_PAUSES = {
+    "mute:3": (3, "Paused for 3 days."),
+    "mute:7": (7, "Paused for 7 days."),
+    "mute:forever": (None, "Paused until you send /unmute."),
+}
 
 
-def _get_store() -> UpstashStore:
-    cfg = load_config()
-    return UpstashStore(cfg.redis_url, cfg.redis_token)
+class AppSnapshot(Snapshot):
+    """A snapshot as the app sends it, with the student it belongs to."""
+
+    university_id: Text = ""
 
 
-def _get_tg() -> TelegramClient:
-    cfg = load_config()
-    return TelegramClient(cfg.bot_token)
+def _open_http() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=10.0)
+
+
+@asynccontextmanager
+async def _services(config: TgConfig) -> AsyncIterator[tuple[AlertStore, TelegramClient]]:
+    """
+    The database and the bot for one request. Their failures get their own answer, so the app never
+    tells students that the ERP is down because Telegram is.
+    """
+    async with _open_http() as http:
+        try:
+            yield (
+                AlertStore(config.redis_url, config.redis_token, http),
+                TelegramClient(config.bot_token, http),
+            )
+        except (AlertStoreError, TelegramAPIError) as exc:
+            logger.error("Telegram alerts failed: %r", exc)
+            raise HTTPException(
+                status_code=502, detail="Telegram alerts are not answering right now. Try again in a minute."
+            ) from None
+
+
+def _required_config() -> TgConfig:
+    config = load_config()
+    if not config.is_configured():
+        raise HTTPException(status_code=503, detail="Telegram alerts are not set up on this site.")
+    return config
+
+
+def _signed_in_student(request: Request, response: Response, claimed_id: str = "") -> str:
+    """The student of this session. What the app says never decides whose data is read or changed."""
+    username = KLERPClient(request, response).username.strip()
+    if not username or username == "student":
+        raise HTTPException(status_code=401, detail="Sign in to manage Telegram alerts.")
+    if claimed_id and claimed_id.upper() != username.upper():
+        raise HTTPException(status_code=409, detail="This data belongs to another student.")
+    return username
+
+
+def _checked(payload: AppSnapshot) -> Snapshot:
+    snapshot = Snapshot(**{name: getattr(payload, name) for name in Snapshot.model_fields})
+    now = datetime.now(timezone.utc)
+    if snapshot.synced_at is None or snapshot.synced_at > now:
+        snapshot.synced_at = now
+    return snapshot
+
+
+def _check_secret(given: str, expected: str) -> None:
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+@router.get("/api/telegram/status")
+async def telegram_status(request: Request, response: Response):
+    """Whether this site offers alerts and whether this student gets them."""
+    config = load_config()
+    missing = config.missing()
+    if missing:
+        if config.bot_token or config.bot_username:
+            logger.warning("Telegram alerts are off, because these are not set: %s", ", ".join(missing))
+        return {"configured": False, "connected": False}
+    key = derive_student_key(_signed_in_student(request, response), config.key_pepper)
+    async with _services(config) as (store, _bot):
+        student = await store.student(key)
+        snapshot = await store.snapshot(key) if student else None
+    return {
+        "configured": True,
+        "connected": student is not None,
+        "paused": bool(student and is_paused(student, ist_now())),
+        "synced_at": snapshot.synced_at if snapshot else None,
+        "bot_username": config.bot_username,
+    }
 
 
 @router.post("/api/telegram/link")
-async def telegram_link(payload: LinkRequest):
-    cfg = load_config()
-    if not cfg.is_link_configured():
-        raise HTTPException(status_code=503, detail="Telegram alerts not configured")
-
-    uid = payload.university_id.strip()
-    if not uid:
-        raise HTTPException(status_code=400, detail="university_id is required")
-
-    student_key = derive_student_key(uid, cfg.key_pepper)
-    roll_masked = mask_roll_number(uid)
-    pending_snapshot = trim_snapshot(
-        payload.attendance, payload.timetable_weekly, synced_at=payload.synced_at
-    )
+async def telegram_link(payload: AppSnapshot, request: Request, response: Response):
+    """A link that connects this student to the Telegram account that opens it. Works once."""
+    config = _required_config()
+    username = _signed_in_student(request, response, payload.university_id)
     token = secrets.token_urlsafe(16)
-
-    store = _get_store()
-    await store.save_token(
-        token=token,
-        student_key=student_key,
-        roll_masked=roll_masked,
-        pending_snapshot=pending_snapshot,
-        ttl=TOKEN_TTL_SECONDS,
-    )
-
+    async with _services(config) as (store, _bot):
+        await store.save_token(
+            token, derive_student_key(username, config.key_pepper), mask_roll_number(username), _checked(payload)
+        )
     return {
-        "deep_link_url": f"https://t.me/{cfg.bot_username}?start={token}",
-        "tg_app_url": f"tg://resolve?domain={cfg.bot_username}&start={token}",
-        "start_command": f"/start {token}",
-        "bot_username": cfg.bot_username,
+        "url": f"https://t.me/{config.bot_username}?start={token}",
+        "command": f"/start {token}",
+        "bot_username": config.bot_username,
         "expires_in_seconds": TOKEN_TTL_SECONDS,
     }
 
 
+@router.delete("/api/telegram/link")
+async def telegram_unlink(request: Request, response: Response):
+    config = _required_config()
+    key = derive_student_key(_signed_in_student(request, response), config.key_pepper)
+    async with _services(config) as (store, bot):
+        chat_id = await store.disconnect(key)
+        if chat_id is not None:
+            await _send_quietly(bot, chat_id, "Alerts were turned off in EasyKLERP, and your data here is deleted.")
+    return {"connected": False}
+
+
 @router.post("/api/telegram/sync")
-async def telegram_sync(payload: SyncRequest):
-    cfg = load_config()
-    if not cfg.is_sync_configured():
-        return {"synced": False, "reason": "unconfigured"}
+async def telegram_sync(payload: AppSnapshot, request: Request, response: Response):
+    """Newer attendance for the evening message. Ignored for students without alerts."""
+    config = _required_config()
+    username = _signed_in_student(request, response, payload.university_id)
+    async with _services(config) as (store, _bot):
+        saved = await store.update_snapshot(derive_student_key(username, config.key_pepper), _checked(payload))
+    return {"synced": saved}
 
-    uid = payload.university_id.strip()
-    if not uid:
-        return {"synced": False, "reason": "missing_uid"}
 
-    student_key = derive_student_key(uid, cfg.key_pepper)
-    store = _get_store()
+async def _send_quietly(bot: TelegramClient, chat_id: int, text: str) -> None:
+    """For messages that are only a courtesy."""
     try:
-        written = await store.merge_and_sync_snapshot(
-            student_key=student_key,
-            attendance=payload.attendance,
-            timetable_weekly=payload.timetable_weekly,
-            synced_at=payload.synced_at,
-        )
-    except Exception:
-        logger.exception("telegram_sync failed")
-        return {"synced": False, "reason": "error"}
-
-    return {"synced": written}
+        await bot.send_message(chat_id, text)
+    except TelegramAPIError as exc:
+        logger.info("Could not send a message: %s", exc)
 
 
-async def _apply_mute(
-    store: UpstashStore,
-    student_key: str,
-    action: str,
-) -> str:
-    student = await store.get_student(student_key)
-    if not student:
-        return "Not connected yet."
-    if action == "mute:3":
-        until = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
-        student["muted_until"] = until
-        label = "Muted nightly alerts for 3 days."
-    elif action == "mute:7":
-        until = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
-        student["muted_until"] = until
-        label = "Muted nightly alerts for 7 days."
-    elif action == "mute:forever":
+async def _set_pause(store: AlertStore, key: str, action: str) -> str:
+    student = await store.student(key)
+    if student is None:
+        return "This chat is not connected."
+    days, answer = _PAUSES.get(action, (0, "The evening message is on again."))
+    if days is None:
         student["muted_until"] = "indefinite"
-        label = "Muted nightly alerts until you send /unmute."
     else:
-        student["muted_until"] = None
-        label = "Alerts resumed! You'll get 8:30 PM IST alerts when needed."
-    await store.save_student(student_key, student)
-    return label
+        student["muted_until"] = (datetime.now(timezone.utc) + timedelta(days=days)).isoformat() if days else None
+    await store.save_student(key, student)
+    return answer
 
 
-async def _handle_webhook_update(
-    update: dict[str, Any],
-    store: UpstashStore,
-    tg: TelegramClient,
-    app_base_url: str,
-) -> None:
-    callback = update.get("callback_query")
-    if isinstance(callback, dict):
-        cb_id = str(callback.get("id") or "")
-        data = str(callback.get("data") or "")
-        msg = callback.get("message") or {}
-        chat = msg.get("chat") or {}
-        chat_id = chat.get("id")
-        message_id = msg.get("message_id")
-        if chat_id is None:
-            return
-        chat_id = int(chat_id)
-        student_key = await store.get_student_key_by_chat(chat_id)
-        if not student_key:
-            if cb_id:
-                await tg.answer_callback_query(cb_id, "Account not linked.")
-            return
-        if data in ("mute:3", "mute:7", "mute:forever", "unmute"):
-            reply_text = await _apply_mute(store, student_key, data)
-            if cb_id:
-                await tg.answer_callback_query(cb_id, reply_text)
-            if message_id is not None:
-                try:
-                    await tg.edit_message_text(chat_id, int(message_id), reply_text)
-                except TelegramAPIError:
-                    await tg.send_message(chat_id, reply_text)
-            else:
-                await tg.send_message(chat_id, reply_text)
-        elif cb_id:
-            await tg.answer_callback_query(cb_id)
-        return
-
-    message = update.get("message")
-    if not isinstance(message, dict):
-        return
-    chat = message.get("chat") or {}
-    chat_id = chat.get("id")
+async def _handle_button(callback: dict[str, Any], store: AlertStore, bot: TelegramClient) -> None:
+    message = callback.get("message") or {}
+    chat_id = (message.get("chat") or {}).get("id")
     if chat_id is None:
         return
-    chat_id = int(chat_id)
+    key = await store.student_of_chat(int(chat_id))
+    action = str(callback.get("data") or "")
+    known = action in _PAUSES or action == "unmute"
+    answer = "This chat is not connected."
+    if key:
+        answer = await _set_pause(store, key, action) if known else ""
+    await bot.answer_button(str(callback.get("id") or ""), answer)
+    if key and known:
+        # Said in the chat too, so the student can see it later
+        await bot.send_message(int(chat_id), answer)
+
+
+async def _handle_start(token: str, chat_id: int, store: AlertStore, bot: TelegramClient, app_url: str) -> None:
+    pending = await store.use_token(token) if token else None
+    if pending is None:
+        text = format_link_expired() if token else format_not_connected()
+        await bot.send_message(chat_id, text, open_app_keyboard(app_url))
+        return
+    roll = str(pending.get("roll_masked") or "****")
+    snapshot = Snapshot.model_validate(pending.get("pending_snapshot") or {})
+    old_chat = await store.connect(str(pending["student_key"]), chat_id, roll, snapshot)
+    if old_chat is not None:
+        await _send_quietly(bot, old_chat, "Your EasyKLERP alerts now go to another Telegram chat.")
+    await bot.send_message(chat_id, format_connected(roll))
+
+
+async def _handle_message(message: dict[str, Any], store: AlertStore, bot: TelegramClient, app_url: str) -> None:
+    chat = message.get("chat") or {}
     text = str(message.get("text") or "").strip()
-    if not text:
+    # In a group everyone would see the student's attendance
+    if chat.get("id") is None or chat.get("type", "private") != "private" or not text:
+        return
+    chat_id = int(chat["id"])
+    command, _, argument = text.partition(" ")
+    command = command.split("@")[0].lower()
+    if command == "/start":
+        await _handle_start(argument.strip(), chat_id, store, bot, app_url)
         return
 
-    parts = text.split(maxsplit=1)
-    cmd = parts[0].split("@")[0].lower()
-    arg = parts[1].strip() if len(parts) > 1 else ""
-
-    if cmd == "/start":
-        if not arg:
-            await tg.send_message(
-                chat_id,
-                format_start_unlinked(),
-                reply_markup=refresh_keyboard(app_base_url),
-            )
-            return
-
-        token_data = await store.consume_token(arg)
-        if not token_data:
-            await tg.send_message(
-                chat_id,
-                format_token_expired(),
-                reply_markup=refresh_keyboard(app_base_url),
-            )
-            return
-
-        student_key = str(token_data["student_key"])
-        roll_masked = str(token_data.get("roll_masked") or "****")
-        pending = token_data.get("pending_snapshot") or {}
-
-        old_chat_id = await store.link_student(
-            student_key=student_key,
-            chat_id=chat_id,
-            roll_masked=roll_masked,
-            pending_snapshot=pending,
-        )
-        if old_chat_id is not None:
-            try:
-                await tg.send_message(
-                    old_chat_id,
-                    "Your EasyKLERP alerts were moved to another Telegram chat.",
-                )
-            except (TelegramBlockedError, TelegramAPIError):
-                pass
-
-        await tg.send_message(chat_id, format_linked_welcome(roll_masked))
+    key = await store.student_of_chat(chat_id)
+    if not key:
+        await bot.send_message(chat_id, format_not_connected(), open_app_keyboard(app_url))
         return
-
-    student_key = await store.get_student_key_by_chat(chat_id)
-    if not student_key:
-        await tg.send_message(
-            chat_id,
-            format_start_unlinked(),
-            reply_markup=refresh_keyboard(app_base_url),
-        )
-        return
-
-    if cmd == "/tomorrow":
-        snap = await store.get_snapshot(student_key) or {}
-        student = await store.get_student(student_key) or {}
-        _, age_days = get_staleness_tier(student.get("last_synced_at") or snap.get("synced_at"))
-        plan = build_tomorrow_triage(snap.get("timetable_weekly"), snap.get("attendance"))
-        await tg.send_message(
-            chat_id,
-            format_tomorrow_reply(plan, age_days=age_days),
-            reply_markup=refresh_keyboard(app_base_url) if age_days >= 4 else None,
-        )
-    elif cmd == "/status":
-        snap = await store.get_snapshot(student_key) or {}
-        student = await store.get_student(student_key) or {}
-        _, age_days = get_staleness_tier(student.get("last_synced_at") or snap.get("synced_at"))
-        await tg.send_message(
-            chat_id,
-            format_status_reply(snap.get("attendance") or [], age_days=age_days),
-            reply_markup=refresh_keyboard(app_base_url) if age_days >= 4 else None,
-        )
-    elif cmd == "/mute":
-        await tg.send_message(
-            chat_id,
-            "How long should I pause nightly alerts?",
-            reply_markup=mute_options_keyboard(),
-        )
-    elif cmd == "/unmute":
-        msg_text = await _apply_mute(store, student_key, "unmute")
-        await tg.send_message(chat_id, msg_text)
-    elif cmd == "/stop":
-        await store.unsubscribe(student_key, chat_id=chat_id)
-        await tg.send_message(
-            chat_id,
-            "Disconnected and deleted all your EasyKLERP alert data.",
-        )
+    if command in ("/tomorrow", "/status"):
+        now = ist_now()
+        snapshot = await store.snapshot(key)
+        age = age_in_days(snapshot.synced_at, now) or 0
+        if command == "/status" or not snapshot.attendance:
+            answer = format_status(snapshot, age)
+        else:
+            answer = format_tomorrow(plan_day(snapshot, now.date() + timedelta(days=1)), age)
+        needs_update = age >= OLD_AFTER_DAYS or not snapshot.attendance
+        await bot.send_message(chat_id, answer, open_app_keyboard(app_url) if needs_update else None)
+    elif command == "/mute":
+        await bot.send_message(chat_id, "How long should the evening message pause?", pause_keyboard())
+    elif command == "/unmute":
+        await bot.send_message(chat_id, await _set_pause(store, key, "unmute"))
+    elif command == "/stop":
+        await store.disconnect(key)
+        await bot.send_message(chat_id, "This chat is disconnected, and your data here is deleted.")
+    else:
+        await bot.send_message(chat_id, format_help())
 
 
 @router.post("/api/telegram/webhook")
 async def telegram_webhook(request: Request):
-    cfg = load_config()
-    if not cfg.is_webhook_configured():
-        raise HTTPException(status_code=503, detail="Telegram webhook not configured")
-
-    secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
-    if not secret or not hmac.compare_digest(secret, cfg.webhook_secret):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-
+    """Telegram calls this for every message to the bot."""
+    config = _required_config()
+    _check_secret(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), config.webhook_secret)
     try:
         update = await request.json()
-    except Exception:
+    except ValueError:
         return {"ok": True}
-
-    store = _get_store()
-    tg = _get_tg()
+    # Always answered with success, because Telegram would send the same update again and again
     try:
-        await _handle_webhook_update(update, store, tg, cfg.app_base_url)
-    except TelegramBlockedError:
-        pass
-    except Exception:
-        logger.exception("Webhook update handling failed")
-    return {"ok": True}
-
-
-async def run_nightly_cron(
-    store: UpstashStore,
-    tg: TelegramClient,
-    app_base_url: str,
-    now: datetime | None = None,
-    chunk_size: int = 20,
-) -> dict[str, int]:
-    stats = {
-        "checked": 0,
-        "sent_alerts": 0,
-        "sent_stale": 0,
-        "skipped_safe": 0,
-        "skipped_muted": 0,
-        "pruned_blocked": 0,
-        "errors": 0,
-    }
-    now_ist = to_ist(now)
-    today_ymd = now_ist.strftime("%Y-%m-%d")
-    subscribers = await store.list_subscribers()
-    if not subscribers:
-        return stats
-
-    async def process_one(student_key: str) -> None:
-        stats["checked"] += 1
-        student = await store.get_student(student_key)
-        if not student or student.get("chat_id") is None:
-            return
-        chat_id = int(student["chat_id"])
-
-        if is_muted(student, now=now_ist):
-            stats["skipped_muted"] += 1
-            return
-
-        if student.get("last_alert_date") == today_ymd:
-            stats["skipped_safe"] += 1
-            return
-
-        snap = await store.get_snapshot(student_key) or {}
-        last_synced = student.get("last_synced_at") or snap.get("synced_at")
-        tier, age_days = get_staleness_tier(last_synced, now=now_ist)
-
-        if tier == "silent":
-            stats["skipped_safe"] += 1
-            return
-
-        if tier == "stale_nudge":
-            if student.get("stale_nudged_at"):
-                stats["skipped_safe"] += 1
-                return
+        async with _services(config) as (store, bot):
             try:
-                await tg.send_message(
-                    chat_id,
-                    format_stale_nudge(age_days),
-                    reply_markup=refresh_keyboard(app_base_url),
-                )
-                student["stale_nudged_at"] = now_ist.isoformat()
-                student["last_alert_date"] = today_ymd
-                await store.save_student(student_key, student)
-                stats["sent_stale"] += 1
+                if isinstance(update.get("callback_query"), dict):
+                    await _handle_button(update["callback_query"], store, bot)
+                elif isinstance(update.get("message"), dict):
+                    await _handle_message(update["message"], store, bot, config.app_base_url)
             except TelegramBlockedError:
-                await store.unsubscribe(student_key, chat_id=chat_id)
-                stats["pruned_blocked"] += 1
-            except Exception:
-                logger.exception("Failed sending stale nudge")
-                stats["errors"] += 1
-            return
-
-        plan = build_tomorrow_triage(
-            snap.get("timetable_weekly"), snap.get("attendance"), now=now_ist
-        )
-        if plan.is_sunday or not plan.slots or not plan.has_risk:
-            stats["skipped_safe"] += 1
-            return
-
-        try:
-            await tg.send_message(
-                chat_id,
-                format_nightly_alert(plan, age_days=age_days),
-                reply_markup=nightly_alert_keyboard(app_base_url),
-            )
-            student["last_alert_date"] = today_ymd
-            await store.save_student(student_key, student)
-            stats["sent_alerts"] += 1
-        except TelegramBlockedError:
-            await store.unsubscribe(student_key, chat_id=chat_id)
-            stats["pruned_blocked"] += 1
-        except Exception:
-            logger.exception("Failed sending nightly alert")
-            stats["errors"] += 1
-
-    for i in range(0, len(subscribers), chunk_size):
-        chunk = subscribers[i : i + chunk_size]
-        await asyncio.gather(*(process_one(sk) for sk in chunk), return_exceptions=True)
-        if i + chunk_size < len(subscribers):
-            await asyncio.sleep(1.0)
-
-    return stats
+                pass
+    except HTTPException:
+        pass  # Already in the log
+    except Exception:
+        logger.exception("Could not answer a Telegram message")
+    return {"ok": True}
 
 
 @router.get("/api/cron/erp-alerts")
 async def cron_erp_alerts(request: Request):
-    cfg = load_config()
-    if not cfg.is_cron_configured():
-        raise HTTPException(status_code=503, detail="Telegram cron not configured")
-
-    auth = request.headers.get("Authorization", "")
-    expected = f"Bearer {cfg.cron_secret}"
-    if not auth or not hmac.compare_digest(auth, expected):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-
-    store = _get_store()
-    tg = _get_tg()
-    return await run_nightly_cron(store, tg, cfg.app_base_url)
+    """Called every evening by the schedule in vercel.json."""
+    config = _required_config()
+    _check_secret(request.headers.get("Authorization", ""), f"Bearer {config.cron_secret}")
+    async with _services(config) as (store, bot):
+        return await send_evening_alerts(store, bot, config.app_base_url)

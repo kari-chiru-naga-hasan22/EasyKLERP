@@ -17,6 +17,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { hasClasses } from "@/lib/attendanceMath";
 import { StatusBadge } from "@/components/StatusBadge";
 import type {
   AttendanceSubject,
@@ -244,7 +245,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           group: "Enrolled Subjects",
           title: `${s.course_code} · ${s.course_name}`,
           subtitle: `Weighted ${m.weighted_attended}/${m.weighted_conducted} · TCBR ${m.tcbr}h`,
-          badge: <StatusBadge status={m.status} label={`${m.percentage}%`} />,
+          badge: hasClasses(m) ? (
+            <StatusBadge status={m.status} label={`${m.percentage}%`} />
+          ) : (
+            <StatusBadge status="none" label="No classes yet" />
+          ),
           action: () => {
             onNavigate("attendance");
             onClose();

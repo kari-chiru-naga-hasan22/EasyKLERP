@@ -19,8 +19,9 @@ import {
   clearSubjectOverrides,
   getSubjectOverrides,
   saveSubjectOverrides,
-  SubjectProjectionOverrides,
-  SubjectProjectionResult,
+  type LtpsType,
+  type SubjectProjectionOverrides,
+  type SubjectProjectionResult,
 } from "@/lib/semesterProjection";
 import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
 
@@ -29,6 +30,8 @@ interface SubjectSemPlannerProps {
   timetable: TimetableResponse | null;
   calendarConfig: AcademicCalendarConfig;
   tcbrMode: TcbrMode;
+  /** Classes left per component type, from the semester forecast. */
+  forecastRemaining?: Partial<Record<LtpsType, number>>;
   onOpenGuide?: () => void;
 }
 
@@ -55,6 +58,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
   timetable,
   calendarConfig,
   tcbrMode,
+  forecastRemaining,
   onOpenGuide,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -94,9 +98,11 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
       timetable,
       calendarConfig,
       overrides,
-      tcbrMode
+      tcbrMode,
+      undefined,
+      forecastRemaining
     );
-  }, [subject, timetable, calendarConfig, overrides, tcbrMode]);
+  }, [subject, timetable, calendarConfig, overrides, tcbrMode, forecastRemaining]);
 
   const updateComponentField = (
     cType: string,
@@ -137,6 +143,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
 
   // Preview pill text for collapsed bar — strictly uses ONLY the subject's own components
   const previewPill = useMemo(() => {
+    if (projection.projectedWeightedDenom === 0) return "No classes to project yet";
     if (projection.totalRemainingClasses === 0) {
       return projection.termEnded
         ? `Term ended · Final: ${projection.projectedCeilPct}%`
@@ -146,7 +153,10 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
     if (target85Left > 0) {
       const budgetParts = projection.components
         .map((c) => {
-          const maxC = Math.floor(target85Left / c.weight);
+          const maxC = Math.min(
+            Math.max(0, c.remaining - c.plannedBunks),
+            Math.floor(target85Left / c.weight)
+          );
           return maxC > 0 ? `${maxC} ${c.component_type}` : null;
         })
         .filter(Boolean);
@@ -168,6 +178,13 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
   };
 
   const wd = projection.remainingWorkingDays;
+  const projectedLabel = projection.status === "none" ? "—" : `${projection.projectedCeilPct}%`;
+  const statusText = {
+    safe: "text-status-safe",
+    warn: "text-status-warn",
+    danger: "text-status-danger",
+    none: "text-ink-muted",
+  }[projection.status];
 
   return (
     <div className="w-full rounded-xl border border-hairline bg-surface-1 overflow-hidden transition-all">
@@ -213,16 +230,16 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
               <HelpCircle className="h-3.5 w-3.5" />
             </span>
           )}
-          <span
-            className={`font-mono text-xs font-bold tabular-nums ${
-              projection.projectedCeilPct >= 85
-                ? "text-status-safe"
-                : projection.projectedCeilPct >= 75
-                  ? "text-status-warn"
-                  : "text-status-danger"
-            }`}
-          >
-            {projection.projectedCeilPct}%
+          {projection.hasAnyOverrides && (
+            <span
+              className="rounded-md border border-brass/40 bg-brass/10 px-1.5 py-0.5 font-mono text-[10px] text-brass"
+              title="This projection uses numbers you typed in. Open it and choose Reset to Auto to go back to live data."
+            >
+              Edited
+            </span>
+          )}
+          <span className={`font-mono text-xs font-bold tabular-nums ${statusText}`}>
+            {projectedLabel}
           </span>
           {isOpen ? (
             <ChevronUp className="h-4 w-4 text-ink-secondary" />
@@ -332,7 +349,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                   <th className="py-2 px-1.5 font-medium text-right">Attended</th>
                   <th className="py-2 px-1.5 font-medium text-right">Conducted</th>
                   <th className="py-2 px-1.5 font-medium text-right">
-                    <InfoTooltip text="Approx. classes left until Last Instruction Day (excluding Sundays, exam weeks & holidays). Click to edit.">
+                    <InfoTooltip text="Approx. classes left until Last Instruction Day: timetable hours, without Sundays, exam weeks and holidays, scaled by how many scheduled classes have really been held so far. Click to edit.">
                       <span>Est. Rem</span>
                     </InfoTooltip>
                   </th>
@@ -715,15 +732,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
             {/* Left: Projected Score & Status */}
             <div className="flex items-center gap-3">
               <div
-                className={`font-mono text-3xl font-extrabold tabular-nums tracking-tight ${
-                  projection.projectedCeilPct >= 85
-                    ? "text-status-safe"
-                    : projection.projectedCeilPct >= 75
-                      ? "text-status-warn"
-                      : "text-status-danger"
-                }`}
+                className={`font-mono text-3xl font-extrabold tabular-nums tracking-tight ${statusText}`}
               >
-                {projection.projectedCeilPct}%
+                {projectedLabel}
               </div>
 
               <div>
@@ -738,7 +749,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                         ? "Safe (≥85%)"
                         : projection.status === "warn"
                           ? "Condonation (75–84%)"
-                          : "Detention Risk (<75%)"
+                          : projection.status === "danger"
+                            ? "Detention Risk (<75%)"
+                            : "No classes yet"
                     }
                   />
                 </div>
@@ -751,7 +764,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
 
             {/* Right: Weighted Bunk Trade-Off Line */}
             <div className="md:max-w-lg text-xs font-mono text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
-              {projection.projectedCeilPct >= 85 ? (
+              {projection.status === "none" ? (
+                <span>Enter Est. Rem or Sem Total above to project this subject.</span>
+              ) : projection.projectedCeilPct >= 85 ? (
                 <div className="flex items-start gap-1.5 text-status-safe">
                   <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{projection.tradeoffSummary85}</span>

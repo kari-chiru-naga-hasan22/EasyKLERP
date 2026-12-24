@@ -75,7 +75,7 @@ export function computeCourseMarkRequirements(
   const totalMax = internalMax + externalMax;
   const minExternalPass = Math.ceil(0.4 * externalMax);
   const cutoffPct = GRADE_CUTOFFS_PCT[grade] ?? 40;
-  const totalTargetMarks = Math.ceil((cutoffPct / 100) * totalMax);
+  const totalTargetMarks = Math.ceil(Number(((cutoffPct * totalMax) / 100).toFixed(6)));
   const hardMinInternalIfFullExt = Math.max(0, totalTargetMarks - externalMax);
 
   // MIN INTERNAL is ALWAYS the constant benchmark from Target Grade cutoff T and internalMax
@@ -119,7 +119,10 @@ export function computeCourseMarkRequirements(
     };
   }
 
-  // Phase 1: Internals incomplete -> compute Min External strictly from Min Internal
+  // Phase 1: Internals incomplete -> compute Min External strictly from Min Internal.
+  // Even full marks in everything still open may not be enough for this grade.
+  const bestPossible =
+    (internalGained ?? 0) + Math.max(0, internalMax - filledInternalWeight) + externalMax;
   const phase1Ext = Math.max(
     minExternalPass,
     roundHalf(totalTargetMarks - minInternalTarget)
@@ -141,7 +144,7 @@ export function computeCourseMarkRequirements(
     minExternalPass,
     hardMinInternalIfFullExt,
     totalTargetMarks,
-    unreachable: false,
+    unreachable: internalGained !== null && bestPossible < totalTargetMarks - 0.001,
   };
 }
 
@@ -282,7 +285,7 @@ export function solveGradesForTargetSgpa(
     achievedSgpa,
     gpaCredits,
     courses: solvedCourses,
-    reachable: achievedSgpa + 0.0001 >= clampedTarget,
+    reachable: totalPts + 0.0001 >= requiredCreditPoints,
   };
 }
 

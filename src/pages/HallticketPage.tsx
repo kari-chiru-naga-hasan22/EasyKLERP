@@ -1,25 +1,20 @@
-import React, { useState } from "react";
+import React from "react";
 import { Printer, Ticket } from "lucide-react";
 import type { HallticketResponse } from "@/lib/types";
 
 interface HallticketPageProps {
   data: HallticketResponse | null;
   loading: boolean;
+  regularity: string;
   onRegularityChange?: (reg: string) => void;
 }
 
 export const HallticketPage: React.FC<HallticketPageProps> = ({
   data,
   loading,
+  regularity,
   onRegularityChange,
 }) => {
-  const [regularity, setRegularity] = useState("Regular");
-
-  const handleRegChange = (val: string) => {
-    setRegularity(val);
-    onRegularityChange?.(val);
-  };
-
   return (
     <div className="space-y-6">
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-hairline">
@@ -35,7 +30,8 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
         <div className="flex items-center gap-2.5">
           <select
             value={regularity}
-            onChange={(e) => handleRegChange(e.target.value)}
+            onChange={(e) => onRegularityChange?.(e.target.value)}
+            aria-label="Exam type"
             className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 text-xs text-ink-primary focus:border-emerald focus:outline-none"
           >
             <option value="Regular">Regular</option>

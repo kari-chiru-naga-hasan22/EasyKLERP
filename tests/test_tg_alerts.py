@@ -1,437 +1,413 @@
+"""The Telegram alerts, from the web request to the message, with a stand-in for Telegram and its database."""
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
-import re
-import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from api.clock import IST
 from api.index import app
-from api.tg_alerts.client import TelegramBlockedError
-from api.tg_alerts.engine import (
-    IST,
-    build_tomorrow_triage,
-    classify_triage_verdict,
-    get_slot_periods,
-    get_staleness_tier,
-    infer_slot_ltps,
-    simulate_official_skip,
-)
-from api.tg_alerts.formatters import esc, format_nightly_alert, format_status_reply
-from api.tg_alerts.router import _handle_webhook_update, run_nightly_cron
-from api.tg_alerts.store import (
-    derive_student_key,
-    mask_roll_number,
-    merge_snapshot,
-    trim_snapshot,
-)
+from api.tg_alerts.client import TelegramAPIError, TelegramClient
+from api.tg_alerts.config import load_config
+from api.tg_alerts.engine import FIRST_CLASS, MUST_ATTEND, SAFE, plan_day
+from api.tg_alerts.formatters import format_evening_alert, format_status, format_tomorrow
+from api.tg_alerts.nightly import send_evening_alerts
+from api.tg_alerts.snapshot import Snapshot
+from api.tg_alerts.store import AlertStore, derive_student_key, mask_roll_number
+
+from conftest import TEST_UID
+
+router = importlib.import_module("api.tg_alerts.router")
+
+SETTINGS = {
+    "TELEGRAM_BOT_TOKEN": "123:secret-token",
+    "TELEGRAM_BOT_USERNAME": "TestBot",
+    "TELEGRAM_WEBHOOK_SECRET": "hook",
+    "TELEGRAM_KEY_PEPPER": "pepper",
+    "UPSTASH_REDIS_REST_URL": "https://redis.test",
+    "UPSTASH_REDIS_REST_TOKEN": "redis-token",
+    "CRON_SECRET": "cron",
+    "APP_BASE_URL": "https://app.test",
+}
+MONDAY = date(2026, 12, 28)
+SUNDAY_EVENING = datetime(2026, 12, 27, 20, 30, tzinfo=IST)
 
 
-class FakeStore:
-    """In-memory UpstashStore drop-in with atomic GETDEL semantics."""
+class FakeServices:
+    """Answers like Upstash and Telegram, and keeps what was saved and sent."""
 
     def __init__(self) -> None:
-        self.kv: dict[str, str] = {}
+        self.values: dict[str, str] = {}
         self.sets: dict[str, set[str]] = {}
+        self.sent: list[tuple[int, str]] = []
+        self.blocked: set[int] = set()
+        self.down = ""
 
-    async def save_token(
-        self,
-        token: str,
-        student_key: str,
-        roll_masked: str,
-        pending_snapshot: dict[str, Any],
-        ttl: int = 600,
-    ) -> None:
-        self.kv[f"tg:token:{token}"] = json.dumps(
-            {
-                "student_key": student_key,
-                "roll_masked": roll_masked,
-                "pending_snapshot": pending_snapshot,
-            }
-        )
+    def http(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(self.answer))
 
-    async def consume_token(self, token: str) -> dict[str, Any] | None:
-        raw = self.kv.pop(f"tg:token:{token}", None)
-        return json.loads(raw) if raw else None
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        if self.down and self.down in request.url.host:
+            raise httpx.ConnectError("no connection", request=request)
+        body = json.loads(request.content)
+        if request.url.host == "redis.test":
+            return httpx.Response(200, json={"result": self.redis(*body)})
+        if request.url.path.endswith("/sendMessage"):
+            if body["chat_id"] in self.blocked:
+                return httpx.Response(403, json={"ok": False, "description": "Forbidden: bot was blocked"})
+            self.sent.append((body["chat_id"], body["text"]))
+        return httpx.Response(200, json={"ok": True, "result": {}})
 
-    async def is_subscriber(self, student_key: str) -> bool:
-        return student_key in self.sets.get("tg:subscribers", set())
-
-    async def list_subscribers(self) -> list[str]:
-        return sorted(self.sets.get("tg:subscribers", set()))
-
-    async def get_student(self, student_key: str) -> dict[str, Any] | None:
-        raw = self.kv.get(f"tg:student:{student_key}")
-        return json.loads(raw) if raw else None
-
-    async def save_student(self, student_key: str, data: dict[str, Any]) -> None:
-        self.kv[f"tg:student:{student_key}"] = json.dumps(data)
-
-    async def get_student_key_by_chat(self, chat_id: int) -> str | None:
-        return self.kv.get(f"tg:chat:{chat_id}")
-
-    async def get_snapshot(self, student_key: str) -> dict[str, Any] | None:
-        raw = self.kv.get(f"tg:snap:{student_key}")
-        return json.loads(raw) if raw else None
-
-    async def save_snapshot(self, student_key: str, snap: dict[str, Any]) -> None:
-        self.kv[f"tg:snap:{student_key}"] = json.dumps(snap)
-
-    async def link_student(
-        self,
-        student_key: str,
-        chat_id: int,
-        roll_masked: str,
-        pending_snapshot: dict[str, Any],
-        now_iso: str | None = None,
-    ) -> int | None:
-        ts = now_iso or datetime.now(timezone.utc).isoformat()
-        old = await self.get_student(student_key)
-        old_chat: int | None = None
-        if old and old.get("chat_id") is not None and int(old["chat_id"]) != int(chat_id):
-            old_chat = int(old["chat_id"])
-            self.kv.pop(f"tg:chat:{old_chat}", None)
-
-        prev_key = self.kv.get(f"tg:chat:{int(chat_id)}")
-        if prev_key and prev_key != student_key:
-            await self.unsubscribe(prev_key)
-
-        await self.save_student(
-            student_key,
-            {
-                "chat_id": int(chat_id),
-                "roll_masked": roll_masked,
-                "muted_until": None,
-                "last_synced_at": pending_snapshot.get("synced_at") or ts,
-                "last_alert_date": None,
-                "stale_nudged_at": None,
-                "linked_at": ts,
-            },
-        )
-        self.kv[f"tg:chat:{int(chat_id)}"] = student_key
-        await self.save_snapshot(student_key, pending_snapshot)
-        self.sets.setdefault("tg:subscribers", set()).add(student_key)
-        return old_chat
-
-    async def unsubscribe(self, student_key: str, chat_id: int | None = None) -> None:
-        resolved = chat_id
-        if resolved is None:
-            st = await self.get_student(student_key)
-            if st and st.get("chat_id") is not None:
-                resolved = int(st["chat_id"])
-        self.kv.pop(f"tg:student:{student_key}", None)
-        self.kv.pop(f"tg:snap:{student_key}", None)
-        if resolved is not None:
-            self.kv.pop(f"tg:chat:{int(resolved)}", None)
-        self.sets.setdefault("tg:subscribers", set()).discard(student_key)
-
-    async def merge_and_sync_snapshot(
-        self,
-        student_key: str,
-        attendance: list[dict[str, Any]] | None,
-        timetable_weekly: dict[str, list[dict[str, Any]]] | None,
-        synced_at: str | None = None,
-    ) -> bool:
-        if not await self.is_subscriber(student_key):
-            return False
-        existing = await self.get_snapshot(student_key)
-        now_iso = synced_at or datetime.now(timezone.utc).isoformat()
-        await self.save_snapshot(
-            student_key,
-            merge_snapshot(existing, attendance, timetable_weekly, synced_at=now_iso),
-        )
-        st = await self.get_student(student_key)
-        if st:
-            st["last_synced_at"] = now_iso
-            st["stale_nudged_at"] = None
-            await self.save_student(student_key, st)
-        return True
+    def redis(self, name: str, *args: Any) -> Any:
+        if name == "SET":
+            self.values[args[0]] = args[1]
+        elif name == "GET":
+            return self.values.get(args[0])
+        elif name == "MGET":
+            return [self.values.get(key) for key in args]
+        elif name == "GETDEL":
+            return self.values.pop(args[0], None)
+        elif name == "DEL":
+            return sum(self.values.pop(key, None) is not None for key in args)
+        elif name == "SADD":
+            self.sets.setdefault(args[0], set()).add(args[1])
+        elif name == "SREM":
+            self.sets.get(args[0], set()).discard(args[1])
+        elif name == "SISMEMBER":
+            return int(args[1] in self.sets.get(args[0], set()))
+        elif name == "SMEMBERS":
+            return sorted(self.sets.get(args[0], set()))
+        else:
+            raise AssertionError(f"Unexpected command {name}")
+        return "OK"
 
 
-class FakeTgClient:
-    def __init__(self, blocked_chats: set[int] | None = None) -> None:
-        self.sent: list[tuple[int, str, dict[str, Any] | None]] = []
-        self.callbacks: list[tuple[str, str | None]] = []
-        self.blocked_chats = blocked_chats or set()
-
-    async def send_message(
-        self, chat_id: int, text: str, reply_markup: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        if chat_id in self.blocked_chats:
-            raise TelegramBlockedError("blocked")
-        self.sent.append((chat_id, text, reply_markup))
-        return {"ok": True}
-
-    async def edit_message_text(
-        self, chat_id: int, message_id: int, text: str, reply_markup: dict[str, Any] | None = None
-    ) -> dict[str, Any]:
-        self.sent.append((chat_id, text, reply_markup))
-        return {"ok": True}
-
-    async def answer_callback_query(self, callback_query_id: str, text: str | None = None) -> dict[str, Any]:
-        self.callbacks.append((callback_query_id, text))
-        return {"ok": True}
+@pytest.fixture
+def services(monkeypatch):
+    for name, value in SETTINGS.items():
+        monkeypatch.setenv(name, value)
+    fake = FakeServices()
+    monkeypatch.setattr(router, "_open_http", fake.http)
+    return fake
 
 
-def _make_subject(code: str, name: str, att: int, con: int) -> dict[str, Any]:
+@pytest.fixture
+def student_app(services, signed_in_cookies):
+    return TestClient(app, cookies=signed_in_cookies)
+
+
+def subject(code: str, attended: int, conducted: int, *parts: str, weight: int = 100) -> dict[str, Any]:
     return {
         "course_code": code,
-        "course_name": name,
-        "components": [{"ltps": "L", "conducted": con, "attended": att, "absent": con - att, "tcbr": 0, "fr_date": "N"}],
+        "course_name": f"Course {code}",
+        "components": [{"ltps": part, "conducted": conducted} for part in parts or ("L",)],
         "modes": {
-            "official": {
-                "weighted_attended": att * 100,
-                "weighted_conducted": con * 100,
-                "effective_conducted": con,
-                "attended": att,
-                "absent": con - att,
-                "tcbr": 0,
-                "percentage": int(-((-att * 100) // con)) if con else 0,
-                "status": "safe",
-                "bunk_85": {"L": {"skippable": 0, "recover": 0}},
-                "bunk_75": {"L": {"skippable": 0, "recover": 0}},
-            }
+            "official": {"weighted_attended": attended * weight, "weighted_conducted": conducted * weight}
         },
     }
 
 
-def test_student_key_hmac_and_masking():
-    k1 = derive_student_key("2400040466", "pepper-1")
-    k2 = derive_student_key("  2400040466  ", "pepper-1")
-    k3 = derive_student_key("2400040466", "pepper-2")
-    assert len(k1) == 32
-    assert k1 == k2
-    assert k1 != k3
+def slot(code: str, period: int, ltps: str = "L", **more: Any) -> dict[str, Any]:
+    return {"course_code": code, "period_start": period, "period_end": period, "ltps": ltps, "room": "C1", **more}
+
+
+def snapshot(subjects: list[dict[str, Any]], slots: list[dict[str, Any]], day: str = "MON", **more: Any) -> dict[str, Any]:
+    return {
+        "synced_at": "2026-12-27T10:00:00Z",
+        "attendance": subjects,
+        "timetable_weekly": {day: slots},
+        **more,
+    }
+
+
+def plan(subjects, slots, day: date = MONDAY, **more: Any):
+    key = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")[day.weekday()]
+    return plan_day(Snapshot.model_validate(snapshot(subjects, slots, key, **more)), day)
+
+
+def say(client: TestClient, text: str, chat: int = 7, secret: str = "hook", **chat_info: Any) -> httpx.Response:
+    return client.post(
+        "/api/telegram/webhook",
+        json={"message": {"chat": {"id": chat, **chat_info}, "text": text}},
+        headers={"X-Telegram-Bot-Api-Secret-Token": secret},
+    )
+
+
+def connect(client: TestClient, data: dict[str, Any], chat: int = 7) -> None:
+    link = client.post("/api/telegram/link", json=data).json()
+    assert link["url"] == f"https://t.me/TestBot?start={link['command'].split()[1]}"
+    say(client, link["command"], chat)
+
+
+# --- Whose data it is
+
+
+def test_the_student_comes_from_the_sign_in_and_never_from_the_request(services, student_app):
+    mine = snapshot([subject("A", 7, 10)], [slot("A", 1)])
+    connect(student_app, mine)
+    assert services.sets["tg:subscribers"] == {derive_student_key(TEST_UID, "pepper")}
+
+    for path in ("link", "sync"):
+        other = student_app.post(f"/api/telegram/{path}", json={**mine, "university_id": "2400099999"})
+        assert other.status_code == 409
+
+
+def test_nothing_works_without_signing_in(services):
+    stranger = TestClient(app)
+    data = {**snapshot([], []), "university_id": TEST_UID}
+    assert stranger.post("/api/telegram/link", json=data).status_code == 401
+    assert stranger.post("/api/telegram/sync", json=data).status_code == 401
+    assert stranger.get("/api/telegram/status").status_code == 401
+    assert stranger.delete("/api/telegram/link").status_code == 401
+    assert services.values == {}
+
+
+def test_only_telegram_and_the_schedule_may_call_the_bot(services, student_app):
+    assert say(student_app, "/status", secret="wrong").status_code == 401
+    assert student_app.get("/api/cron/erp-alerts").status_code == 401
+    assert student_app.get("/api/cron/erp-alerts", headers={"Authorization": "Bearer cron"}).json()["checked"] == 0
+
+
+def test_saved_data_names_nobody_and_holds_only_what_the_bot_needs(services, student_app):
+    connect(student_app, {**snapshot([subject("A", 7, 10)], [slot("A", 1, faculty="Dr. X")]), "name": "Someone"})
+    saved = " ".join([*services.values, *services.values.values()])
+    assert TEST_UID not in saved and "Someone" not in saved and "Dr. X" not in saved
     assert mask_roll_number("2400040466") == "240004****"
-    assert mask_roll_number("AB1234") == "AB****34"
 
 
-def test_token_url_safety_and_single_use_getdel():
-    tok = secrets.token_urlsafe(16)
-    assert len(tok) < 64
-    assert re.fullmatch(r"[A-Za-z0-9_-]+", tok)
-
-    store = FakeStore()
-    asyncio.run(store.save_token(tok, "sk1", "240004****", {"synced_at": "2026-12-20T00:00:00Z"}))
-    first = asyncio.run(store.consume_token(tok))
-    second = asyncio.run(store.consume_token(tok))
-    assert first is not None and first["student_key"] == "sk1"
-    assert second is None
+# --- Connecting
 
 
-def test_ist_sunday_skip_and_weekday_rollover():
-    subjects = [_make_subject("24CS101", "Algorithms", 7, 10)]  # 70% -> must_attend
-    weekly = {
-        "MON": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L", "room": "R101"}],
-        "SUN": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L", "room": "R101"}],
-    }
-    # Saturday 8:30 PM IST -> tomorrow is Sunday
-    sat_ist = datetime(2026, 12, 19, 20, 30, tzinfo=IST)
-    sat_plan = build_tomorrow_triage(weekly, subjects, now=sat_ist)
-    assert sat_plan.is_sunday is True
-    assert sat_plan.has_risk is False
+def test_a_link_works_once_and_moves_the_alerts_to_the_newest_chat(services, student_app):
+    data = snapshot([subject("A", 7, 10)], [slot("A", 1)])
+    link = student_app.post("/api/telegram/link", json=data).json()
+    say(student_app, link["command"], chat=1)
+    assert "Connected" in services.sent[-1][1]
+    say(student_app, link["command"], chat=2)
+    assert services.sent[-1] == (2, router.format_link_expired())
 
-    # Sunday 8:30 PM IST -> tomorrow is Monday
-    sun_ist = datetime(2026, 12, 20, 20, 30, tzinfo=IST)
-    sun_plan = build_tomorrow_triage(weekly, subjects, now=sun_ist)
-    assert sun_plan.is_sunday is False
-    assert sun_plan.tomorrow_day_key == "MON"
-    assert sun_plan.must_attend_count == 1
-    assert sun_plan.has_risk is True
+    connect(student_app, data, chat=2)
+    assert (1, "Your EasyKLERP alerts now go to another Telegram chat.") in services.sent
+    assert student_app.get("/api/telegram/status").json()["connected"] is True
+    say(student_app, "/status", chat=1)
+    assert "not connected" in services.sent[-1][1]
 
 
-def test_morning_triage_parity_ltps_and_compounding():
-    assert classify_triage_verdict(85) == "safe"
-    assert classify_triage_verdict(84) == "condoned"
-    assert classify_triage_verdict(75) == "condoned"
-    assert classify_triage_verdict(74) == "must_attend"
-
-    assert infer_slot_ltps({"label": "Lab (P)"}) == "P"
-    assert get_slot_periods({"period_start": 3, "period_end": 4}) == 2
-
-    # 85/100 = 85%. Skip 1L (100): ceil(8500/10100)=85 safe.
-    # Skip 2P (2*50=100): ceil(8500/10100)=85 safe.
-    # Skip 1L + 1L (200): ceil(8500/10200)=84 condoned (compounding!).
-    assert simulate_official_skip(8500, 10000, {"L": 1}) == 85
-    assert simulate_official_skip(8500, 10000, {"P": 2}) == 85
-    assert simulate_official_skip(8500, 10000, {"L": 2}) == 84
-    assert simulate_official_skip(8500, 10000, {"S": 1}) == 85  # weight 25 -> 8500/10025=84.78->85
-
-    subjects = [_make_subject("24CS202", "OS & Networks <Lab>", 85, 100)]
-    weekly = {
-        "MON": [
-            {"period_start": 1, "period_end": 1, "course_code": "24CS202", "ltps": "L", "room": "C201"},
-            {"period_start": 4, "period_end": 4, "course_code": "24CS202", "ltps": "L", "room": "C201"},
-        ]
-    }
-    sun_ist = datetime(2026, 12, 20, 20, 30, tzinfo=IST)
-    plan = build_tomorrow_triage(weekly, subjects, now=sun_ist)
-    assert plan.safe_count == 2
-    assert len(plan.compounded) == 1
-    assert plan.compounded[0].compounds_worse is True
-    assert plan.compounded[0].after_all_skipped_pct == 84
-    assert plan.compounded[0].after_verdict == "condoned"
-    assert plan.has_risk is True
-
-    msg = format_nightly_alert(plan)
-    assert "OS &amp; Networks &lt;Lab&gt;" in msg
-    assert "<Lab>" not in msg
+def test_disconnecting_deletes_everything(services, student_app):
+    connect(student_app, snapshot([subject("A", 7, 10)], [slot("A", 1)]))
+    assert student_app.delete("/api/telegram/link").json() == {"connected": False}
+    assert services.values == {} and services.sets["tg:subscribers"] == set()
+    assert student_app.get("/api/telegram/status").json()["connected"] is False
 
 
-def test_staleness_tiers_and_cron_idempotency():
-    now = datetime(2026, 12, 20, 20, 30, tzinfo=IST)  # Sunday -> tomorrow is Monday
-    assert get_staleness_tier((now - timedelta(days=3)).isoformat(), now=now)[0] == "active"
-    assert get_staleness_tier((now - timedelta(days=5)).isoformat(), now=now)[0] == "stale_nudge"
-    assert get_staleness_tier((now - timedelta(days=16)).isoformat(), now=now)[0] == "silent"
-
-    store = FakeStore()
-    tg = FakeTgClient(blocked_chats={999})
-    risky_subj = [_make_subject("24CS101", "DBMS", 7, 10)]
-    weekly = {"MON": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L"}]}
-
-    async def setup_and_run():
-        await store.link_student("sk_active", 101, "240001****", trim_snapshot(risky_subj, weekly, (now - timedelta(days=2)).isoformat()))
-        await store.link_student("sk_stale", 102, "240002****", trim_snapshot(risky_subj, weekly, (now - timedelta(days=5)).isoformat()))
-        await store.link_student("sk_silent", 103, "240003****", trim_snapshot(risky_subj, weekly, (now - timedelta(days=16)).isoformat()))
-        await store.link_student("sk_blocked", 999, "240004****", trim_snapshot(risky_subj, weekly, (now - timedelta(days=1)).isoformat()))
-
-        res1 = await run_nightly_cron(store, tg, "https://easyklerp.example", now=now)
-        # Second run same day: idempotent for active & stale
-        res2 = await run_nightly_cron(store, tg, "https://easyklerp.example", now=now)
-
-        # Next day for stale student: stale_nudged_at already set -> stays silent
-        res3 = await run_nightly_cron(store, tg, "https://easyklerp.example", now=now + timedelta(days=1))
-        return res1, res2, res3, await store.is_subscriber("sk_blocked")
-
-    r1, r2, r3, blocked_still_sub = asyncio.run(setup_and_run())
-    assert r1["sent_alerts"] == 1
-    assert r1["sent_stale"] == 1
-    assert r1["pruned_blocked"] == 1
-    assert blocked_still_sub is False
-
-    assert r2["sent_alerts"] == 0
-    assert r2["sent_stale"] == 0
-
-    assert r3["sent_stale"] == 0
+def test_the_bot_stays_silent_in_groups(services, student_app):
+    say(student_app, "/status", type="group")
+    assert services.sent == []
 
 
-def test_relink_takeover_and_partial_sync_merge():
-    store = FakeStore()
-    tg = FakeTgClient()
-    base_subj = [_make_subject("24CS101", "AI", 9, 10)]
-    base_tt = {"MON": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L"}]}
+def test_a_new_term_replaces_the_old_one_and_old_data_never_replaces_new(services, student_app):
+    connect(student_app, snapshot([subject("OLD", 9, 10)], [slot("OLD", 1)]))
+    key = derive_student_key(TEST_UID, "pepper")
 
-    async def scenario():
-        await store.save_token("tok1", "sk1", "240001****", trim_snapshot(base_subj, base_tt, "2026-12-19T00:00:00Z"))
-        await _handle_webhook_update({"message": {"chat": {"id": 111}, "text": "/start tok1"}}, store, tg, "https://app")
+    older = {**snapshot([subject("X", 1, 10)], []), "synced_at": "2026-12-20T10:00:00Z"}
+    assert student_app.post("/api/telegram/sync", json=older).json() == {"synced": False}
+    assert "OLD" in services.values[f"tg:snap:{key}"]
 
-        # Relink same student on new chat 222
-        await store.save_token("tok2", "sk1", "240001****", trim_snapshot(base_subj, base_tt, "2026-12-19T01:00:00Z"))
-        await _handle_webhook_update({"message": {"chat": {"id": 222}, "text": "/start tok2"}}, store, tg, "https://app")
-
-        old_lookup = await store.get_student_key_by_chat(111)
-        new_lookup = await store.get_student_key_by_chat(222)
-
-        # Partial sync omitting timetable_weekly preserves existing timetable
-        updated_subj = [_make_subject("24CS101", "AI", 8, 10)]
-        wrote = await store.merge_and_sync_snapshot("sk1", updated_subj, {})
-        snap = await store.get_snapshot("sk1")
-
-        # Unsubscribed student sync is ignored
-        unsub_wrote = await store.merge_and_sync_snapshot("unknown", updated_subj, {})
-        return old_lookup, new_lookup, wrote, snap, unsub_wrote
-
-    old_lookup, new_lookup, wrote, snap, unsub_wrote = asyncio.run(scenario())
-    assert old_lookup is None
-    assert new_lookup == "sk1"
-    assert wrote is True
-    assert snap is not None and "MON" in snap["timetable_weekly"]
-    assert snap["attendance"][0]["modes"]["official"]["attended"] == 8
-    assert unsub_wrote is False
-    assert any(chat == 111 and "moved to another Telegram chat" in text for chat, text, _ in tg.sent)
+    new_term = {**snapshot([], []), "synced_at": "2026-12-28T10:00:00Z", "sem_id": "2"}
+    store = AlertStore("https://redis.test", "t", services.http())
+    assert asyncio.run(store.update_snapshot(key, Snapshot.model_validate(new_term))) is True
+    assert "OLD" not in services.values[f"tg:snap:{key}"]
 
 
-def test_html_escaping_and_unconfigured_graceful_fallback(monkeypatch):
-    assert esc("A & B <C> D") == "A &amp; B &lt;C&gt; D"
-    status_msg = format_status_reply([_make_subject("24CS101", "Algo <1> & 2", 8, 10)])
-    assert "Algo &lt;1&gt; &amp; 2" in status_msg
-
-    # Ensure unconfigured env doesn't crash API routes
-    for var in (
-        "TELEGRAM_BOT_TOKEN",
-        "TELEGRAM_BOT_USERNAME",
-        "TELEGRAM_WEBHOOK_SECRET",
-        "TELEGRAM_KEY_PEPPER",
-        "UPSTASH_REDIS_REST_URL",
-        "UPSTASH_REDIS_REST_TOKEN",
-        "CRON_SECRET",
-    ):
-        monkeypatch.delenv(var, raising=False)
-
-    client = TestClient(app)
-    r_sync = client.post("/api/telegram/sync", json={"university_id": "2400040466"})
-    assert r_sync.status_code == 200
-    assert r_sync.json() == {"synced": False, "reason": "unconfigured"}
-
-    r_link = client.post("/api/telegram/link", json={"university_id": "2400040466"})
-    assert r_link.status_code == 503
+def test_a_site_without_the_settings_offers_no_alerts(monkeypatch, signed_in_cookies):
+    for name in (*SETTINGS, "KV_REST_API_URL", "KV_REST_API_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    client = TestClient(app, cookies=signed_in_cookies)
+    assert client.get("/api/telegram/status").json() == {"configured": False, "connected": False}
+    assert client.post("/api/telegram/link", json=snapshot([], [])).status_code == 503
 
 
-def test_kv_rest_env_fallback(monkeypatch):
-    from api.tg_alerts.config import load_config
+@pytest.mark.parametrize("service", ["redis", "telegram"])
+def test_a_telegram_problem_is_not_reported_as_an_erp_problem(services, student_app, service):
+    connect(student_app, snapshot([subject("A", 7, 10)], [slot("A", 1)]))
+    services.down = service
+    answer = student_app.get("/api/telegram/status")
+    if service == "redis":
+        assert answer.status_code == 502
+        assert "error_code" not in answer.json()
+    assert say(student_app, "/status").json() == {"ok": True}
 
-    for var in (
-        "UPSTASH_REDIS_REST_URL",
-        "UPSTASH_REDIS_REST_TOKEN",
-        "APP_BASE_URL",
-    ):
-        monkeypatch.delenv(var, raising=False)
 
+def test_the_database_of_vercel_is_found_under_its_other_names(monkeypatch):
+    for name in ("UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "APP_BASE_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("KV_REST_API_URL", "https://example.upstash.io/")
     monkeypatch.setenv("KV_REST_API_TOKEN", "kv-token")
     monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "easyklerp.vercel.app")
-    cfg = load_config()
-    assert cfg.redis_url == "https://example.upstash.io"
-    assert cfg.redis_token == "kv-token"
-    assert cfg.app_base_url == "https://easyklerp.vercel.app"
+    config = load_config()
+    assert (config.redis_url, config.redis_token) == ("https://example.upstash.io", "kv-token")
+    assert config.app_base_url == "https://easyklerp.vercel.app"
 
 
-def test_link_endpoint_returns_app_and_manual_fallback(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_BOT_USERNAME", "EasyKLERPBot")
-    monkeypatch.setenv("TELEGRAM_KEY_PEPPER", "test-pepper")
-    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://example.upstash.io")
-    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+# --- The numbers
 
-    import importlib
 
-    fake_store = FakeStore()
-    tg_router_module = importlib.import_module("api.tg_alerts.router")
-    monkeypatch.setattr(tg_router_module, "_get_store", lambda: fake_store)
+def test_skipping_uses_the_same_weights_and_rounding_as_the_app():
+    # 85 of 100: one lecture more keeps 85% (84.16 rounded up), two make 84% (83.34 rounded up)
+    day = plan([subject("A", 85, 100)], [slot("A", 1), slot("A", 4)])
+    assert [(c.now_pct, c.skip_pct, c.verdict) for c in day.classes] == [(85, 85, SAFE), (85, 85, SAFE)]
+    assert [(s.classes, s.skip_pct) for s in day.adds_up] == [(2, 84)]
+    assert day.has_risk
 
-    client = TestClient(app)
-    res = client.post(
-        "/api/telegram/link",
-        json={
-            "university_id": "2400040466",
-            "attendance": [_make_subject("24CS101", "Algorithms", 8, 10)],
-            "timetable_weekly": {"MON": [{"period_start": 1, "period_end": 1, "course_code": "24CS101", "ltps": "L"}]},
-        },
+    # Two practical hours count as much as one lecture
+    practical = plan([subject("A", 85, 100)], [slot("A", 1, "P", period_end=2)])
+    assert (practical.classes[0].periods, practical.classes[0].skip_pct) == (2, 85)
+    # 55 of 100 is 55%, not 56%
+    assert plan([subject("A", 55, 100)], [slot("A", 1)]).classes[0].now_pct == 55
+
+
+def test_a_subject_without_counted_classes_is_no_risk():
+    day = plan([subject("NEW", 0, 0)], [slot("NEW", 3)])
+    assert day.classes[0].verdict == FIRST_CLASS
+    assert not day.has_risk
+    assert "0%" not in format_tomorrow(day)
+    assert "No classes counted yet: Course NEW." in format_status(Snapshot.model_validate(snapshot([subject("NEW", 0, 0)], [])))
+
+
+def test_late_periods_have_no_made_up_time_and_come_last():
+    day = plan([subject("A", 9, 10), subject("B", 9, 10)], [slot("B", 15, period_end=16), slot("A", 3)])
+    assert [c.time for c in day.classes] == ["09:20", "Period 15–16"]
+
+
+@pytest.mark.parametrize(
+    ("day", "kind"),
+    [
+        (date(2026, 12, 25), "holiday"),
+        (date(2026, 12, 27), "sunday"),
+        (date(2027, 2, 9), "exam"),
+        (date(2027, 4, 15), "after"),
+        (date(2026, 12, 21), "before"),
+    ],
+)
+def test_days_without_classes(day, kind):
+    calendar = {
+        "classworkStart": "2026-12-22",
+        "lastInstructionDay": "2027-04-14",
+        "holidays": [
+            {"name": "Christmas", "date": "2026-12-25", "enabled": True},
+            {"name": "Cancelled", "date": "2026-12-28", "enabled": False},
+        ],
+        "exclusions": [
+            {"name": "SEM IN-1 Exams", "startDate": "2027-02-08", "endDate": "2027-02-13", "appliesTo": "all"},
+            {"name": "Mid term", "startDate": "2026-12-28", "endDate": "2026-12-28", "alongWithClasswork": True},
+        ],
+    }
+    new_term = [subject("A", 0, 0)]
+    assert plan(new_term, [slot("A", 1)], day, calendar=calendar).closed.kind == kind
+    assert plan(new_term, [slot("A", 1)], MONDAY, calendar=calendar).closed is None
+
+
+def test_only_practicals_stop_during_lab_exams_and_counted_classes_beat_a_wrong_start_date():
+    calendar = {
+        "classworkStart": "2027-01-05",
+        "lastInstructionDay": "2027-04-14",
+        "exclusions": [{"name": "Lab exams", "startDate": "2026-12-28", "endDate": "2026-12-29", "appliesTo": "p_only"}],
+    }
+    day = plan([subject("A", 7, 10)], [slot("A", 1), slot("A", 3, "P")], calendar=calendar)
+    assert [c.ltps for c in day.classes] == ["L"]
+
+
+# --- The messages
+
+
+def test_the_evening_message_says_what_to_do_and_escapes_names():
+    risky = {**subject("A", 7, 10), "course_name": "OS & Networks <Lab>"}
+    day = plan([risky, subject("B", 86, 100), subject("C", 100, 100)], [slot("A", 1), slot("B", 3), slot("C", 5)])
+    text = format_evening_alert(day, age_days=2)
+    assert text.startswith("<b>Tomorrow, Monday 28 December</b>")
+    assert "OS &amp; Networks &lt;Lab&gt;" in text
+    assert "70% now, 64% if you skip" in text
+    assert "2 other classes are safe to skip." in text
+    assert "These numbers are from 2 days ago." in text
+
+
+def test_the_status_counts_in_the_class_type_the_subject_has():
+    text = format_status(Snapshot.model_validate(snapshot([subject("SK", 0, 2, "S", weight=25)], [])))
+    assert "Attend 6 skill hours in a row to reach 75%." in text
+
+
+def evening(services: FakeServices, students: dict[str, tuple[int, dict[str, Any]]], now: datetime) -> dict[str, int]:
+    async def _run() -> dict[str, int]:
+        async with services.http() as http:
+            store = AlertStore("https://redis.test", "t", http)
+            for key, (chat, data) in students.items():
+                await store.connect(key, chat, "2400****", Snapshot.model_validate(data))
+            return await send_evening_alerts(store, TelegramClient("t", http), "https://app.test", now)
+
+    return asyncio.run(_run())
+
+
+def aged(data: dict[str, Any], days: int) -> dict[str, Any]:
+    return {**data, "synced_at": (SUNDAY_EVENING - timedelta(days=days)).isoformat()}
+
+
+def test_the_evening_job(services):
+    services.blocked = {9}
+    risky = snapshot([subject("A", 7, 10)], [slot("A", 1)])
+    students = {
+        "risky": (1, aged(risky, 1)),
+        "safe": (2, aged(snapshot([subject("A", 100, 100)], [slot("A", 1)]), 1)),
+        "old": (3, aged(risky, 5)),
+        "gone": (4, aged(risky, 20)),
+        "blocked": (9, aged(risky, 1)),
+    }
+    stats = evening(services, students, SUNDAY_EVENING)
+    assert (stats["checked"], stats["sent"], stats["blocked"], stats["errors"]) == (5, 2, 1, 0)
+    assert {chat for chat, _ in services.sent} == {1, 3}
+    assert "5 days old" in dict(services.sent)[3]
+    assert "blocked" not in services.sets["tg:subscribers"]
+
+    # A second run on the same evening sends nothing, and old data is mentioned only once
+    assert evening(services, {}, SUNDAY_EVENING)["sent"] == 0
+    assert 3 not in {chat for chat, _ in services.sent[2:]}
+    evening(services, {}, SUNDAY_EVENING + timedelta(days=1))
+    assert [chat for chat, _ in services.sent].count(3) == 1
+
+
+def test_no_message_before_a_holiday(services):
+    friday = snapshot([subject("A", 7, 10)], [slot("A", 1)], day="FRI", synced_at="2026-12-24T09:00:00Z")
+    assert evening(services, {"s": (1, friday)}, datetime(2026, 12, 24, 20, 30, tzinfo=IST))["sent"] == 0
+
+
+def test_a_pause_is_kept_when_new_data_arrives(services, student_app):
+    connect(student_app, snapshot([subject("A", 7, 10)], [slot("A", 1)]))
+    button = {"id": "1", "data": "mute:7", "message": {"chat": {"id": 7}, "message_id": 3}}
+    student_app.post(
+        "/api/telegram/webhook",
+        json={"callback_query": button},
+        headers={"X-Telegram-Bot-Api-Secret-Token": "hook"},
     )
-    assert res.status_code == 200
-    body = res.json()
-    assert body["bot_username"] == "EasyKLERPBot"
-    assert body["expires_in_seconds"] == 600
-    assert body["start_command"].startswith("/start ")
+    assert services.sent[-1] == (7, "Paused for 7 days.")
+    newer = {**snapshot([subject("A", 8, 10)], []), "synced_at": "2099-01-01T10:00:00Z"}
+    assert student_app.post("/api/telegram/sync", json=newer).json() == {"synced": True}
+    assert student_app.get("/api/telegram/status").json()["paused"] is True
+    say(student_app, "/unmute")
+    assert student_app.get("/api/telegram/status").json()["paused"] is False
 
-    token = body["start_command"].split(" ", 1)[1]
-    assert len(token) < 64
-    assert body["deep_link_url"] == f"https://t.me/EasyKLERPBot?start={token}"
-    assert body["tg_app_url"] == f"tg://resolve?domain=EasyKLERPBot&start={token}"
 
-    consumed = asyncio.run(fake_store.consume_token(token))
-    assert consumed is not None
-    assert consumed["roll_masked"] == "240004****"
+def test_the_token_of_the_bot_stays_out_of_errors(services):
+    services.down = "telegram"
+
+    async def _send() -> None:
+        async with services.http() as http:
+            await TelegramClient("123:secret-token", http).send_message(1, "Hello")
+
+    with pytest.raises(TelegramAPIError) as failure:
+        asyncio.run(_send())
+    assert "secret-token" not in repr(failure.value) and failure.value.__cause__ is None

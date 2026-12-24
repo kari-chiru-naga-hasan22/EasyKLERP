@@ -40,6 +40,8 @@ import type {
 import { BookletViewerModal } from "@/components/BookletViewerModal";
 import { QuestionPaperModal } from "@/components/QuestionPaperModal";
 import { api } from "@/lib/api";
+import { pickNextSeat, sortSeating } from "@/lib/examSeating";
+import { getIstTodayIso } from "@/lib/semesterEngine";
 
 interface ExamsPageProps {
   exams: ExamsResponse | null;
@@ -249,36 +251,11 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
     };
   }, [exams?.end_results]);
 
-  // Parse KLERP exam dates (DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, DD Mon YYYY) into epoch ms
-  const parseSeatingDateMs = (raw?: string): number => {
-    if (!raw) return 0;
-    const s = raw.trim().split(/\s+/)[0];
-    const dmy = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$/);
-    if (dmy) {
-      const day = Number(dmy[1]);
-      const month = Number(dmy[2]) - 1;
-      const year = dmy[3].length === 2 ? 2000 + Number(dmy[3]) : Number(dmy[3]);
-      const t = new Date(year, month, day).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-    const ymd = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-    if (ymd) {
-      const t = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3])).getTime();
-      return Number.isNaN(t) ? 0 : t;
-    }
-    const parsed = Date.parse(raw.trim());
-    return Number.isNaN(parsed) ? 0 : parsed;
-  };
-
-  const sortedSeating = useMemo(() => {
-    const list = [...(exams?.seating || [])];
-    list.sort((a, b) => {
-      const da = parseSeatingDateMs(a.exam_date || a["Exam Date"] || a["Date"] || a["col_2"]);
-      const db = parseSeatingDateMs(b.exam_date || b["Exam Date"] || b["Date"] || b["col_2"]);
-      return db - da;
-    });
-    return list;
-  }, [exams?.seating]);
+  const todayIso = getIstTodayIso();
+  const sortedSeating = useMemo(
+    () => sortSeating(exams?.seating || [], todayIso),
+    [exams?.seating, todayIso]
+  );
 
   const filteredSeating = useMemo(() => {
     const q = seatingSearch.trim().toLowerCase();
@@ -378,15 +355,8 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
       {/* Highlighted Exam Seating Banner (Upcoming if >= today, else subtle Last Exam Seating) */}
       {sortedSeating.length > 0 &&
         (() => {
-          const upcomingCandidate =
-            sortedSeating.find((r) => {
-              const dt = parseSeatingDateMs(r.exam_date || r["Exam Date"] || r["Date"] || r["col_2"]);
-              const todayStart = new Date();
-              todayStart.setHours(0, 0, 0, 0);
-              return dt >= todayStart.getTime();
-            }) || sortedSeating[0];
-
-          const first = upcomingCandidate;
+          const { row, isUpcoming } = pickNextSeat(sortedSeating, todayIso);
+          const first = row || sortedSeating[0];
           const code = first.course_code || first["Course Code"] || first["col_6"] || "";
           const name = first.course_name || first["Course Name"] || "";
           const date = first.exam_date || first["Exam Date"] || first["Date"] || first["col_2"] || "";
@@ -400,10 +370,6 @@ export const ExamsPage: React.FC<ExamsPageProps> = ({
           const type = first.exam_type || first["Exam Type"] || first["col_3"] || "";
           const room = first.room_no || first["Room No"] || first["Room"] || first["col_7"] || "";
           const seat = first.seat_no || first["Seat No"] || first["Bench"] || "";
-
-          const todayStart = new Date();
-          todayStart.setHours(0, 0, 0, 0);
-          const isUpcoming = parseSeatingDateMs(date) >= todayStart.getTime();
 
           return (
             <div

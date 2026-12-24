@@ -1,4 +1,4 @@
-import { effectiveConductedForMode } from "./attendanceMath";
+import { effectiveConductedForMode, hasClasses } from "./attendanceMath";
 import type { AttendanceSubject, TcbrMode } from "./types";
 
 const SNAPSHOT_STORAGE_KEY = "easyklerp_att_prev_snapshot_v1";
@@ -76,7 +76,9 @@ export function diffSnapshots(
   const items: AttendanceDiffItem[] = [];
 
   for (const subj of subjects) {
-    const newPct = subj.modes[tcbrMode]?.percentage ?? 0;
+    if (!hasClasses(subj.modes[tcbrMode])) continue;
+    const newPct = subj.modes[tcbrMode].percentage;
+    const subjectPrefix = `${subj.course_code.trim().toUpperCase()}:`;
     for (const comp of subj.components) {
       const compKey = `${subj.course_code.trim().toUpperCase()}:${comp.ltps.trim().toUpperCase()}`;
       const prev = prevMap[compKey];
@@ -97,7 +99,11 @@ export function diffSnapshots(
       }
 
       const prevPct = prev.subject_pct;
-      const deltaPct = newPct - prevPct;
+      // First class of the subject: there was no percentage to compare with before
+      const hadPct = Object.entries(prevMap).some(
+        ([key, snap]) => key.startsWith(subjectPrefix) && snap.conducted > 0
+      );
+      const deltaPct = hadPct ? newPct - prevPct : 0;
 
       let changeLabel = "";
       let sentiment: "positive" | "negative" | "neutral" = "neutral";
@@ -120,7 +126,7 @@ export function diffSnapshots(
       }
 
       const pctPart =
-        prevPct !== newPct ? `${prevPct}% → ${newPct}%` : `${newPct}%`;
+        hadPct && prevPct !== newPct ? `${prevPct}% → ${newPct}%` : `${newPct}%`;
 
       items.push({
         key: compKey,
@@ -161,12 +167,12 @@ function writeJsonMap<T>(storageKey: string, map: Record<string, T>): void {
 }
 
 export function getDiffScopeKey(
-  mode: "live" | "demo",
+  scope: string,
   yearId: string,
   semId: string,
   tcbrMode: TcbrMode
 ): string {
-  return `${mode}:${yearId}:${semId}:${tcbrMode}`;
+  return `${scope}:${yearId}:${semId}:${tcbrMode}`;
 }
 
 export function readActiveAttendanceDiff(scopeKey: string): AttendanceDiffRecord | null {

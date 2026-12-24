@@ -1,4 +1,4 @@
-import { getComponentWeight, simulateAttendance } from "./attendanceMath";
+import { getComponentWeight, hasClasses, simulateAttendance } from "./attendanceMath";
 import { getIstDateParts, getSlotTimeRange } from "./periodTimings";
 import type {
   AttendanceStatus,
@@ -25,6 +25,8 @@ export interface TriageSlotItem {
   isEnded: boolean;
   isLive: boolean;
   matched: boolean;
+  /** False until the subject has had its first class; there is no current percentage then. */
+  started: boolean;
   currentPct: number;
   ifSkippedPct: number;
   deltaPct: number;
@@ -47,6 +49,8 @@ export interface TriageDayPlan {
 export interface CombinedSubjectImpact {
   courseCode: string;
   courseName: string;
+  /** False when the subject had no classes before this one. */
+  started: boolean;
   currentPct: number;
   afterPct: number;
   status: AttendanceStatus;
@@ -200,6 +204,7 @@ export function buildMorningTriagePlan(
         isEnded,
         isLive,
         matched: false,
+        started: false,
         currentPct: 0,
         ifSkippedPct: 0,
         deltaPct: 0,
@@ -231,6 +236,7 @@ export function buildMorningTriagePlan(
       isEnded,
       isLive,
       matched: true,
+      started: hasClasses(baseMetrics),
       currentPct,
       ifSkippedPct,
       deltaPct: ifSkippedPct - currentPct,
@@ -240,9 +246,13 @@ export function buildMorningTriagePlan(
     };
   });
 
-  const safeCount = slots.filter((s) => s.verdict === "safe").length;
-  const condonedCount = slots.filter((s) => s.verdict === "condoned").length;
-  const mustAttendCount = slots.filter((s) => s.verdict === "must_attend").length;
+  // Classes that are over or already marked cannot be skipped any more
+  const open = slots.filter(
+    (s) => !s.isEnded && s.postingState !== "present" && s.postingState !== "absent"
+  );
+  const safeCount = open.filter((s) => s.verdict === "safe").length;
+  const condonedCount = open.filter((s) => s.verdict === "condoned").length;
+  const mustAttendCount = open.filter((s) => s.verdict === "must_attend").length;
 
   return {
     targetDayKey,
@@ -311,6 +321,7 @@ export function simulateSelectedSlotsImpact(
     results.push({
       courseCode: entry.subject.course_code,
       courseName: entry.subject.course_name,
+      started: hasClasses(baseMetrics),
       currentPct: baseMetrics.percentage,
       afterPct: sim.percentage,
       status: sim.status,

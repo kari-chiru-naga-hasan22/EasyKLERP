@@ -2,7 +2,9 @@ import React, { useEffect, useState } from "react";
 import { CalendarPlus, Check, Clock, Copy, Radio, Users } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
+import { hasClasses } from "@/lib/attendanceMath";
 import { downloadTimetableIcs } from "@/lib/icsExport";
+import { inferSlotLtps } from "@/lib/morningTriage";
 import { resolveLiveOrNextClass } from "@/lib/periodTimings";
 import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, TcbrMode, TimetableResponse } from "@/lib/types";
@@ -25,11 +27,6 @@ const LTPS_BADGE: Record<string, string> = {
   P: "border-status-safe/40 bg-status-safe/15 text-status-safe",
   S: "border-hairline-strong bg-surface-2 text-ink-secondary",
 };
-
-function getSlotLtps(label: string): string {
-  const m = label.match(/\(([LTPS])\)|\b([LTPS])\b/i);
-  return (m?.[1] || m?.[2] || "L").toUpperCase();
-}
 
 export const TimetablePage: React.FC<TimetablePageProps> = ({
   timetable,
@@ -168,7 +165,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             <div className="relative pl-4 border-l border-hairline-strong space-y-3">
               {mobileDaySlots.map((slot, idx) => {
                 const att = attMap.get(slot.course_code);
-                const ltps = getSlotLtps(slot.label);
+                const ltps = inferSlotLtps(slot);
                 const isLive =
                   selectedMobileDay === timetable.today_day &&
                   liveInfo.state === "live" &&
@@ -205,7 +202,9 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                         >
                           {ltps}
                         </span>
-                        {att && <StatusBadge status={att.status} label={`${att.percentage}%`} />}
+                        {att && hasClasses(att) && (
+                          <StatusBadge status={att.status} label={`${att.percentage}%`} />
+                        )}
                       </div>
                     </div>
                     <div className="mt-1.5 text-sm font-semibold text-ink-primary">
@@ -246,7 +245,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             ) : (
               timetable.today.map((slot, idx) => {
                 const att = attMap.get(slot.course_code);
-                const ltps = getSlotLtps(slot.label);
+                const ltps = inferSlotLtps(slot);
                 return (
                   <div
                     key={idx}
@@ -265,7 +264,9 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                         >
                           {ltps}
                         </span>
-                        {att && <StatusBadge status={att.status} label={`${att.percentage}%`} />}
+                        {att && hasClasses(att) && (
+                          <StatusBadge status={att.status} label={`${att.percentage}%`} />
+                        )}
                       </div>
                     </div>
                     <div className="mt-1.5 text-sm font-semibold text-ink-primary">
@@ -330,7 +331,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                       ) : (
                         slots.map((slot, sIdx) => {
                           const att = attMap.get(slot.course_code);
-                          const ltps = getSlotLtps(slot.label);
+                          const ltps = inferSlotLtps(slot);
                           return (
                             <div
                               key={sIdx}
@@ -355,7 +356,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                                 <span className="text-[11px] font-mono text-brass truncate">
                                   {slot.room || "Room TBD"}
                                 </span>
-                                {att && (
+                                {att && hasClasses(att) && (
                                   <span className="font-mono text-[10px] text-ink-muted tabular-nums">
                                     {att.percentage}%
                                   </span>

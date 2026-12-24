@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, ExternalLink, Info, KeyRound, Play, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
+import { ceilPercent, rawPercent } from "@/lib/attendanceMath";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 
 interface LoginPageProps {
-  onSuccess: (demo: boolean) => void;
+  onSuccess: (demo: boolean, username?: string) => void;
+  /** The ERP ended the last session, so say why the sign-in page is back. */
+  sessionExpired?: boolean;
 }
 
 function isCaptchaOrTimeoutError(msg: string | null): boolean {
@@ -38,7 +41,7 @@ const FORMULA_SAMPLES = [
   { key: "S", name: "Skilling", weight: 25, attended: 14, conducted: 16, tcbr: 0 },
 ];
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired = false }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [captcha, setCaptcha] = useState("");
@@ -117,7 +120,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         auto_solve_captcha: true,
         remember_me: true,
       });
-      onSuccess(false);
+      onSuccess(false, savedUsername || "");
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -160,7 +163,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
         auto_solve_captcha: autoSolve,
         remember_me: rememberMe,
       });
-      onSuccess(false);
+      onSuccess(false, username.trim());
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -189,8 +192,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
     (acc, s) => acc + Math.max(0, s.conducted - (applyTcbr ? s.tcbr : 0)) * s.weight,
     0
   );
-  const previewRaw = previewCon > 0 ? (previewAtt / previewCon) * 100 : 0;
-  const previewCeil = previewCon > 0 ? Math.ceil(previewRaw) : 0;
+  const previewRaw = rawPercent(previewAtt, previewCon);
+  const previewCeil = ceilPercent(previewAtt, previewCon);
 
   return (
     <div className="min-h-[100dvh] overflow-x-hidden bg-canvas text-ink-primary flex flex-col items-center justify-center p-4 lg:p-10">
@@ -332,6 +335,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess }) => {
                     Quick Login
                   </button>
                 </div>
+              </div>
+            )}
+
+            {sessionExpired && !error && !outageError && (
+              <div
+                role="status"
+                className="mt-4 rounded-lg border border-brass/40 bg-brass/10 px-3 py-2 text-xs text-brass"
+              >
+                Your ERP session ended. Sign in again to continue.
               </div>
             )}
 
