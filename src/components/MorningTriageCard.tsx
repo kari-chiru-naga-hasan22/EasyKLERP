@@ -136,7 +136,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-5">
           <div className="min-w-0">
             <h2 className={lead ? "text-base text-ink-secondary" : "section-title"}>{title}</h2>
-            <p className={lead ? "display mt-2 max-w-[12ch]" : "mt-1.5 font-medium text-accent"}>
+            <p className={lead ? "display mt-2 max-w-[12ch]" : `mt-1.5 font-medium ${open.length > 0 && safe === open.length ? "text-status-safe" : ""}`}>
               {headline(open.length, safe, attend, slots.length, isToday)}
             </p>
             {note && <p className="mt-3 max-w-[60ch] text-sm text-ink-secondary">{note}</p>}

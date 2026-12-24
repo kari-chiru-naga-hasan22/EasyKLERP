@@ -25,7 +25,7 @@ export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className =
       <div aria-hidden className="mx-auto -mt-6 h-20 w-4 bg-[repeating-linear-gradient(0deg,#5A5D66_0_7px,#3B3D44_7px_10px)]" />
       <div aria-hidden className="relative z-10 mx-auto -mb-2 h-4 w-9 rounded-md bg-[#C5C9D2]" />
       <div className="sheet overflow-hidden rounded-2xl bg-surface-1 shadow-[0_24px_48px_-16px_rgb(0_0_0/0.55)]">
-        <div className="flex h-14 items-end bg-[#2B3BFF] px-4 pb-2.5 text-sm font-semibold text-white">EasyKLERP</div>
+        <div className="flex h-14 items-end bg-accent px-4 pb-2.5 text-sm font-semibold text-accent-fg">EasyKLERP</div>
         <div className="p-4">
           <div className={`h-[76px] w-[64px] overflow-hidden rounded-lg bg-surface-2 ${blur}`}>
             {profile.photo_url && !noPhoto ? (

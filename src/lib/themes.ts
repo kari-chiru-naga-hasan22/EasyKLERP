@@ -1,4 +1,4 @@
-export type StudioAccentId = "blue" | "violet" | "rose" | "green" | "grey";
+export type StudioAccentId = "blue" | "violet" | "red";
 export type ThemeMode = "dark" | "light";
 
 /** A colour choice sets the whole page, not only the buttons. */
@@ -41,29 +41,21 @@ export const STUDIO_ACCENTS: StudioAccentPalette[] = [
     light: tone("#F1EFF5", "#FFFFFF", "#E8E4EF", "#120F1A", "#413C4D", "#5F596D", "#6D28D9", "#FFFFFF"),
   },
   {
-    id: "rose",
-    name: "Rose",
-    dark: tone("#160F12", "#20181B", "#352A2E", "#FBF7F8", "#D8C7CC", "#B29DA4", "#FF8FB3", "#160F12"),
-    light: tone("#F5EFF1", "#FFFFFF", "#EEE3E7", "#190F13", "#4B3B41", "#69575E", "#C2185B", "#FFFFFF"),
-  },
-  {
-    id: "green",
-    name: "Green",
-    dark: tone("#0E1210", "#161B18", "#28302B", "#F6F9F7", "#C3CEC7", "#9AA89F", "#4FD58C", "#0E1210"),
-    light: tone("#EEF2EF", "#FFFFFF", "#E1E8E3", "#0E1411", "#38433C", "#55615A", "#0A7040", "#FFFFFF"),
-  },
-  {
-    id: "grey",
-    name: "Grey",
-    dark: tone("#101011", "#19191B", "#2C2C2F", "#F7F7F8", "#C8C8CC", "#A1A1A8", "#C8C8CD", "#101011"),
-    light: tone("#F0F0F1", "#FFFFFF", "#E5E5E7", "#111112", "#3F3F43", "#5C5C62", "#3F3F46", "#FFFFFF"),
+    id: "red",
+    name: "Red",
+    dark: tone("#150F10", "#1F1819", "#33292B", "#FBF7F7", "#D8C8CA", "#B29EA1", "#FF8A94", "#150F10"),
+    light: tone("#F5EFF0", "#FFFFFF", "#EEE3E5", "#180F11", "#4A3B3E", "#68575A", "#C8102E", "#FFFFFF"),
   },
 ];
 
 const STORAGE_KEY = "easyklerp_colour_v2";
 const OLD_STORAGE_KEY = "easyklerp_studio_accent_v1";
 /** The old default was stored for everybody, so it does not count as a choice. */
-const OLD_CHOICES: Record<string, StudioAccentId> = { "lavender-dusk": "violet", "crimson-slate": "rose" };
+const OLD_CHOICES: Record<string, StudioAccentId> = {
+  "lavender-dusk": "violet",
+  "crimson-slate": "red",
+  rose: "red",
+};
 
 const isId = (raw: string | null): raw is StudioAccentId => STUDIO_ACCENTS.some((a) => a.id === raw);
 
@@ -71,11 +63,27 @@ export function getSavedStudioAccent(): StudioAccentId {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (isId(raw)) return raw;
-    return OLD_CHOICES[localStorage.getItem(OLD_STORAGE_KEY) || ""] || STUDIO_ACCENTS[0].id;
+    return OLD_CHOICES[raw || ""] || OLD_CHOICES[localStorage.getItem(OLD_STORAGE_KEY) || ""] || STUDIO_ACCENTS[0].id;
   } catch {
     return STUDIO_ACCENTS[0].id; // Storage is blocked
   }
 }
+
+export function saveStudioAccent(id: StudioAccentId): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, id);
+  } catch {
+    // Storage is blocked: the choice lasts for this visit
+  }
+}
+
+/** What a student picks from: one of the colours on a light page, or the dark page. */
+export type Look = StudioAccentId | "dark";
+
+export const LOOKS: { id: Look; name: string; swatch: string }[] = [
+  ...STUDIO_ACCENTS.map((a) => ({ id: a.id, name: a.name, swatch: a.light.hex })),
+  { id: "dark", name: "Dark", swatch: STUDIO_ACCENTS[0].dark.canvas },
+];
 
 export function getAccentPalette(id: StudioAccentId): StudioAccentPalette {
   return STUDIO_ACCENTS.find((a) => a.id === id) || STUDIO_ACCENTS[0];
@@ -138,13 +146,9 @@ export function applyStudioAccent(id: StudioAccentId, themeMode: ThemeMode): voi
     "--slab-faint": channels(palette.dark.inkFaint),
     "--slab-accent": channels(palette.dark.hex),
     "--slab-accent-fg": channels(palette.dark.fg),
+    "--sheet-accent": channels(palette.light.hex),
   };
   for (const [name, value] of Object.entries(values)) document.documentElement.style.setProperty(name, value);
   // The browser's own bar on phones follows the page
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.canvas);
-  try {
-    localStorage.setItem(STORAGE_KEY, id);
-  } catch {
-    // Storage is blocked: the choice lasts for this visit
-  }
 }

@@ -76,7 +76,7 @@
   --text-primary: 15 16 20;
   --text-secondary: 59 61 68;
   --text-muted: 90 93 102;
-  --accent-primary: 43 59 255;
+  --accent-primary: var(--sheet-accent, 43 59 255);
   --accent-fg: 255 255 255;
   --status-safe: 10 105 66;
   --status-warn: 134 80 0;

@@ -13,7 +13,7 @@ import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { formatRelativeTime } from "@/lib/cache";
 import { studentYears } from "@/lib/terms";
 import { readableName } from "@/lib/text";
-import { STUDIO_ACCENTS, type StudioAccentId, type ThemeMode } from "@/lib/themes";
+import { LOOKS, type Look } from "@/lib/themes";
 import type { NavRoute, ProfileSummary, TermOptionsBundle } from "@/lib/types";
 
 interface AppShellProps {
@@ -32,10 +32,8 @@ interface AppShellProps {
   refreshing: boolean;
   onRefresh: () => void;
   onLogout: () => void;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
-  accentId: StudioAccentId;
-  onChangeAccent: (id: StudioAccentId) => void;
+  look: Look;
+  onChangeLook: (look: Look) => void;
   onOpenCommandPalette: () => void;
   attendanceDiff?: AttendanceDiffRecord | null;
   onDismissDiff?: () => void;
@@ -153,35 +151,31 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   const settings = (
     <div className="space-y-3">
-      <Switch label="Dark theme" checked={props.theme === "dark"} onChange={props.onToggleTheme} />
+      <div>
+        <p className="text-sm">Colour</p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {LOOKS.map((look) => (
+            <button
+              key={look.id}
+              type="button"
+              aria-pressed={props.look === look.id}
+              onClick={() => props.onChangeLook(look.id)}
+              className={`flex min-h-[44px] items-center gap-2.5 rounded-full border px-3.5 text-sm ${
+                props.look === look.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
+              }`}
+            >
+              <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
+              {look.name}
+            </button>
+          ))}
+        </div>
+      </div>
       <Switch
         label="Hide marks and personal details"
         hint="Shift + P"
         checked={privacyBlur}
         onChange={togglePrivacyBlur}
       />
-      <div>
-        <p className="text-sm">Colour</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {STUDIO_ACCENTS.map((accent) => (
-            <button
-              key={accent.id}
-              type="button"
-              aria-pressed={props.accentId === accent.id}
-              onClick={() => props.onChangeAccent(accent.id)}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-3 text-sm md:min-h-[38px] ${
-                props.accentId === accent.id ? "border-ink-primary font-semibold" : "border-hairline-strong text-ink-secondary"
-              }`}
-            >
-              <span
-                className="h-5 w-5 rounded-full border-[5px]"
-                style={{ backgroundColor: accent[props.theme].hex, borderColor: accent[props.theme].canvas }}
-              />
-              {accent.name}
-            </button>
-          ))}
-        </div>
-      </div>
     </div>
   );
 
@@ -229,6 +223,23 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           ))}
         </nav>
         <div className="space-y-2 p-3">
+          <div role="group" aria-label="Colour" className="flex gap-1 pb-1">
+            {LOOKS.map((look) => (
+              <button
+                key={look.id}
+                type="button"
+                title={look.name}
+                aria-label={look.name}
+                aria-pressed={props.look === look.id}
+                onClick={() => props.onChangeLook(look.id)}
+                className={`grid h-9 w-9 place-items-center rounded-full border-2 ${
+                  props.look === look.id ? "border-ink-primary" : "border-transparent hover:border-hairline-strong"
+                }`}
+              >
+                <span className="h-5 w-5 rounded-full border border-hairline-strong" style={{ backgroundColor: look.swatch }} />
+              </button>
+            ))}
+          </div>
           {profile && (
             <div className="px-2 text-sm">
               <p className="truncate font-medium">{readableName(profile.name)}</p>

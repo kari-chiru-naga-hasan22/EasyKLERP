@@ -143,7 +143,7 @@ export const AdminPage: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
-    applyStudioAccent(getSavedStudioAccent(), theme);
+    applyStudioAccent(theme === "dark" ? "blue" : getSavedStudioAccent(), theme);
   }, [theme]);
 
   // Inject robots noindex,nofollow meta while mounted

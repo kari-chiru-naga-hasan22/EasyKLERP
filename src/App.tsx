@@ -61,7 +61,10 @@ import {
   getSavedTheme,
   saveTheme,
   type ThemeMode,
+  LOOKS,
+  saveStudioAccent,
   STUDIO_ACCENTS,
+  type Look,
   type StudioAccentId,
 } from "@/lib/themes";
 import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
@@ -194,6 +197,18 @@ export const App: React.FC = () => {
     setTheme(next);
   };
   const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
+  // The dark page has one look. The chosen colour is kept for when the student goes back to light.
+  const look: Look = theme === "dark" ? "dark" : accentId;
+  const paletteId = theme === "dark" ? STUDIO_ACCENTS[0].id : accentId;
+  const chooseLook = (next: Look) => {
+    const mode = next === "dark" ? "dark" : "light";
+    saveTheme(mode);
+    setTheme(mode);
+    if (next !== "dark") {
+      saveStudioAccent(next);
+      setAccentId(next);
+    }
+  };
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
@@ -213,8 +228,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
-    applyStudioAccent(accentId, theme);
-  }, [theme, accentId]);
+    applyStudioAccent(paletteId, theme);
+  }, [theme, paletteId]);
 
   useEffect(() => {
     if (checkingAuth) return;
@@ -919,10 +934,7 @@ export const App: React.FC = () => {
         }}
         onToggleTheme={toggleTheme}
         onCycleAccent={() =>
-          setAccentId((prev) => {
-            const idx = STUDIO_ACCENTS.findIndex((a) => a.id === prev);
-            return STUDIO_ACCENTS[(idx + 1) % STUDIO_ACCENTS.length].id;
-          })
+          chooseLook(LOOKS[(LOOKS.findIndex((l) => l.id === look) + 1) % LOOKS.length].id)
         }
         onExportIcs={() => {
           if (shownTimetable) {
@@ -951,7 +963,7 @@ export const App: React.FC = () => {
               tcbrMode={tcbrMode}
               cgpaData={cgpa}
               exams={exams}
-              accentId={accentId}
+              accentId={paletteId}
             />
           )}
           {telegramOpen && (
@@ -988,10 +1000,8 @@ export const App: React.FC = () => {
         refreshing={refreshing || moduleLoading}
         onRefresh={handleRefresh}
         onLogout={() => void handleLogout()}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        accentId={accentId}
-        onChangeAccent={setAccentId}
+        look={look}
+        onChangeLook={chooseLook}
         onOpenCommandPalette={() => setCmdOpen(true)}
         attendanceDiff={attendanceDiff}
         onDismissDiff={handleDismissDiff}
