@@ -748,6 +748,21 @@ _NO_SUMMARY = {
 }
 
 
+def _why_no_results(html: str) -> str | None:
+    """
+    What the ERP says about a term without results, such as "Result Schedule not Exists", or an
+    empty text when it gives no reason. None when this is not a results page, but an error page.
+    """
+    soup = make_soup(html)
+    for heading in soup.find_all(["h3", "h4", "h5"]):
+        if clean_text(heading.get_text()).lower() == "report status":
+            reason = heading.find_next(class_="alert")
+            return clean_text(reason.get_text()) if reason else ""
+    if soup.find(id="dynamicmodel-academicyear") or re.search(r"no results found", html, re.I):
+        return ""
+    return None
+
+
 async def _fetch_end_results(client, form_html: str, year_id: str, sem_id: str) -> dict[str, Any]:
     """Semester results of one term, each course with its internal and external marks."""
     soup = make_soup(form_html)
@@ -767,6 +782,9 @@ async def _fetch_end_results(client, form_html: str, year_id: str, sem_id: str) 
         html = posted.text
 
     rows = parse_end_results_table(html)
+    message = "" if rows else _why_no_results(html)
+    if message is None:
+        raise page_error("The ERP did not return your results. Try again in a moment.")
     sem = asyncio.Semaphore(8)
 
     async def _add_marks(row: dict[str, Any]) -> bool:
@@ -787,6 +805,7 @@ async def _fetch_end_results(client, form_html: str, year_id: str, sem_id: str) 
     loaded = await asyncio.gather(*[_add_marks(row) for row in rows])
     return {
         "end_results": rows,
+        "end_results_message": message,
         "end_results_summary": parse_semendresult_summary(html),
         "end_results_options": {
             "academic_years": extract_select_options(form_html, ["dynamicmodel-academicyear"]),
@@ -840,6 +859,7 @@ async def fetch_exams_bundle(
     if isinstance(results, BaseException):
         results = {
             "end_results": [],
+            "end_results_message": "",
             "end_results_summary": dict(_NO_SUMMARY),
             "end_results_options": {"academic_years": [], "semesters": [], "selected_year": "", "selected_sem": ""},
             "partial": True,

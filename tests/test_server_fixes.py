@@ -258,6 +258,26 @@ def test_a_part_of_the_exam_section_that_failed_is_named():
     assert answer["partial"] is True and len(answer["seating"]) == 1
 
 
+@pytest.mark.parametrize(
+    "page, message",
+    [
+        ('<h4> Report Status </h4><div class="alert">Result Schedule not Exists</div>', "Result Schedule not Exists"),
+        ("<div class='empty'>No results found.</div>", ""),
+        ("<h1>Bad Gateway</h1>", None),
+    ],
+)
+def test_no_results_yet_is_told_apart_from_a_broken_page(page, message):
+    form = select("dynamicmodel-academicyear", **{"29": "2026-2027"}) + select("dynamicmodel-semester", **{"2": "Even Sem"})
+
+    others = {"examsection": "<p></p>", "studentendexamresult": "<p></p>"}
+    erp = FakeErp({"semendresult": form, **others}, post={"semendresult": page})
+    answer = run(exams.fetch_exams_bundle(erp, "29", "2"))
+    if message is None:
+        assert "end_results" in answer["failed_parts"]
+    else:
+        assert answer["end_results_message"] == message and "end_results" not in answer["failed_parts"]
+
+
 def test_an_ended_session_is_not_reported_as_an_empty_exam_section():
     erp = FakeErp({"studentendexamresult": HTTPException(401, "Sign in again"), "examsection": "<p></p>"})
     with pytest.raises(HTTPException):
