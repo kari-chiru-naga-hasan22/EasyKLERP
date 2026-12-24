@@ -155,8 +155,6 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   const settings = (
     <div className="space-y-4">
-  const settings = (
-    <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">Appearance</p>
         <div className="inline-flex rounded-full border border-hairline-strong bg-surface-2 p-0.5">
