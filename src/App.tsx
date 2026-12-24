@@ -31,6 +31,7 @@ import {
 import { DEMO_BOOTSTRAP } from "@/lib/demoData";
 import { downloadTimetableIcs } from "@/lib/icsExport";
 import { dedupInFlight, fetchModule, prefetchModule } from "@/lib/queryManager";
+import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
 import {
   applyStudioAccent,
   getSavedStudioAccent,
@@ -140,6 +141,20 @@ export const App: React.FC = () => {
       // Ignore storage errors
     }
   }, [theme, accentId]);
+
+  useEffect(() => {
+    if (checkingAuth) return;
+    const activeView = !authenticated ? "login" : demoMode ? "demo" : route;
+    sendTelemetryBeacon(activeView);
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        sendTelemetryBeacon(activeView, { force: true });
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [checkingAuth, authenticated, demoMode, route]);
 
   const diffScopeKey = getDiffScopeKey(demoMode ? "demo" : "live", yearId, semId, tcbrMode);
 

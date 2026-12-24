@@ -36,7 +36,7 @@ def get_terminal_erp_creds() -> Optional[dict[str, str]]:
 import httpx
 from bs4 import BeautifulSoup
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
 try:
@@ -636,7 +636,16 @@ async def auth_init(request: Request, response: Response):
 
 
 @router.post("/login")
-async def auth_login(payload: LoginRequest, request: Request, response: Response):
+async def auth_login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+):
+    from api.admin.auth import has_valid_admin_session
+    from api.analytics.store import record_login_failure, record_login_success
+
+    is_admin = has_valid_admin_session(request)
     username = (payload.username or "").strip()
     password = payload.password or ""
 
@@ -651,14 +660,22 @@ async def auth_login(payload: LoginRequest, request: Request, response: Response
         auto_solve = payload.auto_solve_captcha
 
     preauth = decrypt_payload(request.cookies.get(COOKIE_PREAUTH))
-    cookies = await perform_klerp_login(
-        username=username,
-        password=password,
-        captcha=payload.captcha,
-        preauth=preauth,
-        auto_solve=auto_solve,
-        max_retries=6,
-    )
+    try:
+        cookies = await perform_klerp_login(
+            username=username,
+            password=password,
+            captcha=payload.captcha,
+            preauth=preauth,
+            auto_solve=auto_solve,
+            max_retries=6,
+        )
+    except HTTPException:
+        if not is_admin:
+            await record_login_failure()
+        raise
+
+    if not is_admin:
+        background_tasks.add_task(record_login_success, username)
 
     secure = _is_secure_cookie(request)
     session_token = encrypt_payload({"cookies": cookies, "username": username})

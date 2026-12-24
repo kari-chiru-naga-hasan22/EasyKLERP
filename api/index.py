@@ -69,8 +69,12 @@ from api.term_detector import (
     match_dropdown_options,
     parse_admission_date,
 )
+from api.admin import router as admin_router
+from api.analytics import router as analytics_router
+from api.analytics.store import record_api_health
 from api.tg_alerts import router as tg_router
 
+from starlette.background import BackgroundTask, BackgroundTasks
 from starlette.middleware.gzip import GZipMiddleware
 
 try:
@@ -161,6 +165,24 @@ async def httpx_connect_handler(_request: Request, exc: httpx.RequestError):
     )
 
 
+_HEALTH_TRACK_EXCLUDED_PREFIXES = (
+    "/api/admin",
+    "/api/t",
+    "/api/health",
+    "/api/cron",
+    "/api/telegram/webhook",
+)
+
+
+def _should_track_api_health(path: str) -> bool:
+    if not path.startswith("/api/"):
+        return False
+    return not any(
+        path == prefix or path.startswith(f"{prefix}/")
+        for prefix in _HEALTH_TRACK_EXCLUDED_PREFIXES
+    )
+
+
 @app.middleware("http")
 async def add_server_timing_header(request: Request, call_next):
     start = time.perf_counter()
@@ -178,10 +200,39 @@ async def add_server_timing_header(request: Request, call_next):
         response.headers["Server-Timing"] = f"app;dur={dur_ms}"
     if lat_ms is not None:
         response.headers["X-KLERP-Latency-Ms"] = str(lat_ms)
+
+    path = request.url.path
+    if _should_track_api_health(path):
+        status = response.status_code
+        if status == 504:
+            outcome = "timeout"
+        elif status == 503:
+            outcome = "unavailable"
+        elif status >= 500:
+            outcome = "err5xx"
+        elif status < 400 or status == 401:
+            outcome = "ok" if status < 400 else None
+        else:
+            outcome = None
+        if outcome is not None:
+            tracked_latency = int(lat_ms if lat_ms is not None else dur_ms)
+            bg = BackgroundTask(record_api_health, outcome, tracked_latency)
+            if response.background is None:
+                response.background = bg
+            elif isinstance(response.background, BackgroundTasks):
+                response.background.tasks.append(bg)
+            else:
+                tasks = BackgroundTasks()
+                tasks.tasks.append(response.background)
+                tasks.tasks.append(bg)
+                response.background = tasks
+
     return response
 
 app.include_router(auth_router)
 app.include_router(tg_router)
+app.include_router(analytics_router)
+app.include_router(admin_router)
 
 
 def _now_iso() -> str:

@@ -1,4 +1,4 @@
-const CACHE_NAME = "easyklerp-shell-v2";
+const CACHE_NAME = "easyklerp-shell-v3";
 const SHELL_ASSETS = ["/", "/index.html", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -21,8 +21,13 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // CRITICAL: Never cache POST requests or /api/* endpoints (preserve cookies & live data)
-  if (request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  // CRITICAL: Never cache POST requests, /api/*, or /admin routes (preserve cookies & live data)
+  if (
+    request.method !== "GET" ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/admin" ||
+    url.pathname.startsWith("/admin/")
+  ) {
     return;
   }
 
