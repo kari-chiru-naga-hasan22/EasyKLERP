@@ -4,7 +4,7 @@ import {
   MessageSquare, Moon, RefreshCw, Search, Send, Settings, Sun, Ticket, User,
 } from "lucide-react";
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
-import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
+import { MadeByBadge } from "@/components/MadeByBadge";
 import { AniListAvatarPicker } from "@/components/AniListAvatarPicker";
 import { useOnlineStatus } from "@/components/OfflineBanner";
 import { Button, Dialog, Field, IconButton, inputClass, Switch } from "@/components/ui";
@@ -255,7 +255,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
       <aside className="no-print sticky top-0 hidden h-[100dvh] w-60 shrink-0 flex-col lg:flex">
         <div className="px-5 pb-3 pt-5">
           <p className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</p>
-          <MadeBySunnyBadge />
+          <MadeByBadge size="sm" className="mt-1.5" />
         </div>
         <nav aria-label="Pages" className="flex-1 space-y-0.5 overflow-y-auto px-3">
           {NAV.map(({ id, label, icon: Icon }) => (

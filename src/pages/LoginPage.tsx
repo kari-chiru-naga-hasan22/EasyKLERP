@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
+import { MadeByBadge } from "@/components/MadeByBadge";
 import { Button, Field, IconButton, Meter, Notice, STATUS_TEXT, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { api, ApiError } from "@/lib/api";
@@ -144,7 +144,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
   return (
     <main className="grid min-h-[100dvh] bg-canvas text-ink-primary lg:grid-cols-[1.15fr_1fr] lg:p-3">
       <section className="slab flex flex-col justify-between gap-8 overflow-hidden rounded-b-2xl px-5 py-6 md:px-10 md:py-9 lg:rounded-2xl">
-        <h1 className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</h1>
+          <MadeByBadge size="sm" className="sm:hidden" />
+          <MadeByBadge size="md" className="hidden sm:inline-flex" />
+        </div>
         <div aria-hidden className="sheet hidden w-full max-w-[420px] rotate-[-4deg] self-center rounded-2xl bg-surface-1 p-6 lg:block">
           <p className="flex items-baseline justify-between">
             <span className="text-xl font-medium tracking-[-0.02em]">Can I skip tomorrow?</span>
@@ -296,9 +300,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           </Button>
         </div>
 
-        <div className="mt-8 space-y-1 text-xs text-ink-secondary">
+        <div className="mt-8 text-xs text-ink-secondary">
           <p>Not an official KL University website. Your sign-in is kept encrypted in this browser.</p>
-          <MadeBySunnyBadge />
         </div>
       </div>
       </div>

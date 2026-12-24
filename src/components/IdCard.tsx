@@ -48,15 +48,26 @@ export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className =
           </div>
           <p className="mt-3 line-clamp-2 text-xl font-medium leading-[1.1] tracking-[-0.03em]">{name}</p>
           <p className={`mt-1 text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</p>
-          {facts.length > 0 && (
-            <dl className="mt-3 flex gap-5 border-t border-hairline pt-3">
-              {facts.map((f) => (
-                <div key={f.label}>
-                  <dt className="text-xs text-ink-secondary">{f.label}</dt>
-                  <dd className={`figure text-lg ${blur}`}>{f.value}</dd>
-                </div>
-              ))}
-            </dl>
+          {facts.length > 0 ? (
+            <div className="mt-3 flex items-end justify-between gap-2 border-t border-hairline pt-3">
+              <dl className="flex min-w-0 flex-wrap gap-4">
+                {facts.map((f) => (
+                  <div key={f.label} className="min-w-0">
+                    <dt className="text-xs text-ink-secondary">{f.label}</dt>
+                    <dd className={`figure text-lg ${blur}`}>{f.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <span className="shrink-0 cursor-default select-none whitespace-nowrap font-mono text-[10px] leading-none tracking-tight text-ink-muted">
+                by <span className="font-semibold text-accent">Sunny</span>
+              </span>
+            </div>
+          ) : (
+            <div className="mt-3 flex justify-end border-t border-hairline pt-2.5">
+              <span className="cursor-default select-none whitespace-nowrap font-mono text-[10px] leading-none tracking-tight text-ink-muted">
+                by <span className="font-semibold text-accent">Sunny</span>
+              </span>
+            </div>
           )}
         </div>
       </div>
