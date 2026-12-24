@@ -907,7 +907,7 @@ export const DEMO_QP_PAPER: import("./types").QpPaperResponse = {
 
 export const DEMO_FEES: FeesResponse = {
   synced_at: NOW,
-  dues: { "Tuition Fee": "1,25,000", "Hostel Fee": "0", "Exam Fee": "0" },
+  dues: { "Tuition Fee": "0", "Hostel Fee": "0", "Exam Fee": "0" },
   payments: [
     { "Receipt No": "KL2026071842", Date: "14-07-2026", "Payment For": "Tuition Fee — 2026-2027 Odd Sem", Amount: "1,25,000", Mode: "UPI / NetBanking", Status: "SUCCESS" },
     { "Receipt No": "KL2026082910", Date: "22-08-2026", "Payment For": "ERP / SAP Fee", Amount: "1,500", Mode: "UPI", Status: "SUCCESS" },

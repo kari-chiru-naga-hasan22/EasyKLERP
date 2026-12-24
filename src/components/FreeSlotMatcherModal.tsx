@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { useKey } from "./ui";
 import { Check, Copy, Plus, Trash2, Users, X } from "lucide-react";
 import {
   decodeFreeSlotCode,
@@ -54,6 +55,8 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
     const matrices = [myMatrix, ...enabledFriends.map((x) => x.matrix)];
     return intersectFreeSlots(matrices, 10);
   }, [myMatrix, enabledFriends]);
+
+  useKey("Escape", onClose, isOpen);
 
   if (!isOpen) return null;
 
@@ -114,7 +117,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
       onClick={onClose}
     >
       <div
@@ -123,11 +126,11 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline bg-surface-2">
           <div className="flex items-center gap-2.5">
-            <Users className="h-4 w-4 text-emerald" />
-            <h3 className="font-display text-base font-bold text-ink-primary">
+            <Users className="h-4 w-4 text-accent" />
+            <h3 className="text-base font-bold text-ink-primary">
               Find Free Slots with Friends
             </h3>
-            <span className="rounded-full border border-hairline bg-surface-1 px-2 py-0.5 font-mono text-[10px] text-ink-muted">
+            <span className="rounded-full border border-hairline bg-surface-1 px-2 py-0.5 tabular-nums text-xs text-ink-muted">
               Zero-PII Bitmask
             </span>
           </div>
@@ -143,12 +146,12 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
 
         <div className="flex-1 overflow-y-auto p-5 space-y-5">
           {/* My Code Bar */}
-          <div className="rounded-xl border border-emerald/30 bg-emerald/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="rounded-xl border border-accent/30 bg-accent/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="font-mono text-[10px] uppercase tracking-wider text-emerald font-semibold">
+              <div className="tabular-nums text-xs text-accent font-semibold">
                 Your Free-Slot Code (No Name / Roll No. / Courses)
               </div>
-              <div className="mt-1 font-mono text-base font-bold text-ink-primary tracking-wide select-all">
+              <div className="mt-1 tabular-nums text-base font-bold text-ink-primary select-all">
                 {myCode}
               </div>
             </div>
@@ -156,7 +159,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleCopyMyCode(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald px-3 py-1.5 font-mono text-xs font-bold text-canvas hover:opacity-90 active:scale-95 transition-all"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 tabular-nums text-xs font-bold text-accent-fg hover:opacity-90 transition-all"
               >
                 {copiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copiedCode ? "Copied!" : "Copy My Free-Slot Code"}</span>
@@ -164,7 +167,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
               <button
                 type="button"
                 onClick={() => handleCopyMyCode(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary hover:bg-surface-2 active:scale-95 transition-all"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-hairline-strong bg-surface-1 px-3 py-1.5 tabular-nums text-xs text-ink-primary hover:bg-surface-2 transition-all"
               >
                 <span>Copy WhatsApp Invite</span>
               </button>
@@ -178,14 +181,14 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
               className="md:col-span-5 rounded-xl border border-hairline bg-surface-2/60 p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+                <span className="tabular-nums text-xs text-ink-muted">
                   Add Friend Code (Max 5)
                 </span>
                 {(isDemo || friends.length === 0) && (
                   <button
                     type="button"
                     onClick={handleLoadDemoFriends}
-                    className="font-mono text-[10px] text-emerald hover:underline"
+                    className="tabular-nums text-xs text-accent hover:underline"
                   >
                     Load Sample Friends
                   </button>
@@ -196,21 +199,21 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
                 value={newLabel}
                 onChange={(e) => setNewLabel(e.target.value)}
                 placeholder='Label (e.g. "Hasan")'
-                className="w-full rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                className="w-full rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
               />
               <input
                 type="text"
                 value={newCode}
                 onChange={(e) => setNewCode(e.target.value)}
                 placeholder="Paste EK1-... code"
-                className="w-full rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-emerald focus:outline-none"
+                className="w-full rounded-lg border border-hairline bg-surface-1 px-3 py-1.5 tabular-nums text-xs text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
               />
               {errorMsg && (
-                <div className="text-[11px] font-mono text-status-danger">{errorMsg}</div>
+                <div className="text-xs tabular-nums text-status-danger">{errorMsg}</div>
               )}
               <button
                 type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald/40 bg-emerald/15 px-3 py-2 font-mono text-xs font-semibold text-emerald hover:bg-emerald/25 active:scale-95 transition-all"
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-accent/40 bg-accent/15 px-3 py-2 tabular-nums text-xs font-semibold text-accent hover:bg-accent/25 transition-all"
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Add Friend</span>
@@ -218,16 +221,16 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
             </form>
 
             <div className="md:col-span-7 rounded-xl border border-hairline bg-surface-2/60 p-4 space-y-2.5">
-              <div className="font-mono text-[10px] uppercase tracking-wider text-ink-muted">
+              <div className="tabular-nums text-xs text-ink-muted">
                 Comparing Against ({enabledFriends.length} selected)
               </div>
               {friends.length === 0 ? (
                 <div className="py-6 text-center text-xs text-ink-muted">
-                  No friends added yet. Paste a friend&apos;s <span className="font-mono">EK1-</span> code or click{" "}
+                  No friends added yet. Paste a friend&apos;s <span className="tabular-nums">EK1-</span> code or click{" "}
                   <button
                     type="button"
                     onClick={handleLoadDemoFriends}
-                    className="text-emerald underline"
+                    className="text-accent underline"
                   >
                     Load Sample Friends
                   </button>
@@ -245,13 +248,13 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
                           type="checkbox"
                           checked={f.enabled}
                           onChange={() => toggleFriend(f.id)}
-                          className="h-4 w-4 accent-emerald rounded"
+                          className="h-4 w-4 accent-accent rounded"
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-ink-primary truncate">
                             {f.label}
                           </div>
-                          <div className="font-mono text-[10px] text-ink-muted truncate">
+                          <div className="tabular-nums text-xs text-ink-muted truncate">
                             {f.code}
                           </div>
                         </div>
@@ -272,11 +275,11 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
           </div>
 
           {/* Best Common Gaps Highlight */}
-          <div className="rounded-xl border border-brass/35 bg-brass/10 px-4 py-3">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-brass font-semibold">
+          <div className="rounded-xl border border-status-warn/35 bg-status-warn/10 px-4 py-3">
+            <div className="tabular-nums text-xs text-status-warn font-semibold">
               Best Common Gaps ({1 + enabledFriends.length} {enabledFriends.length === 0 ? "person" : "people"})
             </div>
-            <div className="mt-1 font-mono text-xs text-ink-primary tabular-nums">
+            <div className="mt-1 tabular-nums text-xs text-ink-primary">
               {topGaps.length === 0
                 ? "No common free periods found across selected schedules."
                 : topGaps
@@ -286,13 +289,13 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
                           g.periodsCount === 1 ? "period" : "periods"
                         })`
                     )
-                    .join("  ·  ")}
+                    .join(" ,  ")}
             </div>
           </div>
 
           {/* Mon-Sat Overlap Grid (P1..P10) */}
           <div className="rounded-xl border border-hairline bg-surface-1 overflow-x-auto">
-            <table className="w-full text-left text-[11px] font-mono">
+            <table className="w-full text-left text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-hairline bg-surface-2 text-ink-muted">
                   <th className="px-3 py-2">Day</th>
@@ -301,7 +304,7 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
                     return (
                       <th key={p} className="px-2 py-2 text-center whitespace-nowrap">
                         <div>P{p}</div>
-                        <div className="text-[9px] font-normal text-ink-muted">
+                        <div className="text-xs font-normal text-ink-muted">
                           {KL_PERIOD_TIMES[p]?.start}
                         </div>
                       </th>
@@ -318,13 +321,13 @@ export const FreeSlotMatcherModal: React.FC<FreeSlotMatcherModalProps> = ({
                       return (
                         <td key={pIdx} className="px-1.5 py-1.5 text-center">
                           <span
-                            className={`inline-block w-full rounded px-1.5 py-1 text-[10px] font-semibold ${
+                            className={`inline-block w-full rounded px-1.5 py-1 text-xs font-semibold ${
                               isFree
-                                ? "bg-emerald/20 text-emerald border border-emerald/40"
+                                ? "bg-accent/20 text-accent border border-accent/40"
                                 : "bg-surface-2 text-ink-muted/60"
                             }`}
                           >
-                            {isFree ? "FREE" : "·"}
+                            {isFree ? "Free" : ""}
                           </span>
                         </td>
                       );

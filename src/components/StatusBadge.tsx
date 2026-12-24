@@ -22,7 +22,7 @@ const DOT_STYLES: Record<AttendanceStatus, string> = {
 
 export const StatusBadge: React.FC<StatusBadgeProps> = ({ status, label }) => (
   <span
-    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${STYLES[status]}`}
+    className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums text-xs font-medium ${STYLES[status]}`}
   >
     <span className={`h-1.5 w-1.5 rounded-full ${DOT_STYLES[status]}`} />
     {label}

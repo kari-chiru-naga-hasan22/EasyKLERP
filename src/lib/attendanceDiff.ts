@@ -1,4 +1,5 @@
 import { effectiveConductedForMode, hasClasses } from "./attendanceMath";
+import { dataStore } from "./cache";
 import type { AttendanceSubject, TcbrMode } from "./types";
 
 const SNAPSHOT_STORAGE_KEY = "easyklerp_att_prev_snapshot_v1";
@@ -150,7 +151,7 @@ export function diffSnapshots(
 
 function readJsonMap<T>(storageKey: string): Record<string, T> {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = dataStore().getItem(storageKey);
     if (!raw) return {};
     return JSON.parse(raw) as Record<string, T>;
   } catch {
@@ -160,7 +161,7 @@ function readJsonMap<T>(storageKey: string): Record<string, T> {
 
 function writeJsonMap<T>(storageKey: string, map: Record<string, T>): void {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(map));
+    dataStore().setItem(storageKey, JSON.stringify(map));
   } catch {
     // Ignore storage quota errors
   }

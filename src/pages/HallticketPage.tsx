@@ -34,12 +34,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
     <div className="space-y-6">
       <div className="no-print flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-hairline">
         <div>
-          <div className="font-mono text-[10px] uppercase tracking-widest text-ink-muted">
-            Examination Permit
-          </div>
-          <h1 className="mt-1 font-display text-2xl lg:text-3xl font-bold tracking-tight text-ink-primary">
-            Hallticket
-          </h1>
+          <h1 className="text-2xl font-semibold text-ink-primary md:text-3xl">Hall ticket</h1>
         </div>
 
         <div className="flex items-center gap-2.5">
@@ -47,7 +42,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
             value={regularity}
             onChange={(e) => onRegularityChange?.(e.target.value)}
             aria-label="Exam type"
-            className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 text-xs text-ink-primary focus:border-emerald focus:outline-none"
+            className="rounded-lg border border-hairline-strong bg-surface-1 px-3 py-2 text-xs text-ink-primary focus:border-accent focus:outline-none"
           >
             <option value="Regular">Regular</option>
             <option value="Supplementary">Supplementary</option>
@@ -58,7 +53,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
               href={fileUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas"
+              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-fg"
             >
               Open hall ticket PDF
             </a>
@@ -66,7 +61,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
           {data?.published && exams.length > 0 && (
             <button
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-fg hover:opacity-90 transition-opacity"
             >
               <Printer className="h-3.5 w-3.5" />
               <span>Print / Save PDF</span>
@@ -76,7 +71,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
       </div>
 
       {loading && !data ? (
-        <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs font-mono text-ink-secondary">
+        <div className="rounded-xl border border-hairline bg-surface-1 p-8 text-xs tabular-nums text-ink-secondary">
           Checking hallticket publication status...
         </div>
       ) : !data?.published ? (
@@ -93,12 +88,12 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
         <div className="print-card rounded-xl border border-hairline bg-surface-1 p-6 lg:p-8 space-y-6">
           <div className="border-b border-hairline pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <div className="font-mono text-[11px] uppercase tracking-widest text-brass">
-                KL University — Official Examination Hallticket
+              <div className="tabular-nums text-xs text-status-warn">
+                KL University, Official Examination Hallticket
               </div>
-              <div className="mt-1 font-serif text-2xl text-ink-primary">{data.student_info}</div>
+              <div className="mt-1 text-2xl text-ink-primary">{data.student_info}</div>
             </div>
-            <span className="self-start sm:self-auto rounded-md border border-status-safe/40 bg-status-safe/15 px-3 py-1 text-xs font-mono font-semibold text-status-safe">
+            <span className="self-start sm:self-auto rounded-md border border-status-safe/40 bg-status-safe/15 px-3 py-1 text-xs tabular-nums font-semibold text-status-safe">
               {regularity.toUpperCase()}
             </span>
           </div>
@@ -106,7 +101,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
+                <tr className="border-b border-hairline text-ink-muted tabular-nums text-xs">
                   {columns.map((h) => (
                     <th key={h} className="px-3 py-2.5 font-medium whitespace-nowrap">
                       {h}
@@ -114,7 +109,7 @@ export const HallticketPage: React.FC<HallticketPageProps> = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline font-mono tabular-nums">
+              <tbody className="divide-y divide-hairline tabular-nums">
                 {exams.map((row, idx) => (
                   <tr key={idx}>
                     {columns.map((h) => (

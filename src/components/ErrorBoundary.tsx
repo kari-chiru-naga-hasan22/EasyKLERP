@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       >
         <AlertCircle className="mx-auto h-8 w-8 text-status-danger" />
         <div className="space-y-1">
-          <h2 className="font-display text-base font-bold text-ink-primary">
+          <h2 className="text-base font-bold text-ink-primary">
             This page could not be shown
           </h2>
           <p className="mx-auto max-w-md text-xs leading-relaxed text-ink-secondary">
@@ -55,7 +55,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <button
               type="button"
               onClick={() => this.setState({ error: null })}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-accent px-4 py-2 text-xs font-semibold text-accent-fg hover:opacity-90 transition-opacity"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Try again</span>

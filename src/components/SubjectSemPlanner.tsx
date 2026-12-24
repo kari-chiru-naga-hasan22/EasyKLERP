@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Compass,
   HelpCircle,
   Minus,
   Plus,
@@ -146,7 +145,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
     if (projection.projectedWeightedDenom === 0) return "No classes to project yet";
     if (projection.totalRemainingClasses === 0) {
       return projection.termEnded
-        ? `Term ended · Final: ${projection.projectedCeilPct}%`
+        ? `Term ended, Final: ${projection.projectedCeilPct}%`
         : `Final: ${projection.projectedCeilPct}%`;
     }
     const target85Left = projection.bunkBudget85Points;
@@ -161,20 +160,20 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
         })
         .filter(Boolean);
       const budgetText =
-        budgetParts.length > 0 ? ` · Budget: ${budgetParts.join(" / ")} for 85%` : "";
-      return `Est. ~${projection.totalRemainingClasses}h left${budgetText}`;
+        budgetParts.length > 0 ? `, can miss ${budgetParts.join(" / ")} for 85%` : "";
+      return `About ${projection.totalRemainingClasses}h left${budgetText}`;
     }
     if (projection.is85Reachable) {
-      return `Est. ~${projection.totalRemainingClasses}h left · Attend remaining to hit 85%`;
+      return `About ${projection.totalRemainingClasses}h left, Attend remaining to hit 85%`;
     }
-    return `Est. ~${projection.totalRemainingClasses}h left · Aiming for 75% Condonation`;
+    return `About ${projection.totalRemainingClasses}h left, Aiming for 75% Condonation`;
   }, [projection]);
 
   const formatWeeklyBreakdown = (breakdown: Record<string, number>) => {
     const parts = DAY_SHORT.filter((d) => (breakdown[d.key] || 0) > 0).map(
       (d) => `${d.label} ${breakdown[d.key]}`
     );
-    return parts.length > 0 ? parts.join(" · ") : "Not in timetable";
+    return parts.length > 0 ? parts.join(", ") : "Not in timetable";
   };
 
   const wd = projection.remainingWorkingDays;
@@ -195,14 +194,11 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
         className="flex w-full items-center justify-between gap-3 p-3.5 text-left hover:bg-surface-2/60 transition-colors"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald/15 text-emerald shrink-0">
-            <Compass className="h-3.5 w-3.5" />
-          </div>
           <div className="flex items-center gap-2 truncate">
-            <span className="font-display text-xs font-semibold text-ink-primary">
-              Full-Sem Projection &amp; Self-Check
+            <span className="text-xs font-semibold text-ink-primary">
+              Plan to the end of the semester
             </span>
-            <span className="hidden sm:inline-block rounded-md border border-hairline bg-surface-2 px-2 py-0.5 font-mono text-[11px] text-ink-secondary truncate">
+            <span className="hidden sm:inline-block rounded-md border border-hairline bg-surface-2 px-2 py-0.5 tabular-nums text-xs text-ink-secondary truncate">
               {previewPill}
             </span>
           </div>
@@ -225,20 +221,20 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                 }
               }}
               title="How this calculator works"
-              className="rounded-full p-1 text-ink-muted hover:text-emerald hover:bg-surface-2 transition-colors"
+              className="rounded-full p-1 text-ink-muted hover:text-accent hover:bg-surface-2 transition-colors"
             >
               <HelpCircle className="h-3.5 w-3.5" />
             </span>
           )}
           {projection.hasAnyOverrides && (
             <span
-              className="rounded-md border border-brass/40 bg-brass/10 px-1.5 py-0.5 font-mono text-[10px] text-brass"
+              className="rounded-md border border-status-warn/40 bg-status-warn/10 px-1.5 py-0.5 tabular-nums text-xs text-status-warn"
               title="This projection uses numbers you typed in. Open it and choose Reset to Auto to go back to live data."
             >
               Edited
             </span>
           )}
-          <span className={`font-mono text-xs font-bold tabular-nums ${statusText}`}>
+          <span className={`tabular-nums text-xs font-bold ${statusText}`}>
             {projectedLabel}
           </span>
           {isOpen ? (
@@ -254,18 +250,16 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
         <div className="border-t border-hairline bg-canvas p-4 lg:p-5 space-y-4">
           {/* First-Visit Dismissible 3-Step Quick-Start Strip */}
           {!guideDismissed && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-emerald/30 bg-emerald/10 px-3.5 py-2.5 text-[11px] text-ink-primary">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-accent/30 bg-accent/10 px-3.5 py-2.5 text-xs text-ink-primary">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
-                  <strong className="font-mono text-emerald">1.</strong> Est. Rem auto-fills from your Timetable &amp; Calendar
+                  <strong className="tabular-nums text-accent">1.</strong> Est. Rem auto-fills from your Timetable &amp; Calendar
                 </span>
-                <span className="text-ink-muted hidden sm:inline">→</span>
                 <span>
-                  <strong className="font-mono text-emerald">2.</strong> Tap <span className="font-mono">+ / -</span> on Planned Bunks to simulate
+                  <strong className="tabular-nums text-accent">2.</strong> Tap <span className="tabular-nums">+ / -</span> on Planned Bunks to simulate
                 </span>
-                <span className="text-ink-muted hidden sm:inline">→</span>
                 <span>
-                  <strong className="font-mono text-emerald">3.</strong> Click any number box to self-check manually
+                  <strong className="tabular-nums text-accent">3.</strong> Click any number box to self-check manually
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
@@ -273,7 +267,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                   <button
                     type="button"
                     onClick={onOpenGuide}
-                    className="rounded-md border border-emerald/40 bg-surface-1 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald hover:bg-surface-2 transition-colors"
+                    className="rounded-md border border-accent/40 bg-surface-1 px-2 py-0.5 tabular-nums text-xs font-semibold text-accent hover:bg-surface-2 transition-colors"
                   >
                     Full Guide
                   </button>
@@ -281,7 +275,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                 <button
                   type="button"
                   onClick={dismissQuickGuide}
-                  className="rounded-md bg-emerald px-2 py-0.5 font-mono text-[10px] font-semibold text-canvas hover:bg-emerald/90 transition-colors"
+                  className="rounded-md bg-accent px-2 py-0.5 tabular-nums text-xs font-semibold text-accent-fg hover:bg-accent/90 transition-colors"
                 >
                   Got it
                 </button>
@@ -292,36 +286,36 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
           {/* Top Compact Summary Strip */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-primary">
-                <CalendarClock className="h-3.5 w-3.5 text-emerald shrink-0" />
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 tabular-nums text-xs text-ink-primary">
+                <CalendarClock className="h-3.5 w-3.5 text-accent shrink-0" />
                 <span>
-                  {calendarConfig.shortLabel || "Academic"} · {calendarConfig.semesterLabel || "Term"} ({calendarConfig.classworkStart} → {calendarConfig.lastInstructionDay})
+                  {calendarConfig.shortLabel || "Academic"}, {calendarConfig.semesterLabel || "Term"} ({calendarConfig.classworkStart} to {calendarConfig.lastInstructionDay})
                 </span>
               </span>
 
               {projection.termEnded ? (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-brass/40 bg-brass/10 px-2.5 py-1 font-mono text-[11px] text-brass">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 tabular-nums text-xs text-status-warn">
                   Term instruction ended on {calendarConfig.lastInstructionDay} (0 working days left)
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 font-mono text-[11px] text-ink-secondary tabular-nums">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-surface-1 px-2.5 py-1 tabular-nums text-xs text-ink-secondary">
                   <strong className="text-ink-primary">{wd.totalDays}</strong> working days left
                   <span className="hidden xl:inline text-ink-muted">
-                    (M {wd.MON} · T {wd.TUE} · W {wd.WED} · Th {wd.THU} · F {wd.FRI} · Sa {wd.SAT})
+                    (M {wd.MON}, T {wd.TUE}, W {wd.WED}, Th {wd.THU}, F {wd.FRI}, Sa {wd.SAT})
                   </span>
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-2 self-start lg:self-auto">
-              <span className="text-[11px] text-ink-muted hidden xl:inline">
+              <span className="text-xs text-ink-muted hidden xl:inline">
                 All fields editable
               </span>
               {projection.hasAnyOverrides && (
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="inline-flex items-center gap-1 rounded-lg border border-brass/40 bg-brass/10 px-2.5 py-1 text-[11px] font-mono text-brass hover:bg-brass/20 transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 rounded-lg border border-status-warn/40 bg-status-warn/10 px-2.5 py-1 text-xs tabular-nums text-status-warn hover:bg-status-warn/20 transition-colors shrink-0"
                 >
                   <RotateCcw className="h-3 w-3" />
                   <span>Reset to Auto</span>
@@ -334,7 +328,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
           <div className="hidden md:block">
             <table className="w-full table-auto text-left text-xs">
               <thead>
-                <tr className="border-b border-hairline text-ink-muted font-mono uppercase text-[10px]">
+                <tr className="border-b border-hairline text-ink-muted tabular-nums text-xs">
                   <th className="py-2 pr-2 font-medium">Component</th>
                   <th className="py-2 px-1.5 font-medium text-center">
                     <InfoTooltip text="KL credit weight per hour: L=100, T=100, P=50, S=25.">
@@ -371,7 +365,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-hairline font-mono tabular-nums">
+              <tbody className="divide-y divide-hairline tabular-nums">
                 {projection.components.map((c) => {
                   const semTotal = c.conducted + c.remaining;
                   const breakdownText = formatWeeklyBreakdown(c.weeklyBreakdown || {});
@@ -381,15 +375,15 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       {/* Component Label */}
                       <td className="py-2.5 pr-2">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-brass">{c.component_type}</span>
-                          <span className="text-[11px] text-ink-secondary font-sans">
+                          <span className="font-bold text-status-warn">{c.component_type}</span>
+                          <span className="text-xs text-ink-secondary font-sans">
                             {LTPS_NAMES[c.component_type] || c.component_type}
                           </span>
                         </div>
                       </td>
 
                       {/* Weight */}
-                      <td className="py-2.5 px-1.5 text-center text-ink-muted text-[11px]">
+                      <td className="py-2.5 px-1.5 text-center text-ink-muted text-xs">
                         {c.weight}
                       </td>
 
@@ -410,15 +404,15 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                                 )
                               }
                               title={`Timetable schedule: ${breakdownText}`}
-                              className={`w-12 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                              className={`w-12 rounded border px-1.5 py-1 text-right text-xs tabular-nums font-medium focus:border-accent focus:outline-none ${
                                 c.isWeeklyHoursOverridden
-                                  ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                                  ? "border-status-warn/70 bg-status-warn/10 text-status-warn font-bold"
                                   : "border-hairline bg-surface-1 text-ink-primary"
                               }`}
                             />
-                            <span className="text-[10px] text-ink-muted">h/wk</span>
+                            <span className="text-xs text-ink-muted">h/wk</span>
                           </div>
-                          <span className="text-[9px] text-ink-muted mt-0.5 truncate max-w-[115px]" title={breakdownText}>
+                          <span className="text-xs text-ink-muted mt-0.5 truncate max-w-[115px]" title={breakdownText}>
                             {breakdownText}
                           </span>
                         </div>
@@ -437,9 +431,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs tabular-nums font-medium focus:border-accent focus:outline-none ${
                             c.isAttendedOverridden
-                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              ? "border-status-warn/70 bg-status-warn/10 text-status-warn font-bold"
                               : "border-hairline bg-surface-1 text-status-safe"
                           }`}
                         />
@@ -458,9 +452,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs tabular-nums font-medium focus:border-accent focus:outline-none ${
                             c.isConductedOverridden
-                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              ? "border-status-warn/70 bg-status-warn/10 text-status-warn font-bold"
                               : "border-hairline bg-surface-1 text-ink-primary"
                           }`}
                         />
@@ -479,9 +473,9 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               parseInt(e.target.value, 10)
                             )
                           }
-                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs font-mono font-medium focus:border-emerald focus:outline-none ${
+                          className={`w-14 rounded border px-1.5 py-1 text-right text-xs tabular-nums font-medium focus:border-accent focus:outline-none ${
                             c.isRemainingOverridden
-                              ? "border-brass/70 bg-brass/10 text-brass font-bold"
+                              ? "border-status-warn/70 bg-status-warn/10 text-status-warn font-bold"
                               : "border-hairline bg-surface-1 text-ink-primary"
                           }`}
                           title={`Auto-estimated from timetable: ${c.autoRemaining} classes`}
@@ -501,7 +495,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                               c.conducted
                             )
                           }
-                          className="w-14 rounded border border-hairline bg-surface-1 px-1.5 py-1 text-right text-xs font-mono font-medium text-ink-secondary focus:border-emerald focus:outline-none"
+                          className="w-14 rounded border border-hairline bg-surface-1 px-1.5 py-1 text-right text-xs tabular-nums font-medium text-ink-secondary focus:border-accent focus:outline-none"
                           title="Total expected classes in the semester"
                         />
                       </td>
@@ -535,7 +529,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                             disabled={c.plannedBunks >= c.remaining}
                             title={
                               c.remaining === 0
-                                ? "0 classes remaining — increase Est. Rem or Sem Total to simulate bunks."
+                                ? "0 classes remaining, increase Est. Rem or Sem Total to simulate bunks."
                                 : "Simulate skipping 1 more class"
                             }
                             onClick={() =>
@@ -554,7 +548,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
 
                       {/* Min Attend for 85% */}
                       <td className="py-2.5 px-1.5 text-right">
-                        <span className="text-[11px] text-ink-secondary">
+                        <span className="text-xs text-ink-secondary">
                           {c.minMustAttend85} / {c.remaining}
                         </span>
                       </td>
@@ -562,7 +556,7 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                       {/* Can Bunk for 85% */}
                       <td className="py-2.5 pl-1.5 text-right">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${
+                          className={`rounded px-1.5 py-0.5 text-xs font-semibold ${
                             c.canBunkMore85 > 0
                               ? "bg-status-safe/15 text-status-safe"
                               : "bg-surface-2 text-ink-muted"
@@ -586,16 +580,16 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
               return (
                 <div
                   key={c.component_type}
-                  className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-2.5 text-xs font-mono"
+                  className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-2.5 text-xs tabular-nums"
                 >
                   <div className="flex items-center justify-between border-b border-hairline pb-2">
-                    <span className="font-bold text-brass">
-                      {c.component_type} · {LTPS_NAMES[c.component_type] || c.component_type}
+                    <span className="font-bold text-status-warn">
+                      {c.component_type}, {LTPS_NAMES[c.component_type] || c.component_type}
                     </span>
-                    <span className="text-[11px] text-ink-muted">Wt: {c.weight} · {breakdownText}</span>
+                    <span className="text-xs text-ink-muted">Wt: {c.weight}, {breakdownText}</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-ink-muted block">Weekly Hrs:</span>
                       <input
@@ -732,14 +726,14 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
             {/* Left: Projected Score & Status */}
             <div className="flex items-center gap-3">
               <div
-                className={`font-mono text-3xl font-extrabold tabular-nums tracking-tight ${statusText}`}
+                className={`tabular-nums text-3xl font-extrabold ${statusText}`}
               >
                 {projectedLabel}
               </div>
 
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-display font-semibold text-ink-primary text-xs">
+                  <span className="font-semibold text-ink-primary text-xs">
                     Projected Final Attendance
                   </span>
                   <StatusBadge
@@ -755,15 +749,15 @@ export const SubjectSemPlanner: React.FC<SubjectSemPlannerProps> = ({
                     }
                   />
                 </div>
-                <div className="mt-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
-                  Raw: {projection.projectedRawPct.toFixed(2)}% · Weighted:{" "}
+                <div className="mt-0.5 tabular-nums text-xs text-ink-muted">
+                  Raw: {projection.projectedRawPct.toFixed(2)}%, Weighted:{" "}
                   {projection.projectedWeightedNum} / {projection.projectedWeightedDenom}
                 </div>
               </div>
             </div>
 
             {/* Right: Weighted Bunk Trade-Off Line */}
-            <div className="md:max-w-lg text-xs font-mono text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
+            <div className="md:max-w-lg text-xs tabular-nums text-ink-secondary leading-relaxed bg-canvas border border-hairline rounded-lg p-2.5">
               {projection.status === "none" ? (
                 <span>Enter Est. Rem or Sem Total above to project this subject.</span>
               ) : projection.projectedCeilPct >= 85 ? (

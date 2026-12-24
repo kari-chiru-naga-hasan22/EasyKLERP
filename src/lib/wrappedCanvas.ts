@@ -30,7 +30,7 @@ export function deriveStudentVibeTag(
   totalSubjects: number
 ): string {
   if (totalSubjects > 0 && safeSubjects === totalSubjects && (cgpa ?? 0) >= 8.5) {
-    return "Distinction Pace · All Safe";
+    return "Distinction Pace, All Safe";
   }
   if (totalSubjects > 0 && safeSubjects === totalSubjects && overallPct >= 85 && overallPct <= 89) {
     return "Safe-Zone Strategist";
@@ -69,9 +69,9 @@ export async function renderWrappedPosterCanvas(
   data: WrappedPosterData,
   format: WrappedFormat
 ): Promise<void> {
-  if (typeof document !== "undefined" && document.fonts?.ready) {
+  if (typeof document !== "undefined" && document.fonts) {
     try {
-      await document.fonts.ready;
+      await Promise.all(["500", "600", "700"].map((w) => document.fonts.load(`${w} 24px Archivo`)));
     } catch {
       // Ignore font readiness errors
     }
@@ -120,12 +120,12 @@ export async function renderWrappedPosterCanvas(
 
   // 2. Top Kicker + Term Pill
   ctx.fillStyle = accent;
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  ctx.fillText("EASYKLERP // SEMESTER WRAPPED", padX, y);
+  ctx.font = '700 22px Archivo, sans-serif';
+  ctx.fillText("EasyKLERP semester recap", padX, y);
 
   // Term badge on right
-  const termText = `${data.academicYear} · ${data.semester}`.toUpperCase();
-  ctx.font = '600 20px "JetBrains Mono", monospace';
+  const termText = `${data.academicYear}, ${data.semester}`;
+  ctx.font = '600 20px Archivo, sans-serif';
   const termMetrics = ctx.measureText(termText);
   const pillW = termMetrics.width + 36;
   drawRoundedRect(ctx, width - padX - pillW, y - 28, pillW, 42, 10);
@@ -141,7 +141,7 @@ export async function renderWrappedPosterCanvas(
 
   // 3. Identity + Vibe Tag
   ctx.fillStyle = chalk;
-  ctx.font = '700 56px "Space Grotesk", "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 56px Archivo, sans-serif';
   const displayName = data.hideIdentity
     ? "KL University Student"
     : data.studentName || "KL University Student";
@@ -149,16 +149,16 @@ export async function renderWrappedPosterCanvas(
 
   y += 42;
   ctx.fillStyle = muted;
-  ctx.font = '500 24px "JetBrains Mono", monospace';
+  ctx.font = '500 24px Archivo, sans-serif';
   const idText = data.hideIdentity
-    ? "IDENTITY HIDDEN · PRIVACY MODE"
-    : data.universityId || "KL UNIVERSITY";
+    ? "Name hidden"
+    : data.universityId || "KL University";
   ctx.fillText(idText, padX, y);
 
   y += 34;
   // Vibe Pill
-  ctx.font = '700 22px "JetBrains Mono", monospace';
-  const vibeLabel = `VIBE // ${data.vibeTag.toUpperCase()}`;
+  ctx.font = '700 22px Archivo, sans-serif';
+  const vibeLabel = data.vibeTag;
   const vibeW = ctx.measureText(vibeLabel).width + 40;
   drawRoundedRect(ctx, padX, y, vibeW, 46, 23);
   ctx.fillStyle = `${accent}22`;
@@ -183,8 +183,8 @@ export async function renderWrappedPosterCanvas(
   // Left half: CGPA / SGPA
   const halfW = contentW / 2;
   ctx.fillStyle = muted;
-  ctx.font = '600 22px "JetBrains Mono", monospace';
-  ctx.fillText("ACADEMIC STANDING", padX + 42, y + 58);
+  ctx.font = '600 22px Archivo, sans-serif';
+  ctx.fillText("Results", padX + 42, y + 58);
 
   const primaryGpa =
     data.cgpa !== null && data.cgpa > 0
@@ -193,17 +193,17 @@ export async function renderWrappedPosterCanvas(
       ? data.sgpa.toFixed(2)
       : "—";
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 132 : 108}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${format === "story" ? 132 : 108}px Archivo, sans-serif`;
   ctx.fillText(primaryGpa, padX + 40, y + (format === "story" ? 210 : 178));
 
   ctx.fillStyle = accent;
-  ctx.font = '600 24px "JetBrains Mono", monospace';
+  ctx.font = '600 24px Archivo, sans-serif';
   const gpaCaption =
     data.cgpa !== null && data.cgpa > 0
       ? data.sgpa
-        ? `CGPA · LATEST SGPA ${data.sgpa.toFixed(2)}`
-        : "OVERALL CGPA"
-      : "SEMESTER SGPA";
+        ? `CGPA, last SGPA ${data.sgpa.toFixed(2)}`
+        : "Overall CGPA"
+      : "Semester SGPA";
   ctx.fillText(gpaCaption, padX + 42, y + heroH - 46);
 
   // Vertical divider
@@ -215,17 +215,17 @@ export async function renderWrappedPosterCanvas(
 
   // Right half: Attendance Health
   ctx.fillStyle = muted;
-  ctx.font = '600 22px "JetBrains Mono", monospace';
-  ctx.fillText("ATTENDANCE HEALTH", padX + halfW + 42, y + 58);
+  ctx.font = '600 22px Archivo, sans-serif';
+  ctx.fillText("Attendance", padX + halfW + 42, y + 58);
 
   ctx.fillStyle = data.overallAttendancePct >= 85 ? accent : brass;
-  ctx.font = `700 ${format === "story" ? 132 : 108}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${format === "story" ? 132 : 108}px Archivo, sans-serif`;
   ctx.fillText(`${data.overallAttendancePct}%`, padX + halfW + 40, y + (format === "story" ? 210 : 178));
 
   ctx.fillStyle = muted;
-  ctx.font = '600 24px "JetBrains Mono", monospace';
+  ctx.font = '600 24px Archivo, sans-serif';
   ctx.fillText(
-    `${data.safeSubjects}/${data.totalSubjects} SUBJECTS SAFE (≥85%)`,
+    `${data.safeSubjects}/${data.totalSubjects} subjects at 85% or more`,
     padX + halfW + 42,
     y + heroH - 46
   );
@@ -245,16 +245,16 @@ export async function renderWrappedPosterCanvas(
   ctx.stroke();
 
   ctx.fillStyle = muted;
-  ctx.font = '600 20px "JetBrains Mono", monospace';
-  ctx.fillText("CLASSES ATTENDED", padX + 36, y + 52);
+  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.fillText("Hours attended", padX + 36, y + 52);
 
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 76 : 62}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${format === "story" ? 76 : 62}px Archivo, sans-serif`;
   ctx.fillText(`${data.totalAttendedHours}`, padX + 36, y + (format === "story" ? 148 : 124));
 
   ctx.fillStyle = faint;
-  ctx.font = '500 22px "JetBrains Mono", monospace';
-  ctx.fillText(`OF ${data.totalConductedHours} CONDUCTED`, padX + 36, y + statH - 34);
+  ctx.font = '500 22px Archivo, sans-serif';
+  ctx.fillText(`of ${data.totalConductedHours} held`, padX + 36, y + statH - 34);
 
   // Card B: Condonation Fee (Flat ₹500/sem)
   const cardBX = padX + colW + gap;
@@ -267,37 +267,37 @@ export async function renderWrappedPosterCanvas(
   const condStatus = data.condonationStatus || (data.condonationSavedInr > 0 ? "saved" : "none");
   const condTitle =
     condStatus === "saved"
-      ? "CONDONATION SAVED"
+      ? "Condonation avoided"
       : condStatus === "at_risk"
-      ? "FLAT CONDONATION"
+      ? "Condonation fee"
       : condStatus === "detention"
-      ? "ATTENDANCE ALERT"
-      : "CONDONATION FEE";
+      ? "A subject is"
+      : "Condonation fee";
   const condValue =
     condStatus === "saved" || condStatus === "at_risk"
       ? "₹500"
       : condStatus === "detention"
-      ? "RISK"
+      ? "Below 75%"
       : "—";
   const condSub =
     condStatus === "saved"
-      ? "FLAT SEM FEE AVOIDED"
+      ? "one fee per semester"
       : condStatus === "at_risk"
-      ? "FLAT SEM FEE (75–84%)"
+      ? "for 75 to 84%"
       : condStatus === "detention"
-      ? "RECOVER TO ≥75% FIRST"
-      : "FLAT ₹500 / SEMESTER";
+      ? "reach 75% first"
+      : "₹500 a semester";
 
   ctx.fillStyle = muted;
-  ctx.font = '600 20px "JetBrains Mono", monospace';
+  ctx.font = '600 20px Archivo, sans-serif';
   ctx.fillText(condTitle, cardBX + 36, y + 52);
 
   ctx.fillStyle = condStatus === "saved" ? accent : brass;
-  ctx.font = `700 ${format === "story" ? 76 : 62}px "JetBrains Mono", monospace`;
+  ctx.font = `700 ${condStatus === "detention" ? 48 : format === "story" ? 76 : 62}px Archivo, sans-serif`;
   ctx.fillText(condValue, cardBX + 36, y + (format === "story" ? 148 : 124));
 
   ctx.fillStyle = faint;
-  ctx.font = '500 22px "JetBrains Mono", monospace';
+  ctx.font = '500 22px Archivo, sans-serif';
   ctx.fillText(condSub, cardBX + 36, y + statH - 34);
 
   y += statH + (format === "story" ? 36 : 26);
@@ -311,17 +311,17 @@ export async function renderWrappedPosterCanvas(
   ctx.stroke();
 
   ctx.fillStyle = accent;
-  ctx.font = '600 20px "JetBrains Mono", monospace';
-  ctx.fillText("TOP SCORING SUBJECT", padX + 38, y + 54);
+  ctx.font = '600 20px Archivo, sans-serif';
+  ctx.fillText("Best subject", padX + 38, y + 54);
 
   ctx.fillStyle = chalk;
-  ctx.font = `700 ${format === "story" ? 42 : 34}px "Space Grotesk", sans-serif`;
-  const subjHeadline = `${data.topSubjectCode}${data.topSubjectName ? ` — ${data.topSubjectName}` : ""}`;
+  ctx.font = `700 ${format === "story" ? 42 : 34}px Archivo, sans-serif`;
+  const subjHeadline = `${data.topSubjectCode}${data.topSubjectName ? `, ${data.topSubjectName}` : ""}`;
   ctx.fillText(subjHeadline.slice(0, 38), padX + 38, y + (format === "story" ? 130 : 110));
 
   ctx.fillStyle = muted;
-  ctx.font = '600 24px "JetBrains Mono", monospace';
-  ctx.fillText(data.topSubjectMeta || "CONSISTENT PERFORMANCE", padX + 38, y + topH - 42);
+  ctx.font = '600 24px Archivo, sans-serif';
+  ctx.fillText(data.topSubjectMeta || "", padX + 38, y + topH - 42);
 
   // 7. Footer: easyklerp.vercel.app · Made by Sunny (Sunny in #C8A8FF lavender)
   const footerY = height - (format === "story" ? 96 : 64);
@@ -331,8 +331,8 @@ export async function renderWrappedPosterCanvas(
   ctx.lineTo(width - padX, footerY - 46);
   ctx.stroke();
 
-  ctx.font = '600 24px "JetBrains Mono", monospace';
-  const leftFooter = "easyklerp.vercel.app  ·  Made by ";
+  ctx.font = '600 24px Archivo, sans-serif';
+  const leftFooter = "easyklerp.vercel.app ,  Made by ";
   const sunnyWord = "Sunny";
   const totalFooterW = ctx.measureText(leftFooter + sunnyWord).width;
   const startFooterX = (width - totalFooterW) / 2;
@@ -340,7 +340,7 @@ export async function renderWrappedPosterCanvas(
   ctx.fillStyle = muted;
   ctx.fillText(leftFooter, startFooterX, footerY);
   ctx.fillStyle = "#C8A8FF";
-  ctx.font = '700 24px "JetBrains Mono", monospace';
+  ctx.font = '700 24px Archivo, sans-serif';
   ctx.fillText(sunnyWord, startFooterX + ctx.measureText(leftFooter).width, footerY);
 }
 

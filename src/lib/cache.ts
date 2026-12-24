@@ -10,6 +10,49 @@ const LEGACY_CACHE_PREFIXES = [
 ];
 export const LAST_UID_KEY = "easyklerp_last_uid";
 
+const KEEP_KEY = "easyklerp_keep_signed_in";
+const ENDED_KEY = "easyklerp_session_ended";
+
+/** The choice made at the last sign-in. Off means: nothing stays after the browser is closed. */
+export function getKeepSignedIn(): boolean {
+  try {
+    return localStorage.getItem(KEEP_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setKeepSignedIn(keep: boolean): void {
+  try {
+    localStorage.setItem(KEEP_KEY, keep ? "1" : "0");
+  } catch {
+    // Storage is blocked
+  }
+  // Nothing may stay behind in the place that is no longer used
+  clearStudentKeys(keep ? "sessionStorage" : "localStorage");
+}
+
+/** The ERP ended the session: the next visit asks the server before it shows saved data. */
+export function setSessionEnded(ended: boolean): void {
+  try {
+    if (ended) localStorage.setItem(ENDED_KEY, "1");
+    else localStorage.removeItem(ENDED_KEY);
+  } catch {
+    // Storage is blocked
+  }
+}
+
+export function canOpenWithSavedData(): boolean {
+  try {
+    return getKeepSignedIn() && localStorage.getItem(ENDED_KEY) !== "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Where the student's data is saved: until sign-out, or only until the browser is closed. */
+export const dataStore = (): Storage => (getKeepSignedIn() ? localStorage : sessionStorage);
+
 let _activeCacheUid = "";
 
 export function setActiveCacheUser(uid: string): void {
@@ -19,7 +62,7 @@ export function setActiveCacheUser(uid: string): void {
 export function getActiveCacheUser(): string {
   if (_activeCacheUid) return _activeCacheUid;
   try {
-    return (localStorage.getItem(LAST_UID_KEY) || "").trim();
+    return (dataStore().getItem(LAST_UID_KEY) || "").trim();
   } catch {
     return "";
   }
@@ -80,7 +123,7 @@ export function isCacheFresh<T>(record: CachedRecord<T> | null, ttlMs: number): 
 
 export function readCache<T>(key: string): CachedRecord<T> | null {
   try {
-    const raw = localStorage.getItem(scopedKey(key));
+    const raw = dataStore().getItem(scopedKey(key));
     if (!raw) return null;
     const record = JSON.parse(raw) as CachedRecord<T> | null;
     return record && record.data !== null && record.data !== undefined ? record : null;
@@ -95,12 +138,12 @@ export function writeCache<T>(key: string, data: T): CachedRecord<T> {
     savedAt: new Date().toISOString(),
   };
   try {
-    localStorage.setItem(scopedKey(key), JSON.stringify(record));
+    dataStore().setItem(scopedKey(key), JSON.stringify(record));
   } catch {
     // Gracefully handle storage quota by purging legacy caches
     cleanLegacyCache();
     try {
-      localStorage.setItem(scopedKey(key), JSON.stringify(record));
+      dataStore().setItem(scopedKey(key), JSON.stringify(record));
     } catch {
       // Ignore
     }
@@ -125,10 +168,15 @@ export function cleanLegacyCache(): void {
 
 export function clearAllCache(): void {
   _activeCacheUid = "";
+  for (const area of ["localStorage", "sessionStorage"] as const) clearStudentKeys(area);
+}
+
+function clearStudentKeys(area: "localStorage" | "sessionStorage"): void {
   try {
+    const store = globalThis[area];
     const keys: string[] = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
+    for (let i = 0; i < store.length; i += 1) {
+      const k = store.key(i);
       if (
         k &&
         (k.startsWith(CACHE_PREFIX) ||
@@ -136,12 +184,13 @@ export function clearAllCache(): void {
           k.startsWith("easyklerp_att_prev_snapshot") ||
           k.startsWith("easyklerp_att_last_diff") ||
           k.startsWith("easyklerp_cgpa_marks") ||
+          k.startsWith("easyklerp_safe_streak") ||
           k === LAST_UID_KEY)
       ) {
         keys.push(k);
       }
     }
-    keys.forEach((k) => localStorage.removeItem(k));
+    keys.forEach((k) => store.removeItem(k));
   } catch {
     // Ignore
   }

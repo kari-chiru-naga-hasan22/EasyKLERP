@@ -36,6 +36,24 @@ npm test
 npm run build
 ```
 
+## Staying signed in
+
+"Keep me signed in on this device" keeps the sign-in encrypted in the browser, so the app opens signed in after the browser was closed. Without it, everything is forgotten when the browser closes. This needs a fixed `EASYKLERP_SECRET_KEY`: if the key is missing or changes, every student has to sign in again.
+
+## Telegram alerts (optional)
+
+Around 8:30 PM the bot sends connected students the classes of the next class day and which ones they can miss. The "Telegram alerts" button appears once the server is set up:
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) and a free [Upstash Redis](https://upstash.com) database.
+2. Set these variables in Vercel, then deploy (see `.env.example`):
+   - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME` from BotFather
+   - `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_KEY_PEPPER` and `CRON_SECRET`: three different long random values
+   - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`
+   - `APP_BASE_URL`: the address of the website
+3. Run `python scripts/setup_telegram.py` once with the same variables to connect the bot to the website.
+
+The bot stores attendance and timetable only. ERP passwords are never sent to Telegram or stored in the database. "Disconnect" deletes a student's data.
+
 ## Deploying to Vercel
 1. Push this repo to GitHub and import into Vercel.
 2. Add environment variable `EASYKLERP_SECRET_KEY` (generate using `Fernet.generate_key()`).

@@ -1,10 +1,9 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import { AppShell, type ThemeMode } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { Button, buttonClass, Empty, Notice, Panel } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { useIstToday } from "@/hooks/useIstToday";
@@ -18,12 +17,15 @@ import {
   type AttendanceDiffRecord,
 } from "@/lib/attendanceDiff";
 import {
+  canOpenWithSavedData,
   cleanLegacyCache,
   clearAllCache,
+  dataStore,
   formatRelativeTime,
   LAST_UID_KEY,
   readCache,
   setActiveCacheUser,
+  setSessionEnded,
   writeCache,
 } from "@/lib/cache";
 import { downloadTimetableIcs } from "@/lib/icsExport";
@@ -50,8 +52,8 @@ import {
   StaleSessionError,
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
-import { getIstTodayIso } from "@/lib/semesterEngine";
 import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
+import { telegram, telegramSnapshot, type TelegramSnapshot } from "@/lib/telegram";
 import { getPreviousTerm } from "@/lib/terms";
 import {
   applyStudioAccent,
@@ -96,6 +98,9 @@ const ProfilePage = lazyPage(() => import("@/pages/ProfilePage").then((m) => m.P
 const TimetablePage = lazyPage(() => import("@/pages/TimetablePage").then((m) => m.TimetablePage));
 const KlWrappedModal = lazyPage(() =>
   import("@/components/KlWrappedModal").then((m) => m.KlWrappedModal)
+);
+const TelegramAlertsModal = lazyPage(() =>
+  import("@/components/TelegramAlertsModal").then((m) => m.TelegramAlertsModal)
 );
 const FreeSlotMatcherModal = lazyPage(() =>
   import("@/components/FreeSlotMatcherModal").then((m) => m.FreeSlotMatcherModal)
@@ -190,6 +195,9 @@ export const App: React.FC = () => {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [freeSlotsOpen, setFreeSlotsOpen] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(false);
+  const [telegramReady, setTelegramReady] = useState(false);
+  const [telegramData, setTelegramData] = useState<TelegramSnapshot | null>(null);
   const [examModeOverride, setExamModeOverride] = useState<boolean | null>(null);
   const [attendanceDiff, setAttendanceDiff] = useState<AttendanceDiffRecord | null>(null);
   const [demoDiffDismissed, setDemoDiffDismissed] = useState(false);
@@ -350,6 +358,25 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [authenticated]);
 
+  // The evening message is made from the newest complete data
+  useEffect(() => {
+    if (!authenticated || demoMode) {
+      setTelegramReady(false);
+      return;
+    }
+    let cancelled = false;
+    telegram
+      .status()
+      .then((status) => {
+        if (!cancelled) setTelegramReady(status.configured);
+        if (status.connected && telegramData) return telegram.sync(telegramData);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, demoMode, telegramData]);
+
   const ensureFeeCatalog = useCallback(() => {
     if (!authenticated || feeCatalog || catalogLoading) return;
     setCatalogLoading(true);
@@ -461,12 +488,15 @@ export const App: React.FC = () => {
     setDemoDiffDismissed(false);
     setWrappedOpen(false);
     setFreeSlotsOpen(false);
+    setTelegramOpen(false);
+    setTelegramData(null);
     setCmdOpen(false);
     setSessionNonce(Date.now());
   }, [clearStudentData, showTerm]);
 
   const handleUnauthorized = useCallback(() => {
     resetSession();
+    setSessionEnded(true);
     setSessionExpired(true);
     setAuthenticated(false);
     setDemoMode(false);
@@ -480,13 +510,13 @@ export const App: React.FC = () => {
       const uid = (data.profile_summary?.university_id || "").trim();
       if (!isDemo && uid) {
         try {
-          const prevUid = (localStorage.getItem(LAST_UID_KEY) || "").trim();
+          const prevUid = (dataStore().getItem(LAST_UID_KEY) || "").trim();
           if (prevUid && prevUid !== uid) {
             clearAllCache();
             clearStudentData();
             setSessionNonce(Date.now());
           }
-          localStorage.setItem(LAST_UID_KEY, uid);
+          dataStore().setItem(LAST_UID_KEY, uid);
         } catch {
           // Ignore storage errors
         }
@@ -512,6 +542,12 @@ export const App: React.FC = () => {
         writeCache(moduleCacheKey("attendance", isDemo, defaultTerm), data.attendance);
         writeCache(moduleCacheKey("timetable", isDemo, defaultTerm), data.timetable);
       }
+      if (isFresh && !isDemo && !data.partial) {
+        const { academic_year_label, semester_label } = data.defaults;
+        setTelegramData(
+          telegramSnapshot(data, resolveCalendarConfig(data.defaults, academic_year_label, semester_label))
+        );
+      }
 
       if (showDefaultTerm) {
         if (!sameTerm(termRef.current, defaultTerm)) {
@@ -528,11 +564,11 @@ export const App: React.FC = () => {
     [clearStudentData, clearTermData, showSavedData, showTerm]
   );
 
-  // Start: show today's saved data at once, otherwise ask the server whether we are signed in
+  // Start: a student who stays signed in sees the saved data at once while it is brought up to date
   useEffect(() => {
     cleanLegacyCache();
     const saved = readCache<BootstrapResponse>("live:bootstrap");
-    if (saved && saved.data.detected_on_date === getIstTodayIso()) {
+    if (saved && canOpenWithSavedData()) {
       applyBootstrapResponse(saved.data, saved.savedAt, false, false);
       setAuthenticated(true);
       setCheckingAuth(false);
@@ -543,6 +579,7 @@ export const App: React.FC = () => {
     (async () => {
       try {
         const st = await api.status();
+        if (st.authenticated) setSessionEnded(false);
         if (!cancelled && st.authenticated) setAuthenticated(true);
       } catch {
         // The server cannot be reached: open with the saved data instead of the sign-in page
@@ -769,12 +806,13 @@ export const App: React.FC = () => {
     resetSession();
     if (!isDemo && username) {
       try {
-        const lastUid = (localStorage.getItem(LAST_UID_KEY) || "").trim();
+        const lastUid = (dataStore().getItem(LAST_UID_KEY) || "").trim();
         if (lastUid && lastUid.toLowerCase() !== username.trim().toLowerCase()) clearAllCache();
       } catch {
         // Ignore storage errors
       }
     }
+    if (!isDemo) setSessionEnded(false);
     setSessionExpired(false);
     setDemoMode(isDemo);
     setAuthenticated(true);
@@ -827,13 +865,8 @@ export const App: React.FC = () => {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-[100dvh] bg-canvas flex flex-col items-center justify-center gap-3 text-xs font-mono text-ink-secondary px-4 text-center">
-        <span>
-          {slowPending
-            ? "Official KL ERP is responding slowly — waiting for newerp.kluniversity.in..."
-            : "Checking EasyKLERP session..."}
-        </span>
-        <MadeBySunnyBadge />
+      <div role="status" className="flex min-h-[100dvh] items-center justify-center px-4 text-center text-sm text-ink-secondary">
+        {slowPending ? "The university ERP is slow, still waiting" : "Opening EasyKLERP"}
       </div>
     );
   }
@@ -908,7 +941,7 @@ export const App: React.FC = () => {
         }}
       />
 
-      <ErrorBoundary resetKey={`${route}:${wrappedOpen}:${freeSlotsOpen}`}>
+      <ErrorBoundary resetKey={`${route}:${wrappedOpen}:${freeSlotsOpen}:${telegramOpen}`}>
         <Suspense fallback={null}>
           {wrappedOpen && (
             <KlWrappedModal
@@ -922,6 +955,13 @@ export const App: React.FC = () => {
               cgpaData={cgpa}
               exams={exams}
               accentId={accentId}
+            />
+          )}
+          {telegramOpen && (
+            <TelegramAlertsModal
+              onClose={() => setTelegramOpen(false)}
+              snapshot={telegramData}
+              isDemo={demoMode}
             />
           )}
           {freeSlotsOpen && (
@@ -943,6 +983,7 @@ export const App: React.FC = () => {
         profile={scopedProfileSummary}
         studyYear={studyYear}
         termOptions={termOptions}
+        activeYearId={activeTerm.yearId}
         yearId={yearId}
         semId={semId}
         onTermChange={handleTermChange}
@@ -958,61 +999,47 @@ export const App: React.FC = () => {
         attendanceDiff={attendanceDiff}
         onDismissDiff={handleDismissDiff}
         onOpenWrapped={() => setWrappedOpen(true)}
+        onOpenTelegram={telegramReady || import.meta.env.DEV ? () => setTelegramOpen(true) : undefined}
       >
-        {/* Subtle Non-Blocking Banner if Fetch Failed but Stale Data Exists */}
-        {moduleError && moduleError.isStaleData && (
-          <div className="mb-4 rounded-lg border border-brass/30 bg-brass/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-brass">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>
-                Could not reach KLERP ({moduleError.message}) — showing cached data from{" "}
-                {formatRelativeTime(lastSynced)}.
-              </span>
-            </div>
-            <button
-              onClick={handleRefresh}
-              className="underline font-mono text-[11px] hover:text-ink-primary shrink-0"
+        {moduleError?.isStaleData && (
+          <div className="mb-5">
+            <Notice
+              tone="warn"
+              title={`This could not be updated. You see data from ${formatRelativeTime(lastSynced).toLowerCase()}.`}
+              action={<Button onClick={handleRefresh}>Try again</Button>}
             >
-              Retry
-            </button>
+              {moduleError.message}
+            </Notice>
           </div>
         )}
 
-        {/* Layout-Matched Shimmer Skeleton if Initial Fetch with No Cache */}
         {moduleLoading && !hasDataForRoute(route) ? (
           <PageSkeleton route={route} />
         ) : moduleError && !hasDataForRoute(route) ? (
-          /* Explicit Error Card with 1-Click Retry */
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-8 text-center space-y-4">
-            <AlertCircle className="h-9 w-9 text-rose-400 mx-auto" />
-            <div className="space-y-1">
-              <h3 className="font-display font-bold text-ink-primary text-base">
-                Unable to Load {route.toUpperCase()}
-              </h3>
-              <p className="text-xs text-ink-secondary max-w-md mx-auto">{moduleError.message}</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                onClick={handleRefresh}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-emerald px-4 py-2 text-xs font-mono font-bold text-white shadow-sm hover:bg-emerald-600 transition-colors"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Retry Now</span>
-              </button>
-              {(lastError?.errorCode === "KLERP_TIMEOUT" ||
-                lastError?.errorCode === "KLERP_UNAVAILABLE") && (
-                <a
-                  href="https://newerp.kluniversity.in"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-hairline bg-surface-1 px-4 py-2 text-xs font-mono font-medium text-ink-primary hover:border-brass"
-                >
-                  <span>Check Official ERP</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </div>
-          </div>
+          <Panel flush>
+            <Empty
+              title="This page could not be loaded"
+              action={
+                <>
+                  <Button look="primary" onClick={handleRefresh}>
+                    Try again
+                  </Button>
+                  {(lastError?.errorCode === "KLERP_TIMEOUT" || lastError?.errorCode === "KLERP_UNAVAILABLE") && (
+                    <a
+                      href="https://newerp.kluniversity.in"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonClass()}
+                    >
+                      Open the official ERP
+                    </a>
+                  )}
+                </>
+              }
+            >
+              {moduleError.message}
+            </Empty>
+          </Panel>
         ) : (
           <ErrorBoundary resetKey={`${route}:${yearId}:${semId}`}>
             <Suspense fallback={<PageSkeleton route={route} />}>
@@ -1020,8 +1047,6 @@ export const App: React.FC = () => {
               <DashboardPage
                 subjects={shownSubjects}
                 tcbrMode={tcbrMode}
-                todaySlots={shownTimetable?.today || []}
-                todayDay={shownTimetable?.today_day || "MON"}
                 weeklyTimetable={timetable?.weekly}
                 cgpa={cgpa}
                 exams={exams}
@@ -1038,8 +1063,6 @@ export const App: React.FC = () => {
                 onSwitchToPrevTerm={handleSwitchToPrevTerm}
                 prevTermLabel={prevTerm?.label}
                 streakScope={demoMode || !isActiveTerm ? undefined : activeUid}
-                attendanceDiff={attendanceDiff}
-                onDismissDiff={handleDismissDiff}
                 onOpenWrapped={() => setWrappedOpen(true)}
                 examModeOverride={examModeOverride}
                 onToggleExamMode={() =>
@@ -1062,7 +1085,6 @@ export const App: React.FC = () => {
                 onSwitchToPrevTerm={handleSwitchToPrevTerm}
                 prevTermLabel={prevTerm?.label}
                 attendanceDiff={attendanceDiff}
-                onDismissDiff={handleDismissDiff}
               />
             )}
             {route === "courses" && (

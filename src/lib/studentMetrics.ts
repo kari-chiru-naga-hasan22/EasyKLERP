@@ -1,4 +1,5 @@
 import { ceilPercent, hasClasses } from "./attendanceMath";
+import { dataStore } from "./cache";
 import type { AttendanceSubject, TcbrMode } from "./types";
 
 const STREAK_STORAGE_KEY = "easyklerp_safe_streak_v1";
@@ -60,16 +61,16 @@ export function updateAndReadSafeStreak(
   const today = getIstDateStamp(now);
 
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = dataStore().getItem(storageKey);
     const prev: StreakRecord | null = raw ? JSON.parse(raw) : null;
 
     if (!allSafe) {
-      localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: 0 }));
+      dataStore().setItem(storageKey, JSON.stringify({ lastDate: today, streak: 0 }));
       return 0;
     }
 
     if (!prev || !prev.lastDate) {
-      localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: 1 }));
+      dataStore().setItem(storageKey, JSON.stringify({ lastDate: today, streak: 1 }));
       return 1;
     }
 
@@ -83,7 +84,7 @@ export function updateAndReadSafeStreak(
       nextStreak = 1;
     }
 
-    localStorage.setItem(storageKey, JSON.stringify({ lastDate: today, streak: nextStreak }));
+    dataStore().setItem(storageKey, JSON.stringify({ lastDate: today, streak: nextStreak }));
     return nextStreak;
   } catch {
     return allSafe ? 1 : 0;

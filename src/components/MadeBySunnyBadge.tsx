@@ -7,10 +7,10 @@ interface MadeBySunnyBadgeProps {
 export const MadeBySunnyBadge: React.FC<MadeBySunnyBadgeProps> = ({ className = "" }) => {
   return (
     <div
-      className={`no-print text-[11px] leading-tight font-medium text-ink-secondary whitespace-nowrap select-none ${className}`}
+      className={`no-print text-xs leading-tight font-medium text-ink-secondary whitespace-nowrap select-none ${className}`}
     >
       Made by{" "}
-      <span className="font-semibold text-emerald">
+      <span className="font-semibold text-accent">
         Sunny
       </span>
     </div>

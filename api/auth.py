@@ -72,6 +72,9 @@ RENEW_COOKIES_AFTER_S = 60 * 60 * 12
 SESSION_ENDED = "Your ERP session ended. Sign in again to continue."
 WRONG_CREDENTIALS = "Incorrect ERP username or password."
 CAPTCHA_NEEDED = "Type the characters shown in the picture to sign in."
+CAPTCHA_WRONG = "Those characters didn't match the picture. Try the new one."
+CAPTCHA_NOT_READ = "The captcha could not be filled in for you. Type the characters in the picture."
+SIGN_IN_REFUSED = "The ERP did not accept the sign-in. Check your ID and password, then type the characters in the picture."
 
 _PLACEHOLDER_KEYS = {"replace-with-your-fernet-key"}
 
@@ -411,6 +414,23 @@ def extract_login_form_meta(html: str) -> tuple[str, str]:
     return csrf, urljoin(f"{KLERP_BASE_URL}/", captcha_src)
 
 
+def sign_in_errors(html: str) -> tuple[str, str]:
+    """
+    The errors the ERP shows on its sign-in page: the one below the captcha, and any other.
+    Only visible text counts, because the page's script always contains the captcha error.
+    """
+    captcha_error, other_errors = "", []
+    for block in BeautifulSoup(html, "html.parser").select(".help-block, .error-summary"):
+        text = " ".join(block.get_text(" ").split())
+        if not text:
+            continue
+        if block.find_parent(class_="field-loginFormCaptcha") or "verification code" in text.lower():
+            captcha_error = text
+        else:
+            other_errors.append(text)
+    return captcha_error, " ".join(other_errors)
+
+
 async def perform_klerp_login(
     username: str,
     password: str,
@@ -432,7 +452,7 @@ async def perform_klerp_login(
         raise HTTPException(status_code=401, detail=CAPTCHA_NEEDED)
 
     attempts = max_retries if auto_solve else 1
-    last_error = "The ERP did not accept the sign-in. Try again."
+    last_error = SIGN_IN_REFUSED
 
     for attempt in range(1, attempts + 1):
         t0 = time.perf_counter()
@@ -495,18 +515,21 @@ async def perform_klerp_login(
                         )
                     return cookies
 
+                captcha_error, other_error = sign_in_errors(res.text)
                 if (
                     "incorrect username or password" in body_lower
                     or "invalid username" in body_lower
                     or "wrong password" in body_lower
+                    or "password" in other_error.lower()
                 ):
                     raise HTTPException(status_code=401, detail=WRONG_CREDENTIALS)
+                if other_error and not captcha_error:
+                    raise HTTPException(status_code=401, detail=f"The ERP says: {other_error[:200]}")
 
-                if "verification code is incorrect" in body_lower or "captcha" in body_lower:
-                    last_error = "Those characters didn't match the picture. Try the new one."
-                    continue
-
-                last_error = "The ERP did not accept the sign-in. Try again."
+                if captcha_error:
+                    last_error = CAPTCHA_NOT_READ if auto_solve else CAPTCHA_WRONG
+                else:
+                    last_error = SIGN_IN_REFUSED
         except httpx.TimeoutException:
             latency_ms = int((time.perf_counter() - t0) * 1000)
             record_klerp_failure()

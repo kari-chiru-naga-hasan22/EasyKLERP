@@ -1,11 +1,11 @@
 {
   "name": "EasyKLERP",
   "short_name": "EasyKLERP",
-  "description": "KL University Academic Command Center — Attendance, CGPA, Timetable, Exam Seating & Hallticket",
+  "description": "Attendance, timetable, CGPA, exam seats and hall ticket for KL University students",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0B0D0C",
-  "theme_color": "#0B0D0C",
+  "background_color": "#14211C",
+  "theme_color": "#14211C",
   "orientation": "portrait-primary",
   "icons": [
     {
