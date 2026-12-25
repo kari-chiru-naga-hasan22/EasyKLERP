@@ -38,7 +38,7 @@ describe("freeSlots", () => {
     const codeB = encodeFreeSlotCode(friendB);
 
     expect(codeMe.startsWith("EK1-")).toBe(true);
-    expect(codeMe.length).toBe(17);
+    expect(codeMe.length).toBe(15); // "EK1-" + 11 base64 chars (6 days * 11 periods = 66 bits)
     expect(codeMe).not.toContain("SECRET");
 
     const mMe = decodeFreeSlotCode(codeMe)!;

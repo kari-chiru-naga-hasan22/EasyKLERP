@@ -7,10 +7,13 @@ import { downloadTimetableIcs } from "@/lib/icsExport";
 import { inferSlotLtps } from "@/lib/morningTriage";
 import {
   compareSlots,
+  detectLunchPeriod,
+  filterCanonicalSlots,
   formatPeriodTag,
   formatSlotTime,
   getBreaksBetween,
   getSlotTimeRange,
+  LUNCH_WINDOWS,
   resolveLiveOrNextClass,
 } from "@/lib/periodTimings";
 import { classTypeName, plural, readableName } from "@/lib/text";
@@ -67,7 +70,8 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
 
   const live = resolveLiveOrNextClass(timetable.weekly, new Date());
   const bySubject = new Map(subjects.map((s) => [s.course_code.trim().toUpperCase(), s.modes[tcbrMode]]));
-  const slotsOf = (d: Day) => [...(timetable.weekly[d] || [])].sort(compareSlots);
+  const lunchPeriod = detectLunchPeriod(timetable.weekly);
+  const slotsOf = (d: Day) => filterCanonicalSlots(timetable.weekly[d]).sort(compareSlots);
   const total = DAYS.reduce((sum, d) => sum + slotsOf(d).length, 0);
 
   const percentOf = (slot: TimetableSlot) => {
@@ -118,17 +122,31 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                 const isLive = day === today && live.state === "live" && live.slot === slot;
                 const pTag = formatPeriodTag(slot);
                 const prev = i > 0 ? list[i - 1] : null;
-                const breaksBefore = prev ? getBreaksBetween(prev.period_end, slot.period_start) : [];
+                const lunchBetween =
+                  prev &&
+                  lunchPeriod !== null &&
+                  prev.period_end < lunchPeriod &&
+                  slot.period_start > lunchPeriod
+                    ? LUNCH_WINDOWS[lunchPeriod]
+                    : null;
+                const breaksBefore = prev
+                  ? getBreaksBetween(prev.period_end, slot.period_start, lunchPeriod)
+                  : [];
                 return (
                   <React.Fragment key={i}>
                     {breaksBefore.map((brk) => (
                       <li
                         key={`brk-${brk.afterPeriod}`}
-                        className="bg-surface-2/50 px-4 py-1.5 text-[11px] font-medium tabular-nums text-ink-muted md:px-5"
+                        className="bg-surface-2/45 px-4 py-1 text-[11px] font-medium tabular-nums text-ink-muted md:px-5"
                       >
                         {brk.start}–{brk.end} · {brk.label}
                       </li>
                     ))}
+                    {lunchBetween && (
+                      <li className="border-y border-dashed border-hairline-strong bg-surface-2/60 px-4 py-2 text-center text-[11px] font-medium tabular-nums text-ink-secondary md:px-5">
+                        P{lunchBetween.period} · {lunchBetween.label}
+                      </li>
+                    )}
                     <li className={`flex gap-3.5 px-4 py-3.5 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
                       <p className="w-14 shrink-0 tabular-nums leading-tight">
                         {startTime ? (
@@ -173,6 +191,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
         days={DAYS.map((d) => ({ key: d, name: DAY_NAMES[d], isToday: d === today, slots: slotsOf(d) }))}
         liveSlot={(live.state === "live" && live.slot) || null}
         percentOf={percentOf}
+        lunchPeriod={lunchPeriod}
       />
     </div>
   );

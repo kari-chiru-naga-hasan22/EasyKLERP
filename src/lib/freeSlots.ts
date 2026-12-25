@@ -2,8 +2,8 @@ import { KL_PERIOD_TIMES } from "./periodTimings";
 import type { TimetableSlot } from "./types";
 
 export const FREE_SLOT_DAYS = ["MON", "TUE", "WED", "THU", "FRI", "SAT"] as const;
-export const PERIODS_PER_DAY = 13; // Periods 1..13
-const TOTAL_BITS = FREE_SLOT_DAYS.length * PERIODS_PER_DAY; // 78 bits = 13 * 6
+export const PERIODS_PER_DAY = 11; // Canonical KL University periods P1..P11
+const TOTAL_BITS = FREE_SLOT_DAYS.length * PERIODS_PER_DAY; // 66 bits = 11 * 6
 const B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const CODE_PREFIX = "EK1-";
 
@@ -70,13 +70,13 @@ export function encodeFreeSlotCode(
 }
 
 /**
- * Decodes an EK1- code into a 6x13 matrix of `true = FREE`, `false = OCCUPIED`.
+ * Decodes an EK1- code into a 6x11 matrix of `true = FREE`, `false = OCCUPIED`.
  */
 export function decodeFreeSlotCode(code: string): boolean[][] | null {
   const trimmed = (code || "").trim();
   if (!trimmed.startsWith(CODE_PREFIX)) return null;
   const payload = trimmed.slice(CODE_PREFIX.length);
-  if (payload.length !== 13) return null;
+  if (payload.length !== Math.ceil(TOTAL_BITS / 6)) return null;
 
   const bits: number[] = [];
   for (let i = 0; i < payload.length; i += 1) {

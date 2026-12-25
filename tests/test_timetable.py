@@ -91,16 +91,47 @@ def test_canonical_period_timings_p1_to_p11():
 
 
 def test_never_merges_across_breaks_and_tg_alerts_matches_canonical():
-    from api.scrapers.timetable import KL_PERIOD_TIMES, can_merge_periods
+    from api.scrapers.timetable import (
+        KL_PERIOD_TIMES,
+        can_merge_periods,
+        detect_lunch_period,
+    )
     from api.tg_alerts.engine import _PERIOD_STARTS
 
     # Intra-session merges allowed
-    for a, b in ((1, 2), (3, 4), (5, 6), (8, 9), (10, 11)):
+    for a, b in ((1, 2), (3, 4), (5, 6), (7, 8), (8, 9), (10, 11)):
         assert can_merge_periods(a, b) is True
 
-    # Cross-break merges forbidden (including P7 lunch break 12:50–13:50)
-    for a, b in ((2, 3), (4, 5), (6, 7), (7, 8), (9, 10)):
+    # Cross-break merges forbidden
+    for a, b in ((2, 3), (4, 5), (6, 7), (9, 10)):
         assert can_merge_periods(a, b) is False
+
+    # Dynamic lunch detection tie-breaker P6 -> P7 -> P5
+    assert detect_lunch_period({"MON": [{"period_start": 5, "period_end": 5}, {"period_start": 7, "period_end": 7}]}) == 6
+    assert detect_lunch_period({"MON": [{"period_start": 6, "period_end": 6}, {"period_start": 8, "period_end": 8}]}) == 7
+    assert detect_lunch_period({"MON": [{"period_start": 4, "period_end": 4}, {"period_start": 6, "period_end": 6}]}) == 5
+    assert detect_lunch_period({"MON": [{"period_start": 5, "period_end": 7}]}) is None
+    assert detect_lunch_period({"MON": [{"period_start": 3, "period_end": 3}, {"period_start": 8, "period_end": 8}]}) == 6
+
+    # Periods > 11 are cleanly ignored
+    p12_html = """
+    <table>
+      <tbody>
+        <tr>
+          <td>MON</td>
+          """ + "".join("<td>FREE</td>" for _ in range(10)) + """
+          <td>24SC2006-L-S-1-R101</td>
+          <td>24SC9999-L-S-1-R999</td>
+          <td>24SC8888-L-S-1-R888</td>
+        </tr>
+        <tr><td>TUE</td><td>FREE</td></tr>
+      </tbody>
+    </table>
+    """
+    p12_mon = parse_timetable_html(p12_html)["weekly"]["MON"]
+    assert len(p12_mon) == 1
+    assert p12_mon[0]["period_start"] == 11
+    assert p12_mon[0]["course_code"] == "24SC2006"
 
     # Identical class in P2 and P3 must stay as two separate cards
     html = """
