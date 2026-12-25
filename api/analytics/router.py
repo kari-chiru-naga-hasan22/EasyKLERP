@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from pydantic import BaseModel
 
@@ -7,8 +9,10 @@ from api.analytics.store import (
     is_bot_user_agent,
     is_valid_vid,
     normalize_device,
-    normalize_view,
+    normalize_mode,
+    normalize_page,
     record_pageview,
+    sanitize_trail,
 )
 
 router = APIRouter(tags=["analytics"])
@@ -16,7 +20,10 @@ router = APIRouter(tags=["analytics"])
 
 class TelemetryBeacon(BaseModel):
     vid: str
-    view: str = "other"
+    page: Optional[str] = None
+    view: Optional[str] = None  # Legacy field fallback
+    mode: Optional[str] = None
+    trail: Optional[list[str]] = None
     device: str = "desktop"
 
 
@@ -37,7 +44,20 @@ async def telemetry_beacon(
     if is_bot_user_agent(request.headers.get("user-agent")):
         return Response(status_code=204)
 
-    safe_view = normalize_view(payload.view)
+    safe_page = normalize_page(payload.page or payload.view)
+    if safe_page is None:
+        return Response(status_code=204)
+
+    safe_mode = normalize_mode(payload.mode, safe_page)
+    safe_trail = sanitize_trail(payload.trail, safe_page)
     safe_device = normalize_device(payload.device)
-    background_tasks.add_task(record_pageview, payload.vid.strip(), safe_view, safe_device)
+    background_tasks.add_task(
+        record_pageview,
+        payload.vid.strip(),
+        safe_page,
+        safe_device,
+        None,
+        safe_mode,
+        safe_trail,
+    )
     return Response(status_code=204)

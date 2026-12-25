@@ -53,7 +53,7 @@ import {
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
 import { setActiveAvatarScope } from "@/lib/anilistAvatars";
-import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
+import { sendTelemetryBeacon, type TelemetryMode } from "@/lib/telemetry";
 import { telegram, telegramSnapshot, type TelegramSnapshot } from "@/lib/telegram";
 import { getPreviousTerm } from "@/lib/terms";
 import {
@@ -229,16 +229,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (checkingAuth) return;
-    const activeView = !authenticated ? "login" : demoMode ? "demo" : route;
-    sendTelemetryBeacon(activeView);
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        sendTelemetryBeacon(activeView, { force: true });
-      }
-    }, HEARTBEAT_INTERVAL_MS);
-
-    return () => window.clearInterval(timer);
+    const mode: TelemetryMode = !authenticated ? "guest" : demoMode ? "demo" : "student";
+    const activeView = !authenticated ? "login" : route;
+    sendTelemetryBeacon(activeView, { mode });
   }, [checkingAuth, authenticated, demoMode, route]);
 
   const activeUid = (bootstrap?.profile_summary?.university_id || "").trim();

@@ -53,8 +53,10 @@ class FakeUpstashPipelineStore:
                 s.add(member)
                 out.append(1 if len(s) > before else 0)
             elif op == "PFCOUNT":
-                key = str(cmd[1])
-                out.append(len(self.hlls.get(key, set())))
+                union: set[str] = set()
+                for k in cmd[1:]:
+                    union.update(self.hlls.get(str(k), set()))
+                out.append(len(union))
             elif op == "INCR":
                 key = str(cmd[1])
                 val = int(self.strings.get(key, "0")) + 1
@@ -84,6 +86,20 @@ class FakeUpstashPipelineStore:
                 h = self.hashes.setdefault(key, {})
                 h[field] = h.get(field, 0) + delta
                 out.append(h[field])
+            elif op == "HSET":
+                key, field, val = str(cmd[1]), str(cmd[2]), str(cmd[3])
+                h = self.hashes.setdefault(key, {})
+                h[field] = val  # type: ignore[assignment]
+                out.append(1)
+            elif op == "HDEL":
+                key = str(cmd[1])
+                h = self.hashes.get(key, {})
+                deleted = 0
+                for field in cmd[2:]:
+                    if str(field) in h:
+                        del h[str(field)]
+                        deleted += 1
+                out.append(deleted)
             elif op == "HGETALL":
                 h = self.hashes.get(str(cmd[1]), {})
                 flat: list[Any] = []
@@ -372,6 +388,79 @@ async def test_admin_stats_accuracy(admin_env, fake_store):
     assert stats["upstreamHealth"]["today"]["timeout"] == 1
     assert stats["upstreamHealth"]["today"]["total"] == 3
     assert stats["upstreamHealth"]["today"]["uptimePct"] == 66.67
+
+
+def test_live_journeys_allowlist_no_raw_vid_and_stale_pruning(admin_env, fake_store):
+    import json
+
+    from api.analytics.store import SESSIONS_LIVE_KEY
+
+    client = TestClient(app)
+    raw_vid = "super-secret-visitor-uuid-987654"
+
+    # Non-allowlisted pages are ignored
+    for bad in ("/admin", "../../etc/passwd", "attendance?x=1"):
+        r = client.post(
+            "/api/t",
+            json={"vid": raw_vid, "page": bad, "mode": "student", "trail": [bad]},
+        )
+        assert r.status_code == 204
+    assert len(fake_store.commands_log) == 0
+
+    # Valid trail > 10 entries is capped to 10; raw vid never exposed in sessions hash or /admin/stats
+    long_trail = [
+        "login", "home", "attendance", "timetable", "cgpa",
+        "courses", "exams", "hall-ticket", "fees", "library",
+        "counselling", "profile",
+    ]
+    r_ok = client.post(
+        "/api/t",
+        json={"vid": raw_vid, "page": "profile", "mode": "student", "trail": long_trail},
+    )
+    assert r_ok.status_code == 204
+
+    sessions_hash = fake_store.hashes.get(SESSIONS_LIVE_KEY, {})
+    assert len(sessions_hash) == 1
+    assert raw_vid not in repr(sessions_hash)
+    (tag, raw_entry) = next(iter(sessions_hash.items()))
+    assert len(tag) == 4
+    entry = json.loads(str(raw_entry))
+    assert len(entry["trail"]) == 10
+    assert entry["trail"][-1] == "profile"
+
+    # Seed a stale (>30m) session and a home-only student session
+    now = int(time.time())
+    fake_store.hashes[SESSIONS_LIVE_KEY]["dead"] = json.dumps(  # type: ignore[assignment]
+        {"tag": "dead", "mode": "guest", "current": "login", "trail": ["login"], "lastSeen": now - 2500}
+    )
+    fake_store.hashes[SESSIONS_LIVE_KEY]["beef"] = json.dumps(  # type: ignore[assignment]
+        {"tag": "beef", "mode": "student", "current": "home", "trail": ["login", "home"], "lastSeen": now - 400}
+    )
+
+    token, _ = create_admin_token()
+    client.cookies.set(ADMIN_COOKIE_NAME, token, path="/api")
+    stats = client.get("/api/admin/stats?days=7").json()
+
+    assert raw_vid not in json.dumps(stats)
+    assert "staleSessionTags" not in stats
+    # Stale "dead" session was lazily pruned by background HDEL
+    assert "dead" not in fake_store.hashes.get(SESSIONS_LIVE_KEY, {})
+
+    active_pages = {p["page"]: p["count"] for p in stats["activePages"]}
+    assert active_pages == {"profile": 1, "home": 1}
+
+    recent = stats["recentSessions"]
+    assert len(recent) == 2
+    by_tag = {s["tag"]: s for s in recent}
+    assert by_tag[tag]["isLive"] is True
+    assert by_tag[tag]["homeOnly"] is False
+    assert by_tag["beef"]["isLive"] is False
+    assert by_tag["beef"]["homeOnly"] is True
+
+    assert stats["explorationDepth"]["studentVisitors"] == 1
+    assert stats["explorationDepth"]["exploredBeyondHome"] == 1
+    assert stats["explorationDepth"]["pct"] == 100.0
+    assert stats["pagePopularity"][0]["page"] == "profile"
 
 
 def test_exception_handler_504_and_503_recorded_in_api_health(admin_env, fake_store):

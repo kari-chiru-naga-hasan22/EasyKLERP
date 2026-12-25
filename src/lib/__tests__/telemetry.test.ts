@@ -1,14 +1,33 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  appendSessionTrail,
+  clearSessionTrail,
   filterVercelAnalyticsEvent,
+  getSessionTrail,
   isAdminPath,
+  normalizeTelemetryPage,
   resetTelemetryDedup,
   sendTelemetryBeacon,
 } from "../telemetry";
 
 describe("telemetry", () => {
+  const sessStorage = new Map<string, string>();
+  const locStorage = new Map<string, string>();
+
   beforeEach(() => {
     resetTelemetryDedup();
+    sessStorage.clear();
+    locStorage.clear();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => sessStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => sessStorage.set(k, v),
+      removeItem: (k: string) => sessStorage.delete(k),
+    });
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => locStorage.get(k) ?? null,
+      setItem: (k: string, v: string) => locStorage.set(k, v),
+      removeItem: (k: string) => locStorage.delete(k),
+    });
   });
 
   it("identifies /admin paths accurately", () => {
@@ -18,6 +37,14 @@ describe("telemetry", () => {
     expect(isAdminPath("/administrator")).toBe(false);
     expect(isAdminPath("/")).toBe(false);
     expect(isAdminPath("/attendance")).toBe(false);
+  });
+
+  it("normalizes allowlisted page slugs and rejects unknown routes", () => {
+    expect(normalizeTelemetryPage("dashboard")).toBe("home");
+    expect(normalizeTelemetryPage("hallticket")).toBe("hall-ticket");
+    expect(normalizeTelemetryPage("attendance")).toBe("attendance");
+    expect(normalizeTelemetryPage("/admin")).toBeNull();
+    expect(normalizeTelemetryPage("../../x")).toBeNull();
   });
 
   it("filters Vercel Analytics events on /admin and strips query/hash", () => {
@@ -37,7 +64,7 @@ describe("telemetry", () => {
     expect(cleaned?.url).toBe("https://easyklerp.vercel.app/attendance");
   });
 
-  it("never sends beacons from /admin paths", () => {
+  it("never sends beacons from /admin paths or for non-allowlisted pages", () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true });
     expect(
       sendTelemetryBeacon("dashboard", {
@@ -46,66 +73,80 @@ describe("telemetry", () => {
       })
     ).toBe(false);
     expect(
-      sendTelemetryBeacon("dashboard", {
-        pathname: "/admin/panel",
+      sendTelemetryBeacon("unknown-page", {
+        pathname: "/",
         fetchFn: fetchSpy as unknown as typeof fetch,
       })
     ).toBe(false);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("deduplicates identical views within 30s and allows different views or force", () => {
+  it("tracks session trail with max 10 entries and no duplicate consecutive items", () => {
+    clearSessionTrail();
+    appendSessionTrail("login");
+    appendSessionTrail("dashboard");
+    appendSessionTrail("home"); // duplicate after alias
+    appendSessionTrail("attendance");
+    expect(getSessionTrail()).toEqual(["login", "home", "attendance"]);
+
+    const pages = [
+      "timetable", "cgpa", "courses", "exams",
+      "hallticket", "fees", "library", "counselling", "profile",
+    ];
+    for (const p of pages) appendSessionTrail(p);
+    expect(getSessionTrail()).toHaveLength(10);
+    expect(getSessionTrail()[9]).toBe("profile");
+  });
+
+  it("deduplicates identical (page, mode) events within 10s", () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: true });
     const t0 = 1_700_000_000_000;
 
     expect(
       sendTelemetryBeacon("dashboard", {
+        mode: "student",
         nowMs: t0,
         pathname: "/",
         fetchFn: fetchSpy as unknown as typeof fetch,
       })
     ).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(body.page).toBe("home");
+    expect(body.mode).toBe("student");
+    expect(body.trail).toEqual(["home"]);
 
-    // Same view within 30s -> skipped
+    // Same (page, mode) within 10s -> skipped
     expect(
-      sendTelemetryBeacon("dashboard", {
-        nowMs: t0 + 10_000,
+      sendTelemetryBeacon("home", {
+        mode: "student",
+        nowMs: t0 + 5_000,
         pathname: "/",
         fetchFn: fetchSpy as unknown as typeof fetch,
       })
     ).toBe(false);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
-    // Different view -> sent
+    // Different mode -> sent
     expect(
-      sendTelemetryBeacon("attendance", {
-        nowMs: t0 + 12_000,
+      sendTelemetryBeacon("home", {
+        mode: "demo",
+        nowMs: t0 + 6_000,
         pathname: "/",
         fetchFn: fetchSpy as unknown as typeof fetch,
       })
     ).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    // Same view with force -> sent
+    // Same (page, mode) after 10s -> sent
     expect(
-      sendTelemetryBeacon("attendance", {
-        force: true,
-        nowMs: t0 + 13_000,
+      sendTelemetryBeacon("home", {
+        mode: "demo",
+        nowMs: t0 + 18_000,
         pathname: "/",
         fetchFn: fetchSpy as unknown as typeof fetch,
       })
     ).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
-
-    // Same view after 30s -> sent
-    expect(
-      sendTelemetryBeacon("attendance", {
-        nowMs: t0 + 45_000,
-        pathname: "/",
-        fetchFn: fetchSpy as unknown as typeof fetch,
-      })
-    ).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
   });
 });
