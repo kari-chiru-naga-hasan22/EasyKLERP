@@ -138,6 +138,12 @@
     background: rgb(0 0 0 / 0.55);
   }
 
+  /* Suppress Microsoft Edge / Windows duplicate native password reveal & clear icons */
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
+
   /* Phones zoom into fields with smaller text */
   @media (max-width: 767px) {
     input:not([type="checkbox"], [type="radio"], [type="range"]),
