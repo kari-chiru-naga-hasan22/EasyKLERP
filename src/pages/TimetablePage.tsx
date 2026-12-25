@@ -5,7 +5,14 @@ import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/ac
 import { hasClasses } from "@/lib/attendanceMath";
 import { downloadTimetableIcs } from "@/lib/icsExport";
 import { inferSlotLtps } from "@/lib/morningTriage";
-import { compareSlots, formatSlotTime, getSlotTimeRange, resolveLiveOrNextClass } from "@/lib/periodTimings";
+import {
+  compareSlots,
+  formatPeriodTag,
+  formatSlotTime,
+  getBreaksBetween,
+  getSlotTimeRange,
+  resolveLiveOrNextClass,
+} from "@/lib/periodTimings";
 import { classTypeName, plural, readableName } from "@/lib/text";
 import { copyToClipboard, formatTodayTimetableWhatsApp } from "@/lib/whatsappCopy";
 import type { AttendanceSubject, TcbrMode, TimetableResponse, TimetableSlot } from "@/lib/types";
@@ -105,37 +112,55 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             <p className="border-t border-hairline px-4 py-6 text-sm text-ink-secondary">No classes.</p>
           ) : (
             <ul className="divide-y divide-hairline border-t border-hairline">
-              {slotsOf(day).map((slot, i) => {
+              {slotsOf(day).map((slot, i, list) => {
                 const { startTime, endTime } = getSlotTimeRange(slot);
                 const percent = percentOf(slot);
                 const isLive = day === today && live.state === "live" && live.slot === slot;
+                const pTag = formatPeriodTag(slot);
+                const prev = i > 0 ? list[i - 1] : null;
+                const breaksBefore = prev ? getBreaksBetween(prev.period_end, slot.period_start) : [];
                 return (
-                  <li key={i} className={`flex gap-4 px-4 py-4 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
-                    <p className="w-14 shrink-0 tabular-nums">
-                      {startTime ? (
-                        <>
-                          <span className="block font-semibold">{startTime.replace(/^0/, "")}</span>
-                          <span className="block text-sm text-ink-secondary">
-                            <span className="sr-only">to </span>
-                            {endTime.replace(/^0/, "")}
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-sm text-ink-secondary">{formatSlotTime(slot)}</span>
-                      )}
-                    </p>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-medium [overflow-wrap:anywhere]">
-                        {readableName(slot.course_name) || slot.course_code || slot.label}
+                  <React.Fragment key={i}>
+                    {breaksBefore.map((brk) => (
+                      <li
+                        key={`brk-${brk.afterPeriod}`}
+                        className="bg-surface-2/50 px-4 py-1.5 text-[11px] font-medium tabular-nums text-ink-muted md:px-5"
+                      >
+                        {brk.start}–{brk.end} · {brk.label}
+                      </li>
+                    ))}
+                    <li className={`flex gap-3.5 px-4 py-3.5 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
+                      <p className="w-14 shrink-0 tabular-nums leading-tight">
+                        {startTime ? (
+                          <>
+                            <span className="block text-sm font-semibold">{startTime}</span>
+                            <span className="block text-xs text-ink-secondary">
+                              <span className="sr-only">to </span>
+                              {endTime}
+                            </span>
+                            {pTag && (
+                              <span className="mt-0.5 block text-[10px] font-medium text-ink-muted">
+                                {pTag}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <span className="text-sm text-ink-secondary">{formatSlotTime(slot)}</span>
+                        )}
                       </p>
-                      <p className="mt-0.5 text-sm text-ink-secondary">
-                        {isLive && <strong className="text-accent">Now, </strong>}
-                        {classTypeName(inferSlotLtps(slot))}
-                        {slot.room && `, room ${slot.room}`}
-                      </p>
-                    </div>
-                    {percent && <span className={`figure shrink-0 text-lg ${percent.tone}`}>{percent.value}%</span>}
-                  </li>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium [overflow-wrap:anywhere]">
+                          {readableName(slot.course_name) || slot.course_code || slot.label}
+                        </p>
+                        <p className="mt-0.5 text-sm text-ink-secondary">
+                          {isLive && <strong className="text-accent">Now, </strong>}
+                          {classTypeName(inferSlotLtps(slot))}
+                          {slot.room && `, room ${slot.room}`}
+                        </p>
+                      </div>
+                      {percent && <span className={`figure shrink-0 text-lg ${percent.tone}`}>{percent.value}%</span>}
+                    </li>
+                  </React.Fragment>
                 );
               })}
             </ul>

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   KL_PERIOD_TIMES,
+  PERIOD_SLOTS,
+  canMergePeriods,
   compareSlots,
+  formatCompactRange,
+  formatPeriodTag,
   formatSlotTime,
+  getBreaksBetween,
   resolveLiveOrNextClass,
 } from "../periodTimings";
 import type { TimetableSlot } from "../types";
@@ -52,5 +57,38 @@ describe("KL University canonical period timings (P1-P11)", () => {
     expect(resolveLiveOrNextClass(weekly, ist("15:40")).slot?.course_code).toBe("C10");
     expect(resolveLiveOrNextClass(weekly, ist("17:15")).slot?.course_code).toBe("C10");
     expect(resolveLiveOrNextClass(weekly, ist("17:35")).state).toBe("wrapped");
+  });
+
+  it("defines 50-minute slots and never merges across breaks", () => {
+    expect(PERIOD_SLOTS).toHaveLength(11);
+    for (const p of PERIOD_SLOTS) {
+      expect(p.endMin - p.startMin).toBe(50);
+    }
+
+    // Allowed intra-session merges
+    expect(canMergePeriods(1, 2)).toBe(true);
+    expect(canMergePeriods(3, 4)).toBe(true);
+    expect(canMergePeriods(5, 6)).toBe(true);
+    expect(canMergePeriods(8, 9)).toBe(true);
+    expect(canMergePeriods(10, 11)).toBe(true);
+
+    // Forbidden cross-break merges (including P7 lunch break 12:50–13:50)
+    expect(canMergePeriods(2, 3)).toBe(false);
+    expect(canMergePeriods(4, 5)).toBe(false);
+    expect(canMergePeriods(6, 7)).toBe(false);
+    expect(canMergePeriods(7, 8)).toBe(false);
+    expect(canMergePeriods(9, 10)).toBe(false);
+
+    expect(getBreaksBetween(2, 3)[0]?.label).toBe("30m break");
+    expect(getBreaksBetween(4, 5)[0]?.label).toBe("10m break");
+    expect(getBreaksBetween(6, 8)[0]?.label).toBe("60m lunch");
+    expect(getBreaksBetween(9, 10)[0]?.label).toBe("20m break");
+
+    const slot = (period_start: number, period_end: number) =>
+      ({ period_start, period_end, course_code: "C", label: "C" }) as TimetableSlot;
+    expect(formatPeriodTag(slot(1, 1))).toBe("P1");
+    expect(formatPeriodTag(slot(8, 9))).toBe("P8–P9");
+    expect(formatCompactRange(slot(1, 2))).toBe("07:10–08:50");
+    expect(formatCompactRange(slot(10, 11))).toBe("15:50–17:30");
   });
 });

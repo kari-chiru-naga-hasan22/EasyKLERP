@@ -88,3 +88,40 @@ def test_canonical_period_timings_p1_to_p11():
         11: ("16:40", "17:30"),
     }
     assert KL_PERIOD_TIMES == expected
+
+
+def test_never_merges_across_breaks_and_tg_alerts_matches_canonical():
+    from api.scrapers.timetable import KL_PERIOD_TIMES, can_merge_periods
+    from api.tg_alerts.engine import _PERIOD_STARTS
+
+    # Intra-session merges allowed
+    for a, b in ((1, 2), (3, 4), (5, 6), (8, 9), (10, 11)):
+        assert can_merge_periods(a, b) is True
+
+    # Cross-break merges forbidden (including P7 lunch break 12:50–13:50)
+    for a, b in ((2, 3), (4, 5), (6, 7), (7, 8), (9, 10)):
+        assert can_merge_periods(a, b) is False
+
+    # Identical class in P2 and P3 must stay as two separate cards
+    html = """
+    <table>
+      <tbody>
+        <tr>
+          <td>MON</td>
+          <td>FREE</td>
+          <td>24SC2006-L-S-1-R101</td>
+          <td>24SC2006-L-S-1-R101</td>
+        </tr>
+        <tr><td>TUE</td><td>FREE</td></tr>
+      </tbody>
+    </table>
+    """
+    mon = parse_timetable_html(html)["weekly"]["MON"]
+    assert len(mon) == 2
+    assert (mon[0]["period_start"], mon[0]["period_end"]) == (2, 2)
+    assert (mon[0]["start_time"], mon[0]["end_time"]) == ("08:00", "08:50")
+    assert (mon[1]["period_start"], mon[1]["period_end"]) == (3, 3)
+    assert (mon[1]["start_time"], mon[1]["end_time"]) == ("09:20", "10:10")
+
+    # Telegram alerts engine shares exact canonical starts
+    assert _PERIOD_STARTS == {p: times[0] for p, times in KL_PERIOD_TIMES.items()}

@@ -94,6 +94,24 @@ KL_PERIOD_TIMES: dict[int, tuple[str, str]] = {
     11: ("16:40", "17:30"),
 }
 
+PERIOD_SESSION_GROUPS: dict[int, int] = {
+    1: 1, 2: 1,
+    3: 2, 4: 2,
+    5: 3, 6: 3,
+    7: 4,
+    8: 5, 9: 5,
+    10: 6, 11: 6,
+}
+
+
+def can_merge_periods(period_end_a: int, period_start_b: int) -> bool:
+    """Only merge contiguous periods inside the same continuous session (never across breaks)."""
+    if period_end_a + 1 != period_start_b:
+        return False
+    group_a = PERIOD_SESSION_GROUPS.get(period_end_a)
+    group_b = PERIOD_SESSION_GROUPS.get(period_start_b)
+    return group_a is not None and group_a == group_b
+
 DAY_ORDER = ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
 
 
@@ -155,7 +173,7 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                     }
                 )
 
-            # Merge consecutive identical slots
+            # Merge consecutive identical slots only within the same continuous session (never across breaks)
             merged: list[dict[str, Any]] = []
             for slot in raw_slots:
                 if (
@@ -163,7 +181,7 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                     and merged[-1]["course_code"] == slot["course_code"]
                     and merged[-1]["ltps"] == slot["ltps"]
                     and merged[-1]["label"] == slot["label"]
-                    and merged[-1]["period_end"] + 1 == slot["period_start"]
+                    and can_merge_periods(merged[-1]["period_end"], slot["period_start"])
                 ):
                     merged[-1]["period_end"] = slot["period_end"]
                     merged[-1]["end_time"] = slot["end_time"]

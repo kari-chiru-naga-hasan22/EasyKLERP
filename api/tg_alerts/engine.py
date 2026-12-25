@@ -19,20 +19,10 @@ FIRST_CLASS = "first_class"  # No class counted yet, so there is no percentage t
 _SEVERITY = {SAFE: 0, CONDONATION: 1, MUST_ATTEND: 2}
 _DAY_KEYS = ("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 
-# The same times as src/lib/periodTimings.ts. The ERP states none, and later periods are not known.
-_PERIOD_STARTS = {
-    1: "07:10",
-    2: "08:00",
-    3: "09:20",
-    4: "10:10",
-    5: "11:10",
-    6: "12:00",
-    7: "13:00",
-    8: "13:50",
-    9: "14:40",
-    10: "15:50",
-    11: "16:40",
-}
+from api.scrapers.timetable import KL_PERIOD_TIMES
+
+# Derived from the canonical KL_PERIOD_TIMES table in api/scrapers/timetable.py
+_PERIOD_STARTS = {p: times[0] for p, times in KL_PERIOD_TIMES.items()}
 
 # For students whose app has not sent its calendar yet
 _HOLIDAYS_ONLY = Calendar.model_validate({"holidays": PUBLIC_HOLIDAYS_2026_27})
