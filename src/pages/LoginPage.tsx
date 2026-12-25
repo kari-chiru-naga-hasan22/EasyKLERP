@@ -380,7 +380,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
         </div>
 
         <div className="mt-8 text-xs text-ink-secondary">
-          <p>Not an official KL University website. Your sign-in is kept encrypted in this browser.</p>
+          <p>Unofficial KL University client. Your password is never saved in any database or server — it signs you straight into official KL ERP.</p>
         </div>
       </div>
       </div>
