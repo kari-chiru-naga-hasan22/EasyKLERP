@@ -583,7 +583,7 @@ export const AdminPage: React.FC = () => {
               </span>
             </div>
             <p className="text-xs tabular-nums text-ink-secondary">
-              {fmtNum(stats?.allTime.uniqueStudents)} students · {fmtNum(stats?.allTime.pageviews)} PV
+              {fmtNum(stats?.allTime.uniqueStudents)} students · {fmtNum(stats?.thisMonth.uniqueStudents)} this mo · {fmtNum(stats?.allTime.pageviews)} PV
             </p>
           </div>
 
@@ -596,7 +596,7 @@ export const AdminPage: React.FC = () => {
               {fmtNum(stats?.allTime.telegramSubscribers)}
             </div>
             <p className="text-xs tabular-nums text-ink-secondary">
-              Active subscribers · {fmtNum(stats?.thisMonth.uniqueStudents)} students this mo
+              Active bot subscribers
             </p>
           </div>
 

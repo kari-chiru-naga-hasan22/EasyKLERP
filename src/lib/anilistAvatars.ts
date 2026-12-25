@@ -2,6 +2,7 @@ export interface AniListCharacter {
   id: number;
   name: string;
   imageUrl: string; // prefer image.large ?? image.medium
+  fallbackImageUrl?: string;
   favourites?: number;
   animeTitle?: string;
 }
@@ -23,7 +24,8 @@ export const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 export const DEFAULT_PER_PAGE = 36;
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
-const AVATAR_STORAGE_KEY = "easyklerp_id_avatar_v1";
+const LEGACY_AVATAR_STORAGE_KEY = "easyklerp_id_avatar_v1";
+const AVATAR_SCOPE_PREFIX = "easyklerp_id_avatar_v2:";
 const POPULAR_CACHE_KEY = "easyklerp_anilist_popular_v1";
 
 export const QUICK_CHARACTER_EXAMPLES = [
@@ -108,10 +110,13 @@ export function mapAniListCharacter(
 ): AniListCharacter | null {
   const id = Number(raw?.id);
   const name = typeof raw?.name?.full === "string" ? raw.name.full.trim() : "";
-  const imageUrl =
-    (typeof raw?.image?.large === "string" && raw.image.large.trim()) ||
-    (typeof raw?.image?.medium === "string" && raw.image.medium.trim()) ||
-    "";
+  const largeUrl =
+    typeof raw?.image?.large === "string" ? raw.image.large.trim() : "";
+  const mediumUrl =
+    typeof raw?.image?.medium === "string" ? raw.image.medium.trim() : "";
+  const imageUrl = largeUrl || mediumUrl;
+  const fallbackImageUrl =
+    largeUrl && mediumUrl && mediumUrl !== largeUrl ? mediumUrl : undefined;
   if (!Number.isFinite(id) || id <= 0 || !name || !imageUrl) {
     return null;
   }
@@ -122,6 +127,7 @@ export function mapAniListCharacter(
     id,
     name,
     imageUrl,
+    ...(fallbackImageUrl ? { fallbackImageUrl } : {}),
     ...(favourites !== undefined ? { favourites } : {}),
     ...(animeTitle ? { animeTitle } : {}),
   };
@@ -284,54 +290,173 @@ export function getCachedPopular7(): AniListCharacter[] {
   }
 }
 
-// --- Local persistence + live subscription for IdCard ---
+// --- Per-account persistence + cross-device Redis sync + live subscription for IdCard ---
 
 type AvatarListener = (avatar: AniListCharacter | null) => void;
 const _listeners = new Set<AvatarListener>();
+let _activeScope = "";
+let _syncGeneration = 0;
 
-export function getSavedAvatar(): AniListCharacter | null {
-  try {
-    const raw = localStorage.getItem(AVATAR_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (
-      parsed &&
-      typeof parsed.id === "number" &&
-      typeof parsed.name === "string" &&
-      typeof parsed.imageUrl === "string" &&
-      parsed.imageUrl.startsWith("https://") &&
-      !parsed.imageUrl.includes("myanimelist.net")
-    ) {
-      return {
-        id: parsed.id,
-        name: parsed.name,
-        imageUrl: parsed.imageUrl,
-        ...(typeof parsed.favourites === "number" ? { favourites: parsed.favourites } : {}),
-        ...(typeof parsed.animeTitle === "string" ? { animeTitle: parsed.animeTitle } : {}),
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function scopeStorageKey(scope: string): string {
+  return `${AVATAR_SCOPE_PREFIX}${scope}`;
 }
 
-export function saveAvatar(avatar: AniListCharacter | null): void {
-  try {
-    if (avatar) {
-      localStorage.setItem(AVATAR_STORAGE_KEY, JSON.stringify(avatar));
-    } else {
-      localStorage.removeItem(AVATAR_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage quota / private mode errors
+function isValidAniListUrl(url: unknown): url is string {
+  return (
+    typeof url === "string" &&
+    url.startsWith("https://") &&
+    !url.includes("myanimelist.net")
+  );
+}
+
+function parseStoredCharacter(raw: any): AniListCharacter | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (raw.type === "photo") return null;
+  if (
+    typeof raw.id === "number" &&
+    raw.id > 0 &&
+    typeof raw.name === "string" &&
+    raw.name.trim().length > 0 &&
+    isValidAniListUrl(raw.imageUrl)
+  ) {
+    return {
+      id: raw.id,
+      name: raw.name,
+      imageUrl: raw.imageUrl,
+      ...(isValidAniListUrl(raw.fallbackImageUrl)
+        ? { fallbackImageUrl: raw.fallbackImageUrl }
+        : {}),
+      ...(typeof raw.favourites === "number" ? { favourites: raw.favourites } : {}),
+      ...(typeof raw.animeTitle === "string" ? { animeTitle: raw.animeTitle } : {}),
+    };
   }
+  return null;
+}
+
+function notifyListeners(avatar: AniListCharacter | null): void {
   _listeners.forEach((fn) => {
     try {
       fn(avatar);
     } catch {
       // Ignore subscriber errors
     }
+  });
+}
+
+function readLocalScopeAvatar(scope: string): AniListCharacter | null {
+  if (!scope) return null;
+  try {
+    const raw = localStorage.getItem(scopeStorageKey(scope));
+    if (!raw) return null;
+    return parseStoredCharacter(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalScopeAvatar(scope: string, avatar: AniListCharacter | null): void {
+  if (!scope) return;
+  try {
+    if (avatar) {
+      localStorage.setItem(scopeStorageKey(scope), JSON.stringify(avatar));
+    } else {
+      localStorage.removeItem(scopeStorageKey(scope));
+    }
+  } catch {
+    // Ignore storage quota / private mode errors
+  }
+}
+
+function clearLegacyGlobalAvatarKey(): void {
+  try {
+    localStorage.removeItem(LEGACY_AVATAR_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function getActiveAvatarScope(): string {
+  return _activeScope;
+}
+
+/**
+ * Switch the active avatar scope ("demo", "live:<university_id>", or "").
+ * Immediately emits that scope's local cache (zero cross-account bleed) and,
+ * for authenticated live accounts, pulls the synced avatar from Upstash Redis.
+ */
+export function setActiveAvatarScope(scope: string): void {
+  const nextScope = (scope || "").trim();
+  clearLegacyGlobalAvatarKey();
+  if (nextScope === _activeScope) return;
+  _activeScope = nextScope;
+  const gen = ++_syncGeneration;
+
+  // Immediate scoped paint (never leaks previous user's avatar)
+  const localAvatar = readLocalScopeAvatar(nextScope);
+  notifyListeners(localAvatar);
+
+  // Demo mode and signed-out state stay strictly local
+  if (!nextScope.startsWith("live:")) {
+    return;
+  }
+
+  // Plain fetch — NEVER route through src/lib/api.ts or ErpHealthProvider
+  void fetch("/api/preferences/avatar", {
+    method: "GET",
+    credentials: "include",
+    cache: "no-store",
+  })
+    .then(async (res) => {
+      if (!res.ok) return;
+      const body = await res.json().catch(() => null);
+      if (gen !== _syncGeneration || _activeScope !== nextScope) return;
+      if (!body || !body.synced) return;
+      const serverAvatar = parseStoredCharacter(body.avatar);
+      writeLocalScopeAvatar(nextScope, serverAvatar);
+      notifyListeners(serverAvatar);
+    })
+    .catch(() => {
+      // Fail open silently: keep per-student local cache
+    });
+}
+
+export function getSavedAvatar(): AniListCharacter | null {
+  return readLocalScopeAvatar(_activeScope);
+}
+
+export function saveAvatar(avatar: AniListCharacter | null): void {
+  const scope = _activeScope;
+  if (!scope) {
+    notifyListeners(null);
+    return;
+  }
+  writeLocalScopeAvatar(scope, avatar);
+  notifyListeners(avatar);
+
+  // Demo mode never calls backend preferences API
+  if (!scope.startsWith("live:")) {
+    return;
+  }
+
+  const payload = avatar
+    ? {
+        type: "anilist",
+        id: avatar.id,
+        name: avatar.name,
+        imageUrl: avatar.imageUrl,
+        ...(avatar.fallbackImageUrl ? { fallbackImageUrl: avatar.fallbackImageUrl } : {}),
+        ...(avatar.animeTitle ? { animeTitle: avatar.animeTitle } : {}),
+      }
+    : { type: "photo" };
+
+  // Plain fetch — fail open silently if Redis/network is unavailable
+  void fetch("/api/preferences/avatar", {
+    method: "PUT",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => {
+    // Keep optimistic local cache on transient error
   });
 }
 

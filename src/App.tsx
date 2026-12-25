@@ -52,6 +52,7 @@ import {
   StaleSessionError,
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
+import { setActiveAvatarScope } from "@/lib/anilistAvatars";
 import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
 import { telegram, telegramSnapshot, type TelegramSnapshot } from "@/lib/telegram";
 import { getPreviousTerm } from "@/lib/terms";
@@ -241,6 +242,18 @@ export const App: React.FC = () => {
   }, [checkingAuth, authenticated, demoMode, route]);
 
   const activeUid = (bootstrap?.profile_summary?.university_id || "").trim();
+
+  useEffect(() => {
+    if (!authenticated) {
+      setActiveAvatarScope("");
+    } else if (demoMode) {
+      setActiveAvatarScope("demo");
+    } else if (activeUid) {
+      setActiveAvatarScope(`live:${activeUid}`);
+    } else {
+      setActiveAvatarScope("");
+    }
+  }, [authenticated, demoMode, activeUid]);
   const yearLabel =
     termOptions.academic_years.find((y) => y.id === yearId)?.label ||
     bootstrap?.defaults?.academic_year_label ||
@@ -833,6 +846,7 @@ export const App: React.FC = () => {
     resetSession();
     clearAllCache();
     setActiveCacheUser("");
+    setActiveAvatarScope("");
     setSessionExpired(false);
     setAuthenticated(false);
     setDemoMode(false);

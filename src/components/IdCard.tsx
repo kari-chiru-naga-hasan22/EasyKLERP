@@ -17,13 +17,20 @@ interface IdCardProps {
 export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className = "" }) => {
   const { privacyBlur } = usePrivacy();
   const character = useCharacter();
-  const [noAvatarPhoto, setNoAvatarPhoto] = useState(false);
+  const [avatarStep, setAvatarStep] = useState<0 | 1 | 2>(0);
   const [customAvatar, setCustomAvatar] = useState<AniListCharacter | null>(() => getSavedAvatar());
   const blur = privacyBlur ? "privacy-blur" : "";
   const name = readableName(profile.name);
 
   useEffect(() => subscribeAvatar(setCustomAvatar), []);
-  useEffect(() => setNoAvatarPhoto(false), [customAvatar?.imageUrl]);
+  useEffect(() => setAvatarStep(0), [customAvatar?.imageUrl, customAvatar?.fallbackImageUrl]);
+
+  const activeAvatarSrc =
+    customAvatar && avatarStep === 0
+      ? customAvatar.imageUrl
+      : customAvatar && avatarStep === 1 && customAvatar.fallbackImageUrl
+        ? customAvatar.fallbackImageUrl
+        : "";
 
   return (
     <div className={`id-card w-[208px] ${className}`}>
@@ -33,13 +40,15 @@ export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className =
         <div className="flex h-14 items-end bg-accent px-4 pb-2.5 text-sm font-semibold text-accent-fg">EasyKLERP</div>
         <div className="p-4">
           <div className="h-[76px] w-[64px] overflow-hidden rounded-lg bg-surface-2">
-            {customAvatar?.imageUrl && !noAvatarPhoto ? (
+            {activeAvatarSrc ? (
               <img
-                src={customAvatar.imageUrl}
-                alt={customAvatar.name}
+                src={activeAvatarSrc}
+                alt={customAvatar?.name || ""}
                 loading="lazy"
                 referrerPolicy="no-referrer"
-                onError={() => setNoAvatarPhoto(true)}
+                onError={() =>
+                  setAvatarStep((s) => (s === 0 && customAvatar?.fallbackImageUrl ? 1 : 2))
+                }
                 className="h-full w-full object-cover object-top"
               />
             ) : (

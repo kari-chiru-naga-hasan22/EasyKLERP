@@ -8,6 +8,7 @@ import {
   mapAniListCharacter,
   saveAvatar,
   searchCharacters,
+  setActiveAvatarScope,
   subscribeAvatar,
 } from "../anilistAvatars";
 
@@ -23,9 +24,10 @@ describe("anilistAvatars", () => {
       removeItem: (k: string) => storage.delete(k),
     });
     vi.restoreAllMocks();
+    setActiveAvatarScope("");
   });
 
-  it("maps AniList characters preferring large over medium and skips invalid entries", () => {
+  it("maps AniList characters preferring large over medium with fallbackImageUrl", () => {
     expect(
       mapAniListCharacter({
         id: 127691,
@@ -41,6 +43,7 @@ describe("anilistAvatars", () => {
       id: 127691,
       name: "Satoru Gojo",
       imageUrl: "https://s4.anilist.co/file/anilistcdn/character/large/gojo.png",
+      fallbackImageUrl: "https://s4.anilist.co/file/anilistcdn/character/medium/gojo.png",
       favourites: 55000,
       animeTitle: "JUJUTSU KAISEN",
     });
@@ -146,29 +149,54 @@ describe("anilistAvatars", () => {
     await expect(searchCharacters("L", 1, 36)).rejects.toBeInstanceOf(AniListRateLimitError);
   });
 
-  it("persists AniList avatars, rejects legacy MAL URLs, and notifies subscribers", () => {
+  it("strictly isolates avatars per student, isolates demo, and clears legacy global key", () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ avatar: { type: "photo" }, synced: true }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Seed legacy unscoped key — must be cleared and never bleed into students
+    storage.set(
+      "easyklerp_id_avatar_v1",
+      JSON.stringify({ id: 99, name: "Legacy", imageUrl: "https://s4.anilist.co/legacy.png" })
+    );
+
     const listener = vi.fn();
     const unsub = subscribeAvatar(listener);
-    const char = {
+
+    // Student A picks Luffy
+    setActiveAvatarScope("live:2300031111");
+    expect(storage.has("easyklerp_id_avatar_v1")).toBe(false);
+    expect(getSavedAvatar()).toBeNull();
+    const luffy = {
       id: 40,
       name: "Monkey D. Luffy",
       imageUrl: "https://s4.anilist.co/file/anilistcdn/character/large/luffy.png",
       animeTitle: "One Piece",
     };
+    saveAvatar(luffy);
+    expect(getSavedAvatar()).toEqual(luffy);
+    expect(listener).toHaveBeenCalledWith(luffy);
 
-    saveAvatar(char);
-    expect(getSavedAvatar()).toEqual(char);
-    expect(listener).toHaveBeenCalledWith(char);
-
-    // Reject legacy MAL URLs
-    storage.set(
-      "easyklerp_id_avatar_v1",
-      JSON.stringify({ id: 40, name: "Luffy", imageUrl: "https://cdn.myanimelist.net/luffy.webp" })
-    );
+    // Switch to Student B — zero bleed from Student A!
+    setActiveAvatarScope("live:2300032222");
     expect(getSavedAvatar()).toBeNull();
-
-    saveAvatar(null);
     expect(listener).toHaveBeenCalledWith(null);
+
+    // Demo mode stays strictly local and NEVER calls /api/preferences/avatar
+    const callsBeforeDemo = fetchMock.mock.calls.length;
+    setActiveAvatarScope("demo");
+    saveAvatar({
+      id: 71,
+      name: "L Lawliet",
+      imageUrl: "https://s4.anilist.co/file/anilistcdn/character/large/l.png",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeDemo);
+
+    // Student A still has Luffy locally
+    setActiveAvatarScope("live:2300031111");
+    expect(getSavedAvatar()?.id).toBe(40);
     unsub();
   });
 });

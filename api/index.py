@@ -74,6 +74,7 @@ from api.term_detector import (
 from api.admin import router as admin_router
 from api.analytics import router as analytics_router
 from api.analytics.store import record_api_health
+from api.preferences import router as preferences_router
 from api.tg_alerts import router as telegram_router
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,7 @@ async def unexpected_error_handler(_request: Request, exc: Exception):
 
 _HEALTH_TRACK_EXCLUDED_PREFIXES = (
     "/api/admin",
+    "/api/preferences",
     "/api/t",
     "/api/health",
     "/api/cron",
@@ -229,6 +231,7 @@ app.include_router(auth_router)
 app.include_router(telegram_router)
 app.include_router(analytics_router)
 app.include_router(admin_router)
+app.include_router(preferences_router)
 
 
 def _now_iso() -> str:
