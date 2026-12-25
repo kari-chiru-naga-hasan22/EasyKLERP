@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,8 +19,49 @@ IST_TZ = timezone(timedelta(hours=5, minutes=30))
 DAY_TTL_S = 7776000  # 90 days
 MONTH_TTL_S = 34560000  # 400 days
 ACTIVE_WINDOW_S = 900  # 15 minutes
+ERRORS_RECENT_KEY = "analytics:errors:recent"
+ERRORS_RECENT_TTL_S = 1209600  # 14 days
+ERRORS_ROUTES_TTL_S = 3024000  # 35 days
+MAX_RECENT_ERRORS = 25
 WRITE_TIMEOUT_S = 1.2
 READ_TIMEOUT_S = 3.0
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LONG_ID_RE = re.compile(r"\b\d{8,12}\b")
+_QUERY_RE = re.compile(r"\?[^\s'\"<>]+")
+
+
+def scrub_error_message(msg: str, max_len: int = 160) -> str:
+    """Strip query strings, emails, and 8–12 digit IDs before persisting error messages."""
+    text = str(msg or "")
+    text = _QUERY_RE.sub("", text)
+    text = _EMAIL_RE.sub("[email]", text)
+    text = _LONG_ID_RE.sub("[id]", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return text[: max_len - 1] + "…"
+    return text
+
+
+def sanitize_error_path(path: str) -> str:
+    clean = str(path or "").split("?", 1)[0].split("#", 1)[0].strip()
+    return _LONG_ID_RE.sub("[id]", clean)[:120] or "/api/unknown"
+
+
+def extract_repo_frame(exc: BaseException) -> str:
+    """Return innermost repo frame formatted as api/...py:<lineno>."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    for frame in reversed(tb):
+        norm = frame.filename.replace("\\", "/")
+        idx = norm.find("/api/")
+        if idx >= 0:
+            rel = norm[idx + 1 :]
+            return f"{rel}:{frame.lineno}"
+    if tb:
+        last = tb[-1]
+        base = os.path.basename(last.filename)
+        return f"{base}:{last.lineno}"
+    return "unknown"
 
 VALID_VIEWS = frozenset(
     {
@@ -292,6 +335,58 @@ async def record_api_health(
         logger.debug("analytics record_api_health skipped: %s", exc)
 
 
+async def record_api_error(
+    method: str,
+    path: str,
+    status: int,
+    exc_name: str,
+    where: str,
+    msg: str,
+    now_ts: float | None = None,
+) -> None:
+    """Record a zero-PII 500/502 error diagnostic in Redis (fail-open, 1.2s timeout)."""
+    store = get_analytics_store()
+    if store is None:
+        return
+    ts_val = now_ts if now_ts is not None else time.time()
+    day = ist_day_str(ts_val)
+    clean_path = sanitize_error_path(path)
+    entry = {
+        "ts": ist_now(ts_val).isoformat(timespec="seconds"),
+        "method": (method or "GET").upper()[:10],
+        "path": clean_path,
+        "status": int(status),
+        "exc": str(exc_name or "Error")[:64],
+        "where": str(where or "unknown")[:120],
+        "msg": scrub_error_message(msg, 160),
+    }
+    routes_key = f"analytics:errors:routes:day:{day}"
+    commands: list[list[Any]] = [
+        ["LPUSH", ERRORS_RECENT_KEY, json.dumps(entry, separators=(",", ":"))],
+        ["LTRIM", ERRORS_RECENT_KEY, 0, MAX_RECENT_ERRORS - 1],
+        ["EXPIRE", ERRORS_RECENT_KEY, ERRORS_RECENT_TTL_S],
+        ["HINCRBY", routes_key, clean_path, 1],
+        ["EXPIRE", routes_key, ERRORS_ROUTES_TTL_S],
+    ]
+    try:
+        await store.pipeline(commands, timeout=WRITE_TIMEOUT_S)
+    except Exception as exc:
+        logger.debug("analytics record_api_error skipped: %s", exc)
+
+
+async def clear_recent_errors() -> bool:
+    """Clear the recent 5xx diagnostics list. Returns True if Redis succeeded."""
+    store = get_analytics_store()
+    if store is None:
+        return False
+    try:
+        await store.pipeline([["DEL", ERRORS_RECENT_KEY]], timeout=READ_TIMEOUT_S)
+        return True
+    except Exception as exc:
+        logger.warning("analytics clear_recent_errors failed: %s", exc)
+        return False
+
+
 def _format_day_label(day_str: str) -> str:
     try:
         dt = datetime.strptime(day_str, "%Y-%m-%d")
@@ -378,6 +473,8 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
             "featureBreakdown": [],
             "allTimeFeatures": [],
             "upstreamHealth": {"today": empty_health, "range": empty_health},
+            "recentErrors": [],
+            "errorRoutes": [],
             "days": safe_days,
             "redisConnected": False,
             "generatedAt": generated_at,
@@ -395,11 +492,12 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
         ["HGETALL", "analytics:views:all"],  # 7
         ["PFCOUNT", f"analytics:hll:visitors:month:{month_str}"],  # 8
         ["PFCOUNT", f"analytics:hll:students:month:{month_str}"],  # 9
+        ["LRANGE", ERRORS_RECENT_KEY, 0, MAX_RECENT_ERRORS - 1],  # 10
     ]
     global_len = len(commands)
 
-    # Per-day commands: 8 commands per day
-    per_day_len = 8
+    # Per-day commands: 9 commands per day
+    per_day_len = 9
     for d in dates:
         commands.extend(
             [
@@ -411,6 +509,7 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
                 ["HGETALL", f"analytics:views:day:{d}"],  # +5
                 ["HGETALL", f"analytics:device:day:{d}"],  # +6
                 ["HGETALL", f"analytics:api:day:{d}"],  # +7
+                ["HGETALL", f"analytics:errors:routes:day:{d}"],  # +8
             ]
         )
 
@@ -434,8 +533,22 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
     all_views_map = _parse_redis_hash(_at(7))
     month_visitors = _safe_int(_at(8))
     month_students = _safe_int(_at(9))
+    raw_recent_errors = _at(10)
+    recent_errors: list[dict[str, Any]] = []
+    if isinstance(raw_recent_errors, list):
+        for item in raw_recent_errors[:MAX_RECENT_ERRORS]:
+            if isinstance(item, dict):
+                recent_errors.append(item)
+            elif isinstance(item, str):
+                try:
+                    parsed_err = json.loads(item)
+                    if isinstance(parsed_err, dict):
+                        recent_errors.append(parsed_err)
+                except json.JSONDecodeError:
+                    continue
 
     range_views_map: dict[str, int] = {}
+    error_routes_map: dict[str, int] = {}
     range_ok = range_timeout = range_unavail = range_err5xx = 0
     range_lat_sum = range_lat_count = 0
 
@@ -462,9 +575,13 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
         d_views = _parse_redis_hash(_at(base + 5))
         d_device = _parse_redis_hash(_at(base + 6))
         d_api = _parse_redis_hash(_at(base + 7))
+        d_err_routes = _parse_redis_hash(_at(base + 8))
 
         for k, v in d_views.items():
             range_views_map[k] = range_views_map.get(k, 0) + v
+        for k, v in d_err_routes.items():
+            if v > 0:
+                error_routes_map[k] = error_routes_map.get(k, 0) + v
 
         a_ok = d_api.get("ok", 0)
         a_timeout = d_api.get("timeout", 0)
@@ -538,6 +655,11 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
             "today": today_health,
             "range": range_health,
         },
+        "recentErrors": recent_errors,
+        "errorRoutes": sorted(
+            [{"path": p, "count": c} for p, c in error_routes_map.items() if c > 0],
+            key=lambda r: (-r["count"], r["path"]),
+        ),
         "days": safe_days,
         "redisConnected": redis_connected,
         "generatedAt": generated_at,

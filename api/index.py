@@ -73,7 +73,11 @@ from api.term_detector import (
 )
 from api.admin import router as admin_router
 from api.analytics import router as analytics_router
-from api.analytics.store import record_api_health
+from api.analytics.store import (
+    extract_repo_frame,
+    record_api_error,
+    record_api_health,
+)
 from api.preferences import router as preferences_router
 from api.tg_alerts import router as telegram_router
 
@@ -152,9 +156,21 @@ async def httpx_connect_handler(_request: Request, exc: httpx.RequestError):
 
 
 @app.exception_handler(Exception)
-async def unexpected_error_handler(_request: Request, exc: Exception):
+async def unexpected_error_handler(request: Request, exc: Exception):
     logger.error("Unexpected error in the API", exc_info=exc)
-    return _error_answer(500, "INTERNAL_ERROR", "Something went wrong on our side. Try again in a moment.")
+    resp = _error_answer(500, "INTERNAL_ERROR", "Something went wrong on our side. Try again in a moment.")
+    if _should_track_api_health(request.url.path):
+        request.state._diag_recorded = True
+        resp.background = BackgroundTask(
+            record_api_error,
+            request.method,
+            request.url.path,
+            500,
+            type(exc).__name__,
+            extract_repo_frame(exc),
+            str(exc),
+        )
+    return resp
 
 
 _HEALTH_TRACK_EXCLUDED_PREFIXES = (
@@ -222,6 +238,37 @@ async def finish_api_request(request: Request, call_next):
                 tasks = BackgroundTasks()
                 tasks.tasks.append(response.background)
                 tasks.tasks.append(bg)
+                response.background = tasks
+
+        # Record explicit 500/502 responses (strictly excluding 503 and 504)
+        if status in (500, 502) and not getattr(request.state, "_diag_recorded", False):
+            err_msg = f"HTTP {status}"
+            try:
+                import json as _json
+                raw_body = getattr(response, "body", b"")
+                if raw_body:
+                    parsed = _json.loads(raw_body.decode("utf-8", errors="ignore"))
+                    if isinstance(parsed, dict):
+                        err_msg = str(parsed.get("detail") or parsed.get("error_code") or err_msg)
+            except Exception:
+                pass
+            bg_err = BackgroundTask(
+                record_api_error,
+                request.method,
+                path,
+                status,
+                "KLERPPageError" if status == 502 else "HTTP500",
+                path,
+                err_msg,
+            )
+            if response.background is None:
+                response.background = bg_err
+            elif isinstance(response.background, BackgroundTasks):
+                response.background.tasks.append(bg_err)
+            else:
+                tasks = BackgroundTasks()
+                tasks.tasks.append(response.background)
+                tasks.tasks.append(bg_err)
                 response.background = tasks
 
     return response

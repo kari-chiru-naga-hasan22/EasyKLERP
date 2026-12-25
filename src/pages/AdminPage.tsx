@@ -63,6 +63,21 @@ interface FeatureRow {
   sharePct: number;
 }
 
+interface RecentErrorEvent {
+  ts: string;
+  method: string;
+  path: string;
+  status: number;
+  exc: string;
+  where: string;
+  msg: string;
+}
+
+interface ErrorRouteCount {
+  path: string;
+  count: number;
+}
+
 interface AdminStatsResponse {
   activeNow: number;
   today: {
@@ -94,6 +109,8 @@ interface AdminStatsResponse {
     today: HealthSummary;
     range: HealthSummary;
   };
+  recentErrors?: RecentErrorEvent[];
+  errorRoutes?: ErrorRouteCount[];
   days: number;
   redisConnected: boolean;
   generatedAt: string;
@@ -137,6 +154,7 @@ export const AdminPage: React.FC = () => {
   const [days, setDays] = useState<RangeDays>(30);
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [clearingErrors, setClearingErrors] = useState(false);
   const [statsError, setStatsError] = useState<string | null>(null);
 
   // Sync theme with EasyKLERP's localStorage key & studio accent
@@ -278,6 +296,24 @@ export const AdminPage: React.FC = () => {
       setAuthError("Could not reach admin authentication endpoint.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleClearErrors = async () => {
+    if (clearingErrors || !stats?.recentErrors?.length) return;
+    setClearingErrors(true);
+    try {
+      const res = await fetch("/api/admin/errors", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setStats((prev) => (prev ? { ...prev, recentErrors: [] } : prev));
+      }
+    } catch {
+      // Fail open silently
+    } finally {
+      setClearingErrors(false);
     }
   };
 
@@ -858,6 +894,73 @@ export const AdminPage: React.FC = () => {
               </p>
             </div>
           </div>
+        </section>
+
+        {/* 5xx Diagnostics */}
+        <section className="panel p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ink-primary">
+                5xx Diagnostics (14D log)
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Zero-PII route crashes &amp; page errors (excludes 503/504 outages)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleClearErrors()}
+              disabled={clearingErrors || (stats?.recentErrors?.length ?? 0) === 0}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 text-xs font-medium text-ink-secondary hover:border-status-danger/40 hover:text-status-danger transition-colors disabled:opacity-40"
+            >
+              {clearingErrors ? "Clearing…" : "Clear log"}
+            </button>
+          </div>
+
+          {(stats?.errorRoutes?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {stats!.errorRoutes!.map((r) => (
+                <span
+                  key={r.path}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-status-danger/30 bg-status-danger/10 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-status-danger"
+                >
+                  <span>{r.path}</span>
+                  <span className="opacity-75">· {fmtNum(r.count)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(stats?.recentErrors?.length ?? 0) === 0 ? (
+            <p className="rounded-lg border border-hairline bg-surface-2/40 px-4 py-6 text-center font-mono text-xs text-ink-muted">
+              No 5xx errors recorded — all core ERP routes clean.
+            </p>
+          ) : (
+            <ul className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-surface-2/30">
+              {stats!.recentErrors!.map((err, idx) => (
+                <li key={`${err.ts}-${idx}`} className="space-y-1 px-3 py-2.5 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded border border-status-danger/40 bg-status-danger/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-status-danger">
+                      {err.status}
+                    </span>
+                    <span className="font-semibold text-ink-primary">
+                      {err.method} {err.path}
+                    </span>
+                    <span className="text-ink-muted tabular-nums">
+                      {err.ts.replace("T", " ").slice(0, 19)}
+                    </span>
+                  </div>
+                  <div className="text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">{err.exc}</span>
+                    {err.where ? ` · ${err.where}` : ""}
+                  </div>
+                  {err.msg && (
+                    <div className="break-words text-ink-muted">{err.msg}</div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {/* Footer Note */}

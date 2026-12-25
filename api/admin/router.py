@@ -19,7 +19,7 @@ from api.admin.auth import (
     verify_admin_secret,
     verify_same_origin,
 )
-from api.analytics.store import fetch_admin_stats
+from api.analytics.store import clear_recent_errors, fetch_admin_stats
 from api.auth import _is_secure_cookie
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -154,3 +154,24 @@ async def admin_stats(
     safe_days = 7 if days <= 7 else (14 if days <= 14 else 30)
     stats = await fetch_admin_stats(days=safe_days)
     return _admin_json(stats)
+
+
+@router.delete("/errors")
+async def admin_clear_errors(request: Request):
+    if not is_admin_configured():
+        return _admin_json(
+            {"detail": "Admin dashboard is not configured."},
+            status_code=503,
+        )
+    if not verify_same_origin(request):
+        return _admin_json(
+            {"detail": "Cross-origin request rejected."},
+            status_code=403,
+        )
+    if not get_admin_session_payload(request):
+        return _admin_json(
+            {"detail": "Admin authentication required."},
+            status_code=401,
+        )
+    cleared = await clear_recent_errors()
+    return _admin_json({"cleared": cleared})

@@ -35,6 +35,7 @@ class FakeUpstashPipelineStore:
         self.sets: dict[str, set[str]] = {}
         self.hlls: dict[str, set[str]] = {}
         self.hashes: dict[str, dict[str, int]] = {}
+        self.lists: dict[str, list[str]] = {}
         self.zsets: dict[str, dict[str, float]] = {}
         self.ttls: dict[str, int] = {}
 
@@ -67,6 +68,9 @@ class FakeUpstashPipelineStore:
                     sk = str(k)
                     if sk in self.strings:
                         del self.strings[sk]
+                        deleted += 1
+                    if sk in self.lists:
+                        del self.lists[sk]
                         deleted += 1
                     self.ttls.pop(sk, None)
                 out.append(deleted)
@@ -108,6 +112,19 @@ class FakeUpstashPipelineStore:
                 out.append(1)
             elif op == "SCARD":
                 out.append(len(self.sets.get(str(cmd[1]), set())))
+            elif op == "LPUSH":
+                key, val = str(cmd[1]), str(cmd[2])
+                lst = self.lists.setdefault(key, [])
+                lst.insert(0, val)
+                out.append(len(lst))
+            elif op == "LTRIM":
+                key, start, end = str(cmd[1]), int(cmd[2]), int(cmd[3])
+                if key in self.lists:
+                    self.lists[key] = self.lists[key][start : end + 1]
+                out.append("OK")
+            elif op == "LRANGE":
+                key, start, end = str(cmd[1]), int(cmd[2]), int(cmd[3])
+                out.append(list(self.lists.get(key, [])[start : end + 1]))
             else:
                 out.append(None)
         return out
