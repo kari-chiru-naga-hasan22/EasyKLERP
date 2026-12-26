@@ -127,21 +127,21 @@ export const CalculatorGuideModal: React.FC<CalculatorGuideModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-1">
-                <div className="font-semibold text-accent">Official Portal</div>
+                <div className="font-semibold text-accent">ERP Live</div>
                 <p className="text-xs text-ink-secondary leading-relaxed">
-                  Matches KLERP exactly, subtracts TCBR only on components where <span className="tabular-nums text-ink-primary">Fr Date = Y</span>.
+                  Matches KLERP right now — deducts TCBRs only where <span className="tabular-nums text-ink-primary">FR Date = Y</span>.
                 </p>
               </div>
               <div className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-1">
-                <div className="font-semibold text-status-warn">All TCBR Included</div>
+                <div className="font-semibold text-status-warn">TCBRs added</div>
                 <p className="text-xs text-ink-secondary leading-relaxed">
-                  Shows your real attendance once pending <span className="tabular-nums text-ink-primary">Fr Date = N</span> TCBRs are approved.
+                  Deducts all TCBRs (including pending <span className="tabular-nums text-ink-primary">FR Date = N</span>), boosting attendance %.
                 </p>
               </div>
               <div className="rounded-lg border border-hairline bg-surface-1 p-3 space-y-1">
-                <div className="font-semibold text-ink-primary">Raw (No TCBR)</div>
+                <div className="font-semibold text-ink-primary">No TCBRs</div>
                 <p className="text-xs text-ink-secondary leading-relaxed">
-                  Your raw attendance without any TCBR benefit.
+                  Raw attendance with zero TCBRs deducted from total conducted hours.
                 </p>
               </div>
             </div>

@@ -63,6 +63,48 @@ interface FeatureRow {
   sharePct: number;
 }
 
+interface RecentErrorEvent {
+  ts: string;
+  method: string;
+  path: string;
+  status: number;
+  exc: string;
+  where: string;
+  msg: string;
+}
+
+interface ErrorRouteCount {
+  path: string;
+  count: number;
+}
+
+interface ActivePageCount {
+  page: string;
+  count: number;
+}
+
+interface RecentSessionItem {
+  tag: string;
+  mode: "student" | "demo" | "guest";
+  current: string;
+  trail: string[];
+  secondsAgo: number;
+  isLive: boolean;
+  homeOnly: boolean;
+}
+
+interface PagePopularityRow {
+  page: string;
+  count: number;
+  sharePct: number;
+}
+
+interface ExplorationDepth {
+  studentVisitors: number;
+  exploredBeyondHome: number;
+  pct: number;
+}
+
 interface AdminStatsResponse {
   activeNow: number;
   today: {
@@ -94,9 +136,43 @@ interface AdminStatsResponse {
     today: HealthSummary;
     range: HealthSummary;
   };
+  recentErrors?: RecentErrorEvent[];
+  errorRoutes?: ErrorRouteCount[];
+  activePages?: ActivePageCount[];
+  recentSessions?: RecentSessionItem[];
+  pagePopularity?: PagePopularityRow[];
+  explorationDepth?: ExplorationDepth;
   days: number;
   redisConnected: boolean;
   generatedAt: string;
+}
+
+const PAGE_LABELS: Record<string, string> = {
+  login: "Login",
+  demo: "Demo",
+  home: "Home",
+  attendance: "Attendance",
+  timetable: "Timetable",
+  cgpa: "CGPA",
+  courses: "Courses",
+  exams: "Exams",
+  "hall-ticket": "Hall Ticket",
+  fees: "Fees",
+  library: "Library",
+  counselling: "Counselling",
+  profile: "Profile",
+};
+
+function fmtPageLabel(slug: string): string {
+  return PAGE_LABELS[slug] || slug.charAt(0).toUpperCase() + slug.slice(1);
+}
+
+function fmtRelativeAgo(secondsAgo: number): string {
+  const s = Math.max(0, Math.round(secondsAgo));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  return `${Math.floor(m / 60)}h ago`;
 }
 
 function fmtNum(n: number | undefined | null): string {
@@ -137,6 +213,8 @@ export const AdminPage: React.FC = () => {
   const [days, setDays] = useState<RangeDays>(30);
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [livePoll, setLivePoll] = useState(false);
+  const [clearingErrors, setClearingErrors] = useState(false);
   const [statsError, setStatsError] = useState<string | null>(null);
 
   // Sync theme with EasyKLERP's localStorage key & studio accent
@@ -243,6 +321,17 @@ export const AdminPage: React.FC = () => {
     }
   }, [authenticated, days, fetchStats]);
 
+  // Opt-in Live (30s) polling — pauses automatically while tab is hidden
+  useEffect(() => {
+    if (!authenticated || !livePoll) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void fetchStats(days);
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [authenticated, livePoll, days, fetchStats]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!secretInput.trim() || lockoutSeconds > 0) return;
@@ -278,6 +367,24 @@ export const AdminPage: React.FC = () => {
       setAuthError("Could not reach admin authentication endpoint.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleClearErrors = async () => {
+    if (clearingErrors || !stats?.recentErrors?.length) return;
+    setClearingErrors(true);
+    try {
+      const res = await fetch("/api/admin/errors", {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.ok) {
+        setStats((prev) => (prev ? { ...prev, recentErrors: [] } : prev));
+      }
+    } catch {
+      // Fail open silently
+    } finally {
+      setClearingErrors(false);
     }
   };
 
@@ -485,6 +592,24 @@ export const AdminPage: React.FC = () => {
 
             <button
               type="button"
+              aria-pressed={livePoll}
+              onClick={() => setLivePoll((v) => !v)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
+                livePoll
+                  ? "border-accent/50 bg-accent/15 text-accent"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  livePoll ? "bg-accent animate-pulse" : "bg-ink-muted"
+                }`}
+              />
+              <span>Live (30s)</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => void fetchStats(days)}
               disabled={loadingStats}
               aria-label="Refresh analytics"
@@ -517,6 +642,24 @@ export const AdminPage: React.FC = () => {
         {statsError && (
           <div className="rounded-xl border border-status-danger/30 bg-status-danger/10 px-4 py-3 text-xs tabular-nums text-status-danger flex items-center justify-between gap-3">
             <span>{statsError}</span>
+            <button
+              type="button"
+              aria-pressed={livePoll}
+              onClick={() => setLivePoll((v) => !v)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium tabular-nums transition-colors ${
+                livePoll
+                  ? "border-accent/50 bg-accent/15 text-accent"
+                  : "border-hairline bg-surface-1 text-ink-secondary hover:border-hairline-strong hover:text-ink-primary"
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  livePoll ? "bg-accent animate-pulse" : "bg-ink-muted"
+                }`}
+              />
+              <span>Live (30s)</span>
+            </button>
+
             <button
               type="button"
               onClick={() => void fetchStats(days)}
@@ -583,7 +726,7 @@ export const AdminPage: React.FC = () => {
               </span>
             </div>
             <p className="text-xs tabular-nums text-ink-secondary">
-              {fmtNum(stats?.allTime.uniqueStudents)} students · {fmtNum(stats?.allTime.pageviews)} PV
+              {fmtNum(stats?.allTime.uniqueStudents)} students · {fmtNum(stats?.thisMonth.uniqueStudents)} this mo · {fmtNum(stats?.allTime.pageviews)} PV
             </p>
           </div>
 
@@ -596,7 +739,7 @@ export const AdminPage: React.FC = () => {
               {fmtNum(stats?.allTime.telegramSubscribers)}
             </div>
             <p className="text-xs tabular-nums text-ink-secondary">
-              Active subscribers · {fmtNum(stats?.thisMonth.uniqueStudents)} students this mo
+              Active bot subscribers
             </p>
           </div>
 
@@ -612,6 +755,176 @@ export const AdminPage: React.FC = () => {
               {rangeHealth ? `${fmtNum(rangeHealth.avgLatencyMs)} ms avg` : "No requests yet"} ·{" "}
               {fmtNum(rangeHealth?.total)} reqs
             </p>
+          </div>
+        </section>
+
+        {/* Live Activity, Journeys & Page Popularity */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Card 1: Live Activity & Latest Journeys */}
+          <div className="panel p-4 sm:p-5 space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-ink-primary">
+                  Active right now · last 10m
+                </h2>
+                <span className="text-xs tabular-nums text-ink-muted">
+                  {(stats?.activePages || []).reduce((acc, p) => acc + p.count, 0)} active
+                </span>
+              </div>
+              {(stats?.activePages?.length ?? 0) === 0 ? (
+                <p className="text-xs text-ink-muted">
+                  No active sessions in the last 10 minutes
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {stats!.activePages!.map((row) => (
+                    <span
+                      key={row.page}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-xs font-medium tabular-nums text-accent"
+                    >
+                      <span>{fmtPageLabel(row.page)}</span>
+                      <span className="opacity-75">· {fmtNum(row.count)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2 border-t border-hairline pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  Latest journeys · last 30m
+                </h3>
+                <span className="text-xs tabular-nums text-ink-muted">
+                  {stats?.recentSessions?.length ?? 0} sessions
+                </span>
+              </div>
+
+              {(stats?.recentSessions?.length ?? 0) === 0 ? (
+                <p className="rounded-lg border border-hairline bg-surface-2/40 px-3 py-5 text-center text-xs text-ink-muted">
+                  No recent visitor journeys yet.
+                </p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-hairline overflow-y-auto rounded-lg border border-hairline bg-surface-2/30">
+                  {stats!.recentSessions!.map((sess) => {
+                    const roleLabel =
+                      sess.mode === "student"
+                        ? `Student #${sess.tag}`
+                        : sess.mode === "demo"
+                          ? `Demo #${sess.tag}`
+                          : `Guest #${sess.tag}`;
+                    const roleBadgeClass =
+                      sess.mode === "student"
+                        ? "border-accent/35 bg-accent/10 text-accent"
+                        : sess.mode === "demo"
+                          ? "border-hairline-strong bg-surface-2 text-ink-primary"
+                          : "border-hairline bg-surface-2/60 text-ink-muted";
+                    return (
+                      <li key={sess.tag} className="space-y-1.5 px-3 py-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${
+                                sess.isLive ? "bg-accent" : "bg-ink-muted/60"
+                              }`}
+                            />
+                            <span
+                              className={`rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${roleBadgeClass}`}
+                            >
+                              {roleLabel}
+                            </span>
+                            {sess.homeOnly && (
+                              <span className="rounded border border-hairline bg-surface-2 px-1.5 py-0.5 text-[10px] text-ink-muted">
+                                Home only
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                            {fmtRelativeAgo(sess.secondsAgo)}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 pl-4 text-[11px]">
+                          {sess.trail.map((slug, idx) => {
+                            const isCurrent = idx === sess.trail.length - 1;
+                            return (
+                              <React.Fragment key={`${slug}-${idx}`}>
+                                {idx > 0 && <span className="text-ink-muted">→</span>}
+                                <span
+                                  className={
+                                    isCurrent
+                                      ? "rounded bg-accent/15 px-1.5 py-0.5 font-semibold text-accent"
+                                      : "text-ink-secondary"
+                                  }
+                                >
+                                  {fmtPageLabel(slug)}
+                                </span>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: Page Popularity & Post-Login Depth */}
+          <div className="panel p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-ink-primary">
+                  Page Popularity ({days}D)
+                </h2>
+                <p className="text-xs text-ink-muted">
+                  Allowlisted route visits &amp; post-login exploration
+                </p>
+              </div>
+              <div className="rounded-lg border border-accent/30 bg-accent/10 px-2.5 py-1 text-right tabular-nums">
+                <div className="text-xs font-bold text-accent">
+                  {(stats?.explorationDepth?.pct ?? 0).toFixed(1)}% explored beyond Home
+                </div>
+                <div className="text-[10px] text-ink-secondary">
+                  {fmtNum(stats?.explorationDepth?.exploredBeyondHome)} /{" "}
+                  {fmtNum(stats?.explorationDepth?.studentVisitors)} logged-in visitors
+                </div>
+              </div>
+            </div>
+
+            {(stats?.pagePopularity?.length ?? 0) === 0 ? (
+              <p className="py-6 text-center text-xs text-ink-muted">
+                No page popularity data recorded for this window yet.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {stats!.pagePopularity!.map((row) => {
+                  const maxCount = Math.max(
+                    ...(stats!.pagePopularity || []).map((r) => r.count),
+                    1
+                  );
+                  const widthPct = Math.max(4, Math.round((row.count / maxCount) * 100));
+                  return (
+                    <div key={row.page} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="font-medium text-ink-primary">
+                          {fmtPageLabel(row.page)}
+                        </span>
+                        <span className="text-ink-secondary">
+                          {fmtNum(row.count)} ({row.sharePct.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-surface-2">
+                        <div
+                          className="h-full rounded-full bg-accent transition-all"
+                          style={{ width: `${widthPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </section>
 
@@ -858,6 +1171,73 @@ export const AdminPage: React.FC = () => {
               </p>
             </div>
           </div>
+        </section>
+
+        {/* 5xx Diagnostics */}
+        <section className="panel p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-ink-primary">
+                5xx Diagnostics (14D log)
+              </h2>
+              <p className="text-xs text-ink-muted">
+                Zero-PII route crashes &amp; page errors (excludes 503/504 outages)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleClearErrors()}
+              disabled={clearingErrors || (stats?.recentErrors?.length ?? 0) === 0}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 text-xs font-medium text-ink-secondary hover:border-status-danger/40 hover:text-status-danger transition-colors disabled:opacity-40"
+            >
+              {clearingErrors ? "Clearing…" : "Clear log"}
+            </button>
+          </div>
+
+          {(stats?.errorRoutes?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {stats!.errorRoutes!.map((r) => (
+                <span
+                  key={r.path}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-status-danger/30 bg-status-danger/10 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-status-danger"
+                >
+                  <span>{r.path}</span>
+                  <span className="opacity-75">· {fmtNum(r.count)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {(stats?.recentErrors?.length ?? 0) === 0 ? (
+            <p className="rounded-lg border border-hairline bg-surface-2/40 px-4 py-6 text-center font-mono text-xs text-ink-muted">
+              No 5xx errors recorded — all core ERP routes clean.
+            </p>
+          ) : (
+            <ul className="divide-y divide-hairline overflow-hidden rounded-lg border border-hairline bg-surface-2/30">
+              {stats!.recentErrors!.map((err, idx) => (
+                <li key={`${err.ts}-${idx}`} className="space-y-1 px-3 py-2.5 font-mono text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded border border-status-danger/40 bg-status-danger/15 px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-status-danger">
+                      {err.status}
+                    </span>
+                    <span className="font-semibold text-ink-primary">
+                      {err.method} {err.path}
+                    </span>
+                    <span className="text-ink-muted tabular-nums">
+                      {err.ts.replace("T", " ").slice(0, 19)}
+                    </span>
+                  </div>
+                  <div className="text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">{err.exc}</span>
+                    {err.where ? ` · ${err.where}` : ""}
+                  </div>
+                  {err.msg && (
+                    <div className="break-words text-ink-muted">{err.msg}</div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         {/* Footer Note */}

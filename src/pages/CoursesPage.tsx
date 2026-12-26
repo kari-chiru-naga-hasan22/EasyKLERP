@@ -78,7 +78,7 @@ export const CoursesPage: React.FC<CoursesPageProps> = ({ courses, loading }) =>
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-4 border-b border-hairline">
         <div>
-          <h1 className="display">Courses and marks</h1>
+          <h1 className="display">Courses and internal</h1>
         </div>
         <span className="tabular-nums text-xs text-ink-secondary">
           {courses.length} Registered Courses

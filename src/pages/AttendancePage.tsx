@@ -29,10 +29,10 @@ interface AttendancePageProps {
   attendanceDiff?: AttendanceDiffRecord | null;
 }
 
-const MODES: { id: TcbrMode; label: string; desc: string }[] = [
-  { id: "official", label: "Like the ERP", desc: "Cancelled classes (TCBR) are taken out only where the ERP marks the date as final." },
-  { id: "all_tcbr", label: "Without cancelled", desc: "All cancelled classes (TCBR) are taken out." },
-  { id: "raw", label: "All classes", desc: "Every class counts, cancelled ones (TCBR) too." },
+const MODES: { id: TcbrMode; label: string }[] = [
+  { id: "official", label: "ERP Live" },
+  { id: "all_tcbr", label: "TCBRs added" },
+  { id: "raw", label: "No TCBRs" },
 ];
 
 const Stepper: React.FC<{ label: string; value: number; onChange: (delta: number) => void }> = ({ label, value, onChange }) => (
@@ -204,15 +204,20 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
         />
       ) : (
         <>
-          <div className="space-y-2">
-            <Segmented label="Which classes count" value={tcbrMode} options={MODES} onChange={onModeChange} />
-            <p className="text-sm text-ink-secondary">
-              {MODES.find((mode) => mode.id === tcbrMode)?.desc}
-              {tcbrMode === "official" &&
-                tcbrImprovedCount > 0 &&
-                ` ${plural(tcbrImprovedCount, "subject")} would be higher without all cancelled classes.`}
+          <div className="space-y-1.5">
+            <Segmented label="TCBR mode" value={tcbrMode} options={MODES} onChange={onModeChange} />
+            <p className="text-sm tabular-nums text-ink-secondary">
+              {tcbrMode === "official"
+                ? tcbrImprovedCount > 0
+                  ? `Active FR-Date TCBRs only · ${tcbrImprovedCount} ${tcbrImprovedCount === 1 ? "subject" : "subjects"} ↑ with all TCBRs`
+                  : "Active FR-Date TCBRs only · All TCBRs already added"
+                : tcbrMode === "all_tcbr"
+                  ? tcbrImprovedCount > 0
+                    ? `All TCBRs applied · ${tcbrImprovedCount} ${tcbrImprovedCount === 1 ? "subject" : "subjects"} boosted`
+                    : "All TCBRs applied (matches ERP Live)"
+                  : "Raw attendance · 0 TCBRs applied"}
             </p>
-            <p className="text-sm text-ink-secondary">L is lecture, T tutorial, P practical and S skill, counted in hours.</p>
+            <p className="text-xs text-ink-muted">L Lecture · T Tutorial · P Practical · S Skill (hrs)</p>
           </div>
 
           <Panel flush>
@@ -300,7 +305,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                                     </span>
                                     <span className="tabular-nums text-ink-secondary">
                                       {c.attended} of {c.conducted} attended, {c.absent} missed
-                                      {c.tcbr > 0 && `, ${c.tcbr} cancelled (TCBR${c.fr_date === "Y" ? "" : ", not final"})`}
+                                      {c.tcbr > 0 && `, ${c.tcbr} ${c.tcbr === 1 ? "TCBR" : "TCBRs"}${c.fr_date === "Y" ? " (added)" : " (pending)"}`}
                                       <strong className="ml-3 text-ink-primary">{c.portal_component_pct}%</strong>
                                       {change && (
                                         <span className="block text-right text-ink-primary">
@@ -318,7 +323,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                                 {m.raw_percentage.toFixed(2)}% and rounds up to {m.percentage}%.
                                 {tcbrMode === "official" &&
                                   subj.modes.all_tcbr.percentage > m.percentage &&
-                                  ` Without all cancelled classes it is ${subj.modes.all_tcbr.percentage}%.`}
+                                  ` With all TCBRs added it is ${subj.modes.all_tcbr.percentage}%.`}
                               </p>
                             )}
                           </div>

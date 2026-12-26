@@ -1,5 +1,5 @@
 import type { AcademicCalendarConfig } from "./academicCalendar";
-import { getSlotTimeRange } from "./periodTimings";
+import { getSlotTimeRange, MAX_PERIOD } from "./periodTimings";
 import type { TimetableResponse } from "./types";
 
 const DAY_TO_INDEX: Record<string, number> = {
@@ -105,6 +105,7 @@ export function generateTimetableIcs(
     const firstDateIso = findFirstDateForWeekday(startWindow, weekdayIdx);
 
     for (const slot of slots) {
+      if (slot.period_start < 1 || slot.period_start > MAX_PERIOD) continue;
       const { startTime, endTime } = getSlotTimeRange(slot);
       if (!startTime || !endTime) continue;
       const startIcsTime = toIcsTime(startTime);

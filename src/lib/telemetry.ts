@@ -1,30 +1,43 @@
 const VID_STORAGE_KEY = "easyklerp_vid";
-const DEDUP_WINDOW_MS = 30_000;
-export const HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+const TRAIL_STORAGE_KEY = "easyklerp_session_trail";
+const DEDUP_WINDOW_MS = 10_000;
+export const MAX_TRAIL_LENGTH = 10;
 
-export const ALLOWED_TELEMETRY_VIEWS = new Set([
+export type TelemetryMode = "student" | "demo" | "guest";
+
+export const ALLOWED_TELEMETRY_PAGES = new Set([
   "login",
-  "dashboard",
+  "demo",
+  "home",
   "attendance",
   "timetable",
-  "courses",
   "cgpa",
+  "courses",
   "exams",
+  "hall-ticket",
   "fees",
-  "profile",
-  "counselling",
-  "hallticket",
   "library",
-  "demo",
-  "other",
+  "counselling",
+  "profile",
 ]);
 
-let lastSentView = "";
+const ROUTE_TO_PAGE_SLUG: Record<string, string> = {
+  dashboard: "home",
+  hallticket: "hall-ticket",
+};
+
+let lastSentKey = "";
 let lastSentAt = 0;
 
 export function resetTelemetryDedup(): void {
-  lastSentView = "";
+  lastSentKey = "";
   lastSentAt = 0;
+}
+
+export function normalizeTelemetryPage(rawPage: string): string | null {
+  const lowered = (rawPage || "").trim().toLowerCase();
+  const mapped = ROUTE_TO_PAGE_SLUG[lowered] || lowered;
+  return ALLOWED_TELEMETRY_PAGES.has(mapped) ? mapped : null;
 }
 
 export function isAdminPath(pathname?: string): boolean {
@@ -77,6 +90,45 @@ export function getOrCreateVisitorId(): string {
   }
 }
 
+export function getSessionTrail(): string[] {
+  try {
+    const raw = sessionStorage.getItem(TRAIL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((p) => (typeof p === "string" ? normalizeTelemetryPage(p) : null))
+      .filter((p): p is string => p !== null)
+      .slice(-MAX_TRAIL_LENGTH);
+  } catch {
+    return [];
+  }
+}
+
+export function appendSessionTrail(page: string): string[] {
+  const slug = normalizeTelemetryPage(page);
+  const current = getSessionTrail();
+  if (!slug) return current;
+  if (current[current.length - 1] === slug) {
+    return current;
+  }
+  const next = [...current, slug].slice(-MAX_TRAIL_LENGTH);
+  try {
+    sessionStorage.setItem(TRAIL_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
+
+export function clearSessionTrail(): void {
+  try {
+    sessionStorage.removeItem(TRAIL_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function detectDeviceType(): "mobile" | "desktop" {
   if (typeof window === "undefined") return "desktop";
   if (typeof window.innerWidth === "number" && window.innerWidth < 768) {
@@ -90,8 +142,9 @@ export function detectDeviceType(): "mobile" | "desktop" {
 }
 
 export function sendTelemetryBeacon(
-  rawView: string,
+  rawPage: string,
   opts?: {
+    mode?: TelemetryMode;
     force?: boolean;
     nowMs?: number;
     pathname?: string;
@@ -102,21 +155,29 @@ export function sendTelemetryBeacon(
     return false;
   }
 
-  const normalized = rawView.trim().toLowerCase();
-  const view = ALLOWED_TELEMETRY_VIEWS.has(normalized) ? normalized : "other";
+  const page = normalizeTelemetryPage(rawPage);
+  if (!page) {
+    return false;
+  }
+
+  const mode: TelemetryMode =
+    opts?.mode ||
+    (page === "login" ? "guest" : page === "demo" ? "demo" : "student");
+  const dedupKey = `${page}|${mode}`;
   const now = opts?.nowMs ?? Date.now();
 
   if (
     !opts?.force &&
-    view === lastSentView &&
+    dedupKey === lastSentKey &&
     now - lastSentAt < DEDUP_WINDOW_MS
   ) {
     return false;
   }
 
-  lastSentView = view;
+  lastSentKey = dedupKey;
   lastSentAt = now;
 
+  const trail = appendSessionTrail(page);
   const vid = getOrCreateVisitorId();
   const device = detectDeviceType();
   const fetcher =
@@ -129,7 +190,7 @@ export function sendTelemetryBeacon(
       credentials: "include",
       keepalive: true,
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ vid, view, device }),
+      body: JSON.stringify({ vid, page, mode, trail, device }),
     }).catch(() => {
       // Silently swallow telemetry failures so ERP health UI is never triggered
     });

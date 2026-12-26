@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -19,7 +19,7 @@ from api.admin.auth import (
     verify_admin_secret,
     verify_same_origin,
 )
-from api.analytics.store import fetch_admin_stats
+from api.analytics.store import clear_recent_errors, fetch_admin_stats, prune_stale_sessions
 from api.auth import _is_secure_cookie
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -139,6 +139,7 @@ async def admin_logout(request: Request):
 @router.get("/stats")
 async def admin_stats(
     request: Request,
+    background_tasks: BackgroundTasks,
     days: int = Query(default=30),
 ):
     if not is_admin_configured():
@@ -153,4 +154,28 @@ async def admin_stats(
         )
     safe_days = 7 if days <= 7 else (14 if days <= 14 else 30)
     stats = await fetch_admin_stats(days=safe_days)
+    stale_tags = stats.pop("staleSessionTags", [])
+    if stale_tags:
+        background_tasks.add_task(prune_stale_sessions, stale_tags)
     return _admin_json(stats)
+
+
+@router.delete("/errors")
+async def admin_clear_errors(request: Request):
+    if not is_admin_configured():
+        return _admin_json(
+            {"detail": "Admin dashboard is not configured."},
+            status_code=503,
+        )
+    if not verify_same_origin(request):
+        return _admin_json(
+            {"detail": "Cross-origin request rejected."},
+            status_code=403,
+        )
+    if not get_admin_session_payload(request):
+        return _admin_json(
+            {"detail": "Admin authentication required."},
+            status_code=401,
+        )
+    cleared = await clear_recent_errors()
+    return _admin_json({"cleared": cleared})

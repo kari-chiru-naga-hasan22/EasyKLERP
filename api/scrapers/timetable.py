@@ -94,6 +94,55 @@ KL_PERIOD_TIMES: dict[int, tuple[str, str]] = {
     11: ("16:40", "17:30"),
 }
 
+PERIOD_SESSION_GROUPS: dict[int, int] = {
+    1: 1, 2: 1,
+    3: 2, 4: 2,
+    5: 3, 6: 3,
+    7: 4, 8: 4, 9: 4,
+    10: 5, 11: 5,
+}
+
+MAX_PERIOD = 11
+
+
+def can_merge_periods(
+    period_end_a: int,
+    period_start_b: int,
+    lunch_period: int | None = None,
+) -> bool:
+    """Only merge contiguous periods inside the same continuous session (never across breaks or lunch)."""
+    if period_end_a + 1 != period_start_b:
+        return False
+    if lunch_period is not None and (period_end_a == lunch_period or period_start_b == lunch_period):
+        return False
+    group_a = PERIOD_SESSION_GROUPS.get(period_end_a)
+    group_b = PERIOD_SESSION_GROUPS.get(period_start_b)
+    return group_a is not None and group_a == group_b
+
+
+def detect_lunch_period(weekly: dict[str, list[dict[str, Any]]]) -> int | None:
+    """Detect empty midday lunch period across Mon–Sat (tie-breaker: P6 -> P7 -> P5)."""
+    occupied: set[int] = set()
+    min_p = MAX_PERIOD + 1
+    max_p = 0
+    for day in DAY_ORDER:
+        for s in weekly.get(day) or []:
+            start = int(s.get("period_start") or 0)
+            end = int(s.get("period_end") or start)
+            if start < 1 or start > MAX_PERIOD:
+                continue
+            end = min(MAX_PERIOD, max(start, end))
+            min_p = min(min_p, start)
+            max_p = max(max_p, end)
+            for p in range(start, end + 1):
+                occupied.add(p)
+    if not occupied:
+        return None
+    for candidate in (6, 7, 5):
+        if candidate not in occupied and min_p < candidate < max_p:
+            return candidate
+    return None
+
 DAY_ORDER = ["MON", "TUE", "WED", "THU", "FRI", "SAT"]
 
 
@@ -127,6 +176,13 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 period_end = p_idx + span - 1
                 p_idx += span
 
+                # Strictly bounded to canonical P1–P11 (07:10–17:30)
+                if period_start > MAX_PERIOD:
+                    continue
+                if period_end > MAX_PERIOD:
+                    period_end = MAX_PERIOD
+                    span = period_end - period_start + 1
+
                 slot_text = clean_text(td.get_text(" ", strip=True))
                 if not slot_text or slot_text.upper() in ("-", "—", "FREE", "BREAK", "LUNCH"):
                     continue
@@ -155,7 +211,7 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                     }
                 )
 
-            # Merge consecutive identical slots
+            # Merge consecutive identical slots only within the same continuous session (never across breaks)
             merged: list[dict[str, Any]] = []
             for slot in raw_slots:
                 if (
@@ -163,7 +219,7 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                     and merged[-1]["course_code"] == slot["course_code"]
                     and merged[-1]["ltps"] == slot["ltps"]
                     and merged[-1]["label"] == slot["label"]
-                    and merged[-1]["period_end"] + 1 == slot["period_start"]
+                    and can_merge_periods(merged[-1]["period_end"], slot["period_start"])
                 ):
                     merged[-1]["period_end"] = slot["period_end"]
                     merged[-1]["end_time"] = slot["end_time"]

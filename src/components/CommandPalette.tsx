@@ -39,7 +39,7 @@ const PAGES: [NavRoute, string, string][] = [
   ["attendance", "Attendance", "register percentage tcbr"],
   ["timetable", "Timetable", "schedule classes"],
   ["cgpa", "CGPA", "sgpa grades planner what if"],
-  ["courses", "Courses and marks", "internals handout predictor"],
+  ["courses", "Courses and internal", "internals handout predictor"],
   ["exams", "Exams", "seating results answer scripts question papers"],
   ["hallticket", "Hall ticket", "hallticket exam"],
   ["fees", "Fees", "payments receipts catalog"],

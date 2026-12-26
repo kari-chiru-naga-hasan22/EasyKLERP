@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -17,8 +19,118 @@ IST_TZ = timezone(timedelta(hours=5, minutes=30))
 DAY_TTL_S = 7776000  # 90 days
 MONTH_TTL_S = 34560000  # 400 days
 ACTIVE_WINDOW_S = 900  # 15 minutes
+ERRORS_RECENT_KEY = "analytics:errors:recent"
+ERRORS_RECENT_TTL_S = 1209600  # 14 days
+ERRORS_ROUTES_TTL_S = 3024000  # 35 days
+PAGES_TTL_S = 3024000  # 35 days
+SESSIONS_LIVE_KEY = "analytics:sessions:live"
+SESSIONS_LIVE_TTL_S = 3600  # 1 hour
+ACTIVE_PAGE_WINDOW_S = 600  # 10 minutes
+LIVE_DOT_WINDOW_S = 300  # 5 minutes
+RECENT_SESSION_WINDOW_S = 1800  # 30 minutes
+MAX_RECENT_SESSIONS = 20
+MAX_TRAIL_ITEMS = 10
+MAX_RECENT_ERRORS = 25
 WRITE_TIMEOUT_S = 1.2
 READ_TIMEOUT_S = 3.0
+
+ALLOWED_PAGES = frozenset(
+    {
+        "login",
+        "demo",
+        "home",
+        "attendance",
+        "timetable",
+        "cgpa",
+        "courses",
+        "exams",
+        "hall-ticket",
+        "fees",
+        "library",
+        "counselling",
+        "profile",
+    }
+)
+
+_PAGE_ALIASES = {
+    "dashboard": "home",
+    "hallticket": "hall-ticket",
+}
+
+ALLOWED_MODES = frozenset({"student", "demo", "guest"})
+
+_EXPLORED_PAGES = ALLOWED_PAGES - {"login", "demo", "home"}
+
+
+def normalize_page(page: str | None) -> str | None:
+    raw = (page or "").strip().lower()
+    mapped = _PAGE_ALIASES.get(raw, raw)
+    return mapped if mapped in ALLOWED_PAGES else None
+
+
+def normalize_mode(mode: str | None, page: str) -> str:
+    m = (mode or "").strip().lower()
+    if m in ALLOWED_MODES:
+        return m
+    if page == "login":
+        return "guest"
+    if page == "demo":
+        return "demo"
+    return "student"
+
+
+def sanitize_trail(trail: list[str] | None, current_page: str) -> list[str]:
+    clean: list[str] = []
+    if isinstance(trail, list):
+        for item in trail:
+            slug = normalize_page(item if isinstance(item, str) else None)
+            if slug and (not clean or clean[-1] != slug):
+                clean.append(slug)
+    if not clean or clean[-1] != current_page:
+        clean.append(current_page)
+    return clean[-MAX_TRAIL_ITEMS:]
+
+
+def derive_session_tag(vid: str) -> str:
+    """Derive a 4-char anonymous display tag from vid (raw vid is never exposed on /admin)."""
+    return derive_analytics_student_hash(f"vid:{vid.strip()}")[:4]
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_LONG_ID_RE = re.compile(r"\b\d{8,12}\b")
+_QUERY_RE = re.compile(r"\?[^\s'\"<>]+")
+
+
+def scrub_error_message(msg: str, max_len: int = 160) -> str:
+    """Strip query strings, emails, and 8–12 digit IDs before persisting error messages."""
+    text = str(msg or "")
+    text = _QUERY_RE.sub("", text)
+    text = _EMAIL_RE.sub("[email]", text)
+    text = _LONG_ID_RE.sub("[id]", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) > max_len:
+        return text[: max_len - 1] + "…"
+    return text
+
+
+def sanitize_error_path(path: str) -> str:
+    clean = str(path or "").split("?", 1)[0].split("#", 1)[0].strip()
+    return _LONG_ID_RE.sub("[id]", clean)[:120] or "/api/unknown"
+
+
+def extract_repo_frame(exc: BaseException) -> str:
+    """Return innermost repo frame formatted as api/...py:<lineno>."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    for frame in reversed(tb):
+        norm = frame.filename.replace("\\", "/")
+        idx = norm.find("/api/")
+        if idx >= 0:
+            rel = norm[idx + 1 :]
+            return f"{rel}:{frame.lineno}"
+    if tb:
+        last = tb[-1]
+        base = os.path.basename(last.filename)
+        return f"{base}:{last.lineno}"
+    return "unknown"
 
 VALID_VIEWS = frozenset(
     {
@@ -192,7 +304,14 @@ def _parse_redis_hash(val: Any) -> dict[str, int]:
     return out
 
 
-async def record_pageview(vid: str, view: str, device: str, now_ts: float | None = None) -> None:
+async def record_pageview(
+    vid: str,
+    view: str,
+    device: str,
+    now_ts: float | None = None,
+    mode: str | None = None,
+    trail: list[str] | None = None,
+) -> None:
     store = get_analytics_store()
     if store is None:
         return
@@ -200,8 +319,23 @@ async def record_pageview(vid: str, view: str, device: str, now_ts: float | None
     day = ist_day_str(ts)
     month = ist_month_str(ts)
     safe_vid = vid.strip()
-    safe_view = normalize_view(view)
+    safe_page = normalize_page(view)
+    if safe_page is None:
+        return
+    safe_mode = normalize_mode(mode, safe_page)
+    safe_trail = sanitize_trail(trail, safe_page)
     safe_device = normalize_device(device)
+    tag = derive_session_tag(safe_vid)
+    session_payload = json.dumps(
+        {
+            "tag": tag,
+            "mode": safe_mode,
+            "current": safe_page,
+            "trail": safe_trail,
+            "lastSeen": ts,
+        },
+        separators=(",", ":"),
+    )
 
     commands: list[list[Any]] = [
         ["PFADD", "analytics:hll:visitors:all", safe_vid],
@@ -212,18 +346,51 @@ async def record_pageview(vid: str, view: str, device: str, now_ts: float | None
         ["INCR", "analytics:pv:all"],
         ["INCR", f"analytics:pv:day:{day}"],
         ["EXPIRE", f"analytics:pv:day:{day}", DAY_TTL_S],
-        ["HINCRBY", f"analytics:views:day:{day}", safe_view, 1],
+        ["HINCRBY", f"analytics:views:day:{day}", safe_page, 1],
         ["EXPIRE", f"analytics:views:day:{day}", DAY_TTL_S],
-        ["HINCRBY", "analytics:views:all", safe_view, 1],
+        ["HINCRBY", "analytics:views:all", safe_page, 1],
+        ["HINCRBY", f"analytics:pages:day:{day}", safe_page, 1],
+        ["EXPIRE", f"analytics:pages:day:{day}", PAGES_TTL_S],
         ["HINCRBY", f"analytics:device:day:{day}", safe_device, 1],
         ["EXPIRE", f"analytics:device:day:{day}", DAY_TTL_S],
         ["ZADD", "analytics:active", ts, safe_vid],
         ["ZREMRANGEBYSCORE", "analytics:active", "-inf", ts - ACTIVE_WINDOW_S],
+        ["HSET", SESSIONS_LIVE_KEY, tag, session_payload],
+        ["EXPIRE", SESSIONS_LIVE_KEY, SESSIONS_LIVE_TTL_S],
     ]
+    if safe_mode == "student":
+        commands.extend(
+            [
+                ["PFADD", f"analytics:hll:student_active:day:{day}", safe_vid],
+                ["EXPIRE", f"analytics:hll:student_active:day:{day}", PAGES_TTL_S],
+            ]
+        )
+        if safe_page in _EXPLORED_PAGES:
+            commands.extend(
+                [
+                    ["PFADD", f"analytics:hll:student_explored:day:{day}", safe_vid],
+                    ["EXPIRE", f"analytics:hll:student_explored:day:{day}", PAGES_TTL_S],
+                ]
+            )
     try:
         await store.pipeline(commands, timeout=WRITE_TIMEOUT_S)
     except Exception as exc:
         logger.debug("analytics record_pageview skipped: %s", exc)
+
+
+async def prune_stale_sessions(stale_tags: list[str]) -> None:
+    if not stale_tags:
+        return
+    store = get_analytics_store()
+    if store is None:
+        return
+    try:
+        await store.pipeline(
+            [["HDEL", SESSIONS_LIVE_KEY, *stale_tags]],
+            timeout=WRITE_TIMEOUT_S,
+        )
+    except Exception as exc:
+        logger.debug("analytics prune_stale_sessions skipped: %s", exc)
 
 
 async def record_login_success(university_id: str, now_ts: float | None = None) -> None:
@@ -290,6 +457,58 @@ async def record_api_health(
         await store.pipeline(commands, timeout=WRITE_TIMEOUT_S)
     except Exception as exc:
         logger.debug("analytics record_api_health skipped: %s", exc)
+
+
+async def record_api_error(
+    method: str,
+    path: str,
+    status: int,
+    exc_name: str,
+    where: str,
+    msg: str,
+    now_ts: float | None = None,
+) -> None:
+    """Record a zero-PII 500/502 error diagnostic in Redis (fail-open, 1.2s timeout)."""
+    store = get_analytics_store()
+    if store is None:
+        return
+    ts_val = now_ts if now_ts is not None else time.time()
+    day = ist_day_str(ts_val)
+    clean_path = sanitize_error_path(path)
+    entry = {
+        "ts": ist_now(ts_val).isoformat(timespec="seconds"),
+        "method": (method or "GET").upper()[:10],
+        "path": clean_path,
+        "status": int(status),
+        "exc": str(exc_name or "Error")[:64],
+        "where": str(where or "unknown")[:120],
+        "msg": scrub_error_message(msg, 160),
+    }
+    routes_key = f"analytics:errors:routes:day:{day}"
+    commands: list[list[Any]] = [
+        ["LPUSH", ERRORS_RECENT_KEY, json.dumps(entry, separators=(",", ":"))],
+        ["LTRIM", ERRORS_RECENT_KEY, 0, MAX_RECENT_ERRORS - 1],
+        ["EXPIRE", ERRORS_RECENT_KEY, ERRORS_RECENT_TTL_S],
+        ["HINCRBY", routes_key, clean_path, 1],
+        ["EXPIRE", routes_key, ERRORS_ROUTES_TTL_S],
+    ]
+    try:
+        await store.pipeline(commands, timeout=WRITE_TIMEOUT_S)
+    except Exception as exc:
+        logger.debug("analytics record_api_error skipped: %s", exc)
+
+
+async def clear_recent_errors() -> bool:
+    """Clear the recent 5xx diagnostics list. Returns True if Redis succeeded."""
+    store = get_analytics_store()
+    if store is None:
+        return False
+    try:
+        await store.pipeline([["DEL", ERRORS_RECENT_KEY]], timeout=READ_TIMEOUT_S)
+        return True
+    except Exception as exc:
+        logger.warning("analytics clear_recent_errors failed: %s", exc)
+        return False
 
 
 def _format_day_label(day_str: str) -> str:
@@ -378,12 +597,21 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
             "featureBreakdown": [],
             "allTimeFeatures": [],
             "upstreamHealth": {"today": empty_health, "range": empty_health},
+            "recentErrors": [],
+            "errorRoutes": [],
+            "activePages": [],
+            "recentSessions": [],
+            "staleSessionTags": [],
+            "pagePopularity": [],
+            "explorationDepth": {"studentVisitors": 0, "exploredBeyondHome": 0, "pct": 0.0},
             "days": safe_days,
             "redisConnected": False,
             "generatedAt": generated_at,
         }
 
-    # Global commands (indices 0..10)
+    # Global commands (indices 0..13)
+    student_active_keys = [f"analytics:hll:student_active:day:{d}" for d in dates]
+    student_explored_keys = [f"analytics:hll:student_explored:day:{d}" for d in dates]
     commands: list[list[Any]] = [
         ["ZREMRANGEBYSCORE", "analytics:active", "-inf", ts - ACTIVE_WINDOW_S],  # 0
         ["ZCARD", "analytics:active"],  # 1
@@ -395,11 +623,15 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
         ["HGETALL", "analytics:views:all"],  # 7
         ["PFCOUNT", f"analytics:hll:visitors:month:{month_str}"],  # 8
         ["PFCOUNT", f"analytics:hll:students:month:{month_str}"],  # 9
+        ["LRANGE", ERRORS_RECENT_KEY, 0, MAX_RECENT_ERRORS - 1],  # 10
+        ["HGETALL", SESSIONS_LIVE_KEY],  # 11
+        ["PFCOUNT", *student_active_keys],  # 12
+        ["PFCOUNT", *student_explored_keys],  # 13
     ]
     global_len = len(commands)
 
-    # Per-day commands: 8 commands per day
-    per_day_len = 8
+    # Per-day commands: 10 commands per day
+    per_day_len = 10
     for d in dates:
         commands.extend(
             [
@@ -411,6 +643,8 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
                 ["HGETALL", f"analytics:views:day:{d}"],  # +5
                 ["HGETALL", f"analytics:device:day:{d}"],  # +6
                 ["HGETALL", f"analytics:api:day:{d}"],  # +7
+                ["HGETALL", f"analytics:errors:routes:day:{d}"],  # +8
+                ["HGETALL", f"analytics:pages:day:{d}"],  # +9
             ]
         )
 
@@ -434,8 +668,81 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
     all_views_map = _parse_redis_hash(_at(7))
     month_visitors = _safe_int(_at(8))
     month_students = _safe_int(_at(9))
+    raw_recent_errors = _at(10)
+    recent_errors: list[dict[str, Any]] = []
+    if isinstance(raw_recent_errors, list):
+        for item in raw_recent_errors[:MAX_RECENT_ERRORS]:
+            if isinstance(item, dict):
+                recent_errors.append(item)
+            elif isinstance(item, str):
+                try:
+                    parsed_err = json.loads(item)
+                    if isinstance(parsed_err, dict):
+                        recent_errors.append(parsed_err)
+                except json.JSONDecodeError:
+                    continue
 
     range_views_map: dict[str, int] = {}
+    error_routes_map: dict[str, int] = {}
+    pages_map: dict[str, int] = {}
+
+    # Parse live sessions hash and separate stale (>30m) tags for lazy HDEL
+    raw_sessions_val = _at(11)
+    sessions_kv: list[tuple[str, str]] = []
+    if isinstance(raw_sessions_val, dict):
+        sessions_kv = [(str(k), str(v)) for k, v in raw_sessions_val.items()]
+    elif isinstance(raw_sessions_val, list):
+        for idx in range(0, len(raw_sessions_val) - 1, 2):
+            sessions_kv.append((str(raw_sessions_val[idx]), str(raw_sessions_val[idx + 1])))
+
+    active_page_counts: dict[str, int] = {}
+    recent_sessions: list[dict[str, Any]] = []
+    stale_session_tags: list[str] = []
+
+    for tag, raw_json in sessions_kv:
+        try:
+            sess = json.loads(raw_json)
+            if not isinstance(sess, dict):
+                stale_session_tags.append(tag)
+                continue
+            last_seen = _safe_int(sess.get("lastSeen"))
+            age_s = max(0, ts - last_seen)
+            if age_s > RECENT_SESSION_WINDOW_S:
+                stale_session_tags.append(tag)
+                continue
+            cur = normalize_page(sess.get("current")) or "home"
+            mode_val = normalize_mode(sess.get("mode"), cur)
+            trail_val = sanitize_trail(sess.get("trail"), cur)
+            if age_s <= ACTIVE_PAGE_WINDOW_S:
+                active_page_counts[cur] = active_page_counts.get(cur, 0) + 1
+            recent_sessions.append(
+                {
+                    "tag": str(sess.get("tag") or tag)[:4],
+                    "mode": mode_val,
+                    "current": cur,
+                    "trail": trail_val,
+                    "secondsAgo": age_s,
+                    "isLive": age_s <= LIVE_DOT_WINDOW_S,
+                    "homeOnly": mode_val == "student" and all(p in ("login", "home") for p in trail_val),
+                    "_lastSeen": last_seen,
+                }
+            )
+        except Exception:
+            stale_session_tags.append(tag)
+
+    recent_sessions.sort(key=lambda s: s["_lastSeen"], reverse=True)
+    recent_sessions = [
+        {k: v for k, v in s.items() if k != "_lastSeen"}
+        for s in recent_sessions[:MAX_RECENT_SESSIONS]
+    ]
+
+    student_visitors = _safe_int(_at(12))
+    explored_beyond_home = _safe_int(_at(13))
+    depth_pct = (
+        round(min(100.0, (explored_beyond_home / student_visitors) * 100), 1)
+        if student_visitors > 0
+        else 0.0
+    )
     range_ok = range_timeout = range_unavail = range_err5xx = 0
     range_lat_sum = range_lat_count = 0
 
@@ -462,9 +769,18 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
         d_views = _parse_redis_hash(_at(base + 5))
         d_device = _parse_redis_hash(_at(base + 6))
         d_api = _parse_redis_hash(_at(base + 7))
+        d_err_routes = _parse_redis_hash(_at(base + 8))
+        d_pages = _parse_redis_hash(_at(base + 9))
 
         for k, v in d_views.items():
             range_views_map[k] = range_views_map.get(k, 0) + v
+        for k, v in d_err_routes.items():
+            if v > 0:
+                error_routes_map[k] = error_routes_map.get(k, 0) + v
+        for k, v in d_pages.items():
+            slug = normalize_page(k)
+            if slug and v > 0:
+                pages_map[slug] = pages_map.get(slug, 0) + v
 
         a_ok = d_api.get("ok", 0)
         a_timeout = d_api.get("timeout", 0)
@@ -537,6 +853,26 @@ async def fetch_admin_stats(days: int = 30, now_ts: float | None = None) -> dict
         "upstreamHealth": {
             "today": today_health,
             "range": range_health,
+        },
+        "recentErrors": recent_errors,
+        "errorRoutes": sorted(
+            [{"path": p, "count": c} for p, c in error_routes_map.items() if c > 0],
+            key=lambda r: (-r["count"], r["path"]),
+        ),
+        "activePages": sorted(
+            [{"page": p, "count": c} for p, c in active_page_counts.items() if c > 0],
+            key=lambda r: (-r["count"], r["page"]),
+        ),
+        "recentSessions": recent_sessions,
+        "staleSessionTags": stale_session_tags,
+        "pagePopularity": [
+            {"page": row["view"], "count": row["count"], "sharePct": row["sharePct"]}
+            for row in _build_feature_breakdown(pages_map)
+        ],
+        "explorationDepth": {
+            "studentVisitors": student_visitors,
+            "exploredBeyondHome": explored_beyond_home,
+            "pct": depth_pct,
         },
         "days": safe_days,
         "redisConnected": redis_connected,

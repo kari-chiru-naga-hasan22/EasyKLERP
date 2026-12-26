@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
-import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
-import { Button, Field, IconButton, Meter, Notice, STATUS_TEXT, Switch } from "@/components/ui";
+import { Eye, EyeOff, RefreshCw } from "lucide-react";
+import { MadeByBadge } from "@/components/MadeByBadge";
+import { Button, Field, IconButton, inputClass, Meter, Notice, STATUS_TEXT, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { api, ApiError } from "@/lib/api";
 import { getKeepSignedIn, setKeepSignedIn } from "@/lib/cache";
@@ -23,9 +23,19 @@ const EXAMPLE = [
   { name: "Embedded Design", now: 74, after: 71, status: "danger", advice: "Attend" },
 ] as const;
 
+const HERO_FEATURES = [
+  "Attendance",
+  "Timetable",
+  "CGPA & Marks",
+  "Exam Seats",
+  "Fees",
+  "Alerts",
+] as const;
+
 export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired = false }) => {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [captcha, setCaptcha] = useState("");
   const [captchaImg, setCaptchaImg] = useState<string | null>(null);
   const [ocrAvailable, setOcrAvailable] = useState(true);
@@ -97,6 +107,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
     try {
       const res = await api.login(payload);
       setKeepSignedIn(keepSignedIn);
+      setShowPassword(false);
       onSuccess(false, res.username || name);
     } catch (err) {
       showProblem(err);
@@ -144,27 +155,75 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
   return (
     <main className="grid min-h-[100dvh] bg-canvas text-ink-primary lg:grid-cols-[1.15fr_1fr] lg:p-3">
       <section className="slab flex flex-col justify-between gap-8 overflow-hidden rounded-b-2xl px-5 py-6 md:px-10 md:py-9 lg:rounded-2xl">
-        <h1 className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</h1>
-        <div aria-hidden className="sheet hidden w-full max-w-[420px] rotate-[-4deg] self-center rounded-2xl bg-surface-1 p-6 lg:block">
-          <p className="flex items-baseline justify-between">
-            <span className="text-xl font-medium tracking-[-0.02em]">Can I skip tomorrow?</span>
-            <span className="text-xs text-ink-secondary">Example</span>
-          </p>
-          {EXAMPLE.map((row) => (
-            <div key={row.name} className="mt-4 border-t border-hairline pt-4">
-              <p className="mb-2.5 flex justify-between gap-3 text-sm">
-                <span className="font-medium">{row.name}</span>
-                <span className={`shrink-0 font-medium ${STATUS_TEXT[row.status]}`}>{row.advice}</span>
-              </p>
-              <Meter value={row.now} after={row.after} status={row.status} />
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</h1>
+          <MadeByBadge size="sm" className="sm:hidden" />
+          <MadeByBadge size="md" className="hidden sm:inline-flex" />
         </div>
-        <div>
-          <p className="display max-w-[14ch] lg:text-[2.75rem]">Know which class you can skip.</p>
-          <p className="mt-4 max-w-[46ch] text-ink-secondary">
-            Your KL University attendance, timetable, marks and exam seats in one place.
-          </p>
+        {/* Layered 3-card ERP nutshell preview (desktop) */}
+        <div aria-hidden className="relative mx-auto hidden w-full max-w-[460px] py-11 lg:block">
+          {/* Top-right floating mini-card: Timetable & Next class */}
+          <div className="absolute -top-1 right-0 z-20 w-[235px] rotate-[2deg] rounded-xl border border-hairline-strong bg-surface-2 px-3.5 py-2.5 shadow-[0_14px_30px_-10px_rgb(0_0_0/0.45)]">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary tabular-nums">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              <span>Next class · 09:20–11:00</span>
+            </div>
+            <p className="mt-1 truncate text-sm font-semibold text-ink-primary">
+              Embedded Systems
+            </p>
+            <p className="text-[11px] text-ink-muted">Room R209A</p>
+          </div>
+
+          {/* Primary center card: Attendance & Bunk Planner */}
+          <div className="sheet relative z-10 w-full max-w-[390px] rotate-[-2deg] rounded-2xl border border-hairline bg-surface-1 p-5 shadow-[0_24px_48px_-18px_rgb(0_0_0/0.55)]">
+            <p className="flex items-baseline justify-between">
+              <span className="text-lg font-medium tracking-[-0.02em]">Can I skip tomorrow?</span>
+              <span className="text-xs text-ink-secondary">Example</span>
+            </p>
+            {EXAMPLE.map((row) => (
+              <div key={row.name} className="mt-3.5 border-t border-hairline pt-3.5">
+                <p className="mb-2 flex justify-between gap-3 text-sm">
+                  <span className="truncate font-medium">{row.name}</span>
+                  <span className={`shrink-0 font-medium ${STATUS_TEXT[row.status]}`}>{row.advice}</span>
+                </p>
+                <Meter value={row.now} after={row.after} status={row.status} />
+              </div>
+            ))}
+          </div>
+
+          {/* Bottom-right floating mini-card: CGPA & Exam seat */}
+          <div className="absolute -bottom-1 right-2 z-20 flex rotate-[1.5deg] items-center gap-3 rounded-xl border border-hairline-strong bg-surface-2 px-3.5 py-2.5 shadow-[0_14px_30px_-10px_rgb(0_0_0/0.45)]">
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">CGPA</p>
+              <p className="figure text-base font-semibold text-accent">9.30</p>
+            </div>
+            <span className="h-7 w-px bg-hairline-strong" />
+            <div>
+              <p className="text-[10px] font-medium uppercase tracking-wider text-ink-muted">Exam seat</p>
+              <p className="text-xs font-semibold tabular-nums text-ink-primary">C321 · Seat 14</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <div>
+            <p className="display max-w-[15ch] lg:text-[2.65rem]">
+              Your entire KL ERP, in one fast place.
+            </p>
+            <p className="mt-3.5 max-w-[48ch] text-ink-secondary">
+              Attendance, timetable, CGPA, exam seats, fees and Telegram alerts — zero clutter, auto-captcha login.
+            </p>
+          </div>
+          <div aria-hidden className="flex flex-wrap gap-1.5">
+            {HERO_FEATURES.map((feat) => (
+              <span
+                key={feat}
+                className="cursor-default select-none rounded-full border border-hairline bg-surface-2/60 px-2.5 py-1 text-[11px] font-medium text-ink-secondary"
+              >
+                {feat}
+              </span>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -199,15 +258,39 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
                   onChange={(e) => setUsername(e.target.value)}
                 />
               </Field>
-              <Field label="ERP password">
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </Field>
+              <div>
+                <label
+                  htmlFor="erp-password-input"
+                  className="mb-1 block text-xs font-medium text-ink-secondary"
+                >
+                  ERP password
+                </label>
+                <div className="relative">
+                  <input
+                    id="erp-password-input"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={`${inputClass} pr-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-pressed={showPassword}
+                    className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-ink-muted transition-colors hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden />
+                    )}
+                  </button>
+                </div>
+              </div>
             </>
           )}
 
@@ -296,9 +379,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
           </Button>
         </div>
 
-        <div className="mt-8 space-y-1 text-xs text-ink-secondary">
-          <p>Not an official KL University website. Your sign-in is kept encrypted in this browser.</p>
-          <MadeBySunnyBadge />
+        <div className="mt-8 text-xs text-ink-secondary">
+          <p>Unofficial KL University client. Your password is never saved in any database or server — it signs you straight into official KL ERP.</p>
         </div>
       </div>
       </div>

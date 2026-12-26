@@ -52,7 +52,8 @@ import {
   StaleSessionError,
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
-import { HEARTBEAT_INTERVAL_MS, sendTelemetryBeacon } from "@/lib/telemetry";
+import { setActiveAvatarScope } from "@/lib/anilistAvatars";
+import { sendTelemetryBeacon, type TelemetryMode } from "@/lib/telemetry";
 import { telegram, telegramSnapshot, type TelegramSnapshot } from "@/lib/telegram";
 import { getPreviousTerm } from "@/lib/terms";
 import {
@@ -197,17 +198,12 @@ export const App: React.FC = () => {
     setTheme(next);
   };
   const [accentId, setAccentId] = useState<StudioAccentId>(() => getSavedStudioAccent());
-  // The dark page has one look. The chosen colour is kept for when the student goes back to light.
-  const look: Look = theme === "dark" ? "dark" : accentId;
-  const paletteId = theme === "dark" ? STUDIO_ACCENTS[0].id : accentId;
+  // Keep the chosen colour active in both light and dark modes.
+  const look: Look = accentId;
+  const paletteId = accentId;
   const chooseLook = (next: Look) => {
-    const mode = next === "dark" ? "dark" : "light";
-    saveTheme(mode);
-    setTheme(mode);
-    if (next !== "dark") {
-      saveStudioAccent(next);
-      setAccentId(next);
-    }
+    saveStudioAccent(next);
+    setAccentId(next);
   };
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wrappedOpen, setWrappedOpen] = useState(false);
@@ -233,19 +229,24 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (checkingAuth) return;
-    const activeView = !authenticated ? "login" : demoMode ? "demo" : route;
-    sendTelemetryBeacon(activeView);
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        sendTelemetryBeacon(activeView, { force: true });
-      }
-    }, HEARTBEAT_INTERVAL_MS);
-
-    return () => window.clearInterval(timer);
+    const mode: TelemetryMode = !authenticated ? "guest" : demoMode ? "demo" : "student";
+    const activeView = !authenticated ? "login" : route;
+    sendTelemetryBeacon(activeView, { mode });
   }, [checkingAuth, authenticated, demoMode, route]);
 
   const activeUid = (bootstrap?.profile_summary?.university_id || "").trim();
+
+  useEffect(() => {
+    if (!authenticated) {
+      setActiveAvatarScope("");
+    } else if (demoMode) {
+      setActiveAvatarScope("demo");
+    } else if (activeUid) {
+      setActiveAvatarScope(`live:${activeUid}`);
+    } else {
+      setActiveAvatarScope("");
+    }
+  }, [authenticated, demoMode, activeUid]);
   const yearLabel =
     termOptions.academic_years.find((y) => y.id === yearId)?.label ||
     bootstrap?.defaults?.academic_year_label ||
@@ -832,17 +833,18 @@ export const App: React.FC = () => {
 
   const handleLogout = async () => {
     const wasDemo = demoMode;
+    if (!wasDemo) {
+      await api.logout().catch(() => {});
+    }
     resetSession();
     clearAllCache();
     setActiveCacheUser("");
+    setActiveAvatarScope("");
     setSessionExpired(false);
     setAuthenticated(false);
     setDemoMode(false);
     routeRef.current = "dashboard";
     setRoute("dashboard");
-    if (!wasDemo) {
-      await api.logout().catch(() => {});
-    }
   };
 
   const hasDataForRoute = (r: NavRoute): boolean => {
@@ -1000,6 +1002,8 @@ export const App: React.FC = () => {
         refreshing={refreshing || moduleLoading}
         onRefresh={handleRefresh}
         onLogout={() => void handleLogout()}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         look={look}
         onChangeLook={chooseLook}
         onOpenCommandPalette={() => setCmdOpen(true)}

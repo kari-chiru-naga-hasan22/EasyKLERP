@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 from fastapi import HTTPException
 
-from api.auth import page_error
+from api.auth import is_login_page, page_error
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +40,23 @@ def clean_text(value: Any) -> str:
     return "" if text == "(not set)" else text
 
 
+def ensure_authenticated_html(html: str, final_url: str = "") -> str:
+    """Detect mid-session KLERP logouts that return HTTP 200 with login page HTML."""
+    if html and is_login_page(html, final_url):
+        raise HTTPException(
+            status_code=401,
+            detail="Your ERP session ended. Sign in again to continue.",
+        )
+    return html
+
+
 async def get_page(client, url: str) -> str:
     """HTML of a page the answer cannot do without."""
     res = await client.get(url)
     if getattr(res, "status_code", 200) != 200:
         logger.warning("HTTP %s for %s", res.status_code, url[:120])
         raise page_error()
-    return res.text
+    return ensure_authenticated_html(res.text, str(getattr(res, "url", "")))
 
 
 async def load_page(client, url: str) -> Optional[str]:

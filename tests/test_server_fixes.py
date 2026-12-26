@@ -362,8 +362,8 @@ def test_a_fee_page_that_did_not_load_is_not_shown_as_no_fees():
 def test_periods_without_a_known_time_get_none():
     cells = "".join(f"<td>{'24AB1-L-S1-R1' if p == 15 else '-'}</td>" for p in range(1, 25))
     page = "<table><tr><th>Day</th>" + "".join(f"<th>{p}</th>" for p in range(1, 25)) + f"</tr><tr><td>Mon</td>{cells}</tr><tr><td>Tue</td></tr></table>"
-    (late,) = timetable.parse_timetable_html(page)["weekly"]["MON"]
-    assert late["period_start"] == 15 and not late["start_time"]
+    # Strictly bounded to canonical P1–P11; periods > 11 are cleanly ignored
+    assert timetable.parse_timetable_html(page)["weekly"]["MON"] == []
 
 
 def test_signing_out_forgets_the_photo(signed_in_cookies):

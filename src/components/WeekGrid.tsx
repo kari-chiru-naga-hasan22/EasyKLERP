@@ -1,7 +1,16 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Button, Dialog } from "@/components/ui";
 import { inferSlotLtps } from "@/lib/morningTriage";
-import { formatSlotTime, getSlotTimeRange } from "@/lib/periodTimings";
+import {
+  detectLunchPeriod,
+  filterCanonicalSlots,
+  formatPeriodTag,
+  formatSlotTime,
+  LUNCH_WINDOWS,
+  MAX_PERIOD,
+  PERIOD_BREAKS,
+  PERIOD_SLOTS,
+} from "@/lib/periodTimings";
 import { classTypeName, readableName } from "@/lib/text";
 import type { TimetableSlot } from "@/lib/types";
 import { layoutDay, type PlacedSlot } from "@/lib/weekLayout";
@@ -10,31 +19,31 @@ interface WeekGridProps {
   days: { key: string; name: string; isToday: boolean; slots: TimetableSlot[] }[];
   liveSlot: TimetableSlot | null;
   percentOf: (slot: TimetableSlot) => { value: number; tone: string } | null;
+  lunchPeriod?: 5 | 6 | 7 | null;
   className?: string;
 }
 
-/** Below this a one-hour class could not show its name and room. */
-const MIN_PX_PER_MIN = 0.66;
-const MAX_PX_PER_MIN = 1.4;
-/** Space kept free under the table. */
+/** A one-hour class needs this for its name and its room. */
+const MIN_PERIOD_ROW_PX = 41;
+const MAX_PERIOD_ROW_PX = 72;
+const BREAK_ROW_PX = 10;
+const LUNCH_ROW_PX = 26;
 const BELOW = 12;
 /** Under this attendance the class shows its percentage. The rest is one click away. */
 const LOW = 85;
 
-/** The height left on the screen for the element, with what follows it (classes without a time) kept in view. */
 function useRoomBelow() {
   const ref = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
   useLayoutEffect(() => {
     const measure = () => {
-      if (!ref.current?.offsetParent) return; // Hidden on phones
+      if (!ref.current?.offsetParent) return;
       const grid = ref.current.getBoundingClientRect();
       const end = ref.current.closest("[data-week]")?.getBoundingClientRect().bottom ?? grid.bottom;
       setRoom(window.innerHeight - (grid.top + window.scrollY) - (end - grid.bottom) - BELOW);
     };
     measure();
     window.addEventListener("resize", measure);
-    // Notices above the table and late fonts move it
     const observer = new ResizeObserver(measure);
     observer.observe(document.body);
     return () => {
@@ -45,33 +54,98 @@ function useRoomBelow() {
   return [ref, room] as const;
 }
 
-/** The week on a time scale, so free hours are visible as empty space. It fills the screen without scrolling. */
-export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, className = "" }) => {
-  const placed = days.map((d) => layoutDay(d.slots));
+/**
+ * Weekly timetable on a clean P1–P11 slot grid with dynamic per-student Lunch Break
+ * detection and subtle session break dividers (no duplicate 10m break touching lunch).
+ */
+export const WeekGrid: React.FC<WeekGridProps> = ({
+  days,
+  liveSlot,
+  percentOf,
+  lunchPeriod: lunchProp,
+  className = "",
+}) => {
+  const canonicalDays = days.map((d) => ({
+    ...d,
+    slots: filterCanonicalSlots(d.slots),
+  }));
+  const placed = canonicalDays.map((d) => layoutDay(d.slots));
   const all = placed.flatMap((p) => p.timed);
-  const from = Math.min(...all.map((p) => p.startMin));
-  const to = Math.max(...all.map((p) => p.endMin));
+  const untimed = placed.flatMap((p, i) =>
+    p.untimed.map((slot) => ({ day: canonicalDays[i].name, slot }))
+  );
+
+  const detectedLunch =
+    lunchProp !== undefined
+      ? lunchProp
+      : detectLunchPeriod(all.map((p) => p.slot));
+  const lunchInfo = detectedLunch ? LUNCH_WINDOWS[detectedLunch] : null;
+  const absorbedBreakAfter = lunchInfo ? lunchInfo.absorbsBreakAfter : -1;
+
+  // Render from first occupied period through last occupied period, capped strictly to P1–P11
+  const firstPeriod =
+    all.length > 0
+      ? Math.max(1, Math.min(...all.map((p) => Math.max(1, p.slot.period_start))))
+      : 1;
+  const lastPeriod =
+    all.length > 0
+      ? Math.min(
+          MAX_PERIOD,
+          Math.max(...all.map((p) => Math.min(MAX_PERIOD, p.slot.period_end || p.slot.period_start)))
+        )
+      : MAX_PERIOD;
+  const visiblePeriods = PERIOD_SLOTS.filter(
+    (p) => p.period >= firstPeriod && p.period <= lastPeriod
+  );
+  const visibleBreaks = PERIOD_BREAKS.filter(
+    (b) =>
+      b.afterPeriod >= firstPeriod &&
+      b.afterPeriod < lastPeriod &&
+      b.afterPeriod !== absorbedBreakAfter
+  );
+
   const [opened, setOpened] = useState<{ day: string; slot: TimetableSlot } | null>(null);
   // A day without classes gives its room to the others
   const columns = {
-    gridTemplateColumns: `3.25rem ${days.map((d) => (d.slots.length > 0 ? "minmax(0,1fr)" : "minmax(0,0.4fr)")).join(" ")}`,
+    gridTemplateColumns: `3.5rem ${canonicalDays.map((d) => (d.slots.length > 0 ? "minmax(0,1fr)" : "minmax(0,0.4fr)")).join(" ")}`,
   };
   const [gridRef, room] = useRoomBelow();
-  const pxPerMin = Math.min(MAX_PX_PER_MIN, Math.max(MIN_PX_PER_MIN, room / (to - from || 1)));
-  const y = (min: number) => (min - from) * pxPerMin;
+  const hasLunchRow = Boolean(lunchInfo && visiblePeriods.some((p) => p.period === lunchInfo.period));
+  const normalCount = visiblePeriods.length - (hasLunchRow ? 1 : 0);
+  const fixedHeight =
+    visibleBreaks.length * BREAK_ROW_PX + (hasLunchRow ? LUNCH_ROW_PX : 0);
+  const computedRowPx =
+    room > 0 && normalCount > 0 ? (room - fixedHeight) / normalCount : MIN_PERIOD_ROW_PX;
+  const periodRowPx = Math.min(MAX_PERIOD_ROW_PX, Math.max(MIN_PERIOD_ROW_PX, computedRowPx));
 
-  // The scale shows when classes start. Starts too close together would print over each other.
-  const starts = [...new Set(all.map((p) => p.startMin))]
-    .sort((a, b) => a - b)
-    .filter((min, i, list) => i === 0 || y(min) - y(list[i - 1]) >= 18);
-  const untimed = placed.flatMap((p, i) => p.untimed.map((slot) => ({ day: days[i].name, slot })));
+  const periodTop = new Map<number, number>();
+  const periodHeight = new Map<number, number>();
+  let cursor = 0;
 
-  const block = ({ slot, startMin, endMin, lane, lanes }: PlacedSlot, key: number, day: string) => {
+  for (const p of visiblePeriods) {
+    const h = lunchInfo && p.period === lunchInfo.period ? LUNCH_ROW_PX : periodRowPx;
+    periodTop.set(p.period, cursor);
+    periodHeight.set(p.period, h);
+    cursor += h;
+    if (visibleBreaks.some((b) => b.afterPeriod === p.period)) {
+      cursor += BREAK_ROW_PX;
+    }
+  }
+  const totalHeight = cursor;
+
+  const blockBounds = (slot: TimetableSlot) => {
+    const pStart = Math.max(firstPeriod, Math.min(lastPeriod, slot.period_start));
+    const pEnd = Math.max(pStart, Math.min(lastPeriod, slot.period_end || pStart));
+    const top = periodTop.get(pStart) ?? 0;
+    const bottom = (periodTop.get(pEnd) ?? top) + (periodHeight.get(pEnd) ?? periodRowPx);
+    return { top: top + 2, height: bottom - top - 4 };
+  };
+
+  const block = ({ slot, lane, lanes }: PlacedSlot, key: number, day: string) => {
     const percent = percentOf(slot);
     const isLive = slot === liveSlot;
-    const height = Math.max((endMin - startMin) * pxPerMin - 5, 24);
+    const { top, height } = blockBounds(slot);
     const twoLines = height >= 64;
-    const oneRow = height < 34;
     const low = percent && percent.value < LOW;
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
     const soft = isLive ? "" : "text-ink-secondary";
@@ -80,7 +154,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
         key={key}
         className="absolute"
         style={{
-          top: y(startMin) + 2,
+          top,
           height,
           left: `calc(${(lane / lanes) * 100}% + 5px)`,
           width: `calc(${100 / lanes}% - 10px)`,
@@ -89,21 +163,21 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
         <button
           type="button"
           onClick={() => setOpened({ day, slot })}
-          title={`${name}, ${formatSlotTime(slot)}`}
-          className={`flex h-full w-full overflow-hidden rounded-lg px-3 text-left text-xs leading-[1.25] transition-shadow hover:ring-2 hover:ring-accent ${
-            oneRow ? "items-center gap-2" : `flex-col justify-between ${twoLines ? "py-2.5" : height < 46 ? "py-0.5" : "py-1.5"}`
+          title={`${name} (${formatPeriodTag(slot)}), ${formatSlotTime(slot)}`}
+          className={`flex h-full w-full flex-col justify-between overflow-hidden rounded-lg px-3 text-left text-xs leading-[1.25] transition-shadow hover:ring-2 hover:ring-accent ${
+            twoLines ? "py-2.5" : height < 46 ? "py-0.5" : "py-1.5"
           } ${isLive ? "bg-accent text-accent-fg" : "bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)] dark:bg-surface-2"}`}
         >
-          <span className={`font-semibold ${oneRow ? "min-w-0 flex-1 truncate" : twoLines ? "line-clamp-2" : "w-full truncate"}`}>
+          <span className={`font-semibold ${twoLines ? "line-clamp-2" : "w-full truncate"}`}>
             {name}
           </span>
           <span className="sr-only">
             , {formatSlotTime(slot)}
             {isLive && ", now"},{" "}
           </span>
-          <span className={`flex items-end justify-between gap-2 ${oneRow ? "max-w-[50%] shrink-0" : "w-full"} ${soft}`}>
+          <span className={`flex w-full items-end justify-between gap-2 ${soft}`}>
             <span className="truncate">{slot.room || classTypeName(inferSlotLtps(slot))}</span>
-            {low && !oneRow && (
+            {low && (
               <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
             )}
           </span>
@@ -117,31 +191,52 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
       <div>
         <div className="grid pb-2" style={columns}>
           <span />
-          {days.map((d) => (
+          {canonicalDays.map((d) => (
             <h2 key={d.key} className={`px-3 text-sm font-medium ${d.isToday ? "text-accent" : d.slots.length === 0 ? "text-ink-muted" : ""}`}>
               {d.slots.length > 0 ? d.name : <abbr title={`${d.name}, no classes`} className="no-underline">{d.name.slice(0, 3)}</abbr>}
               {d.isToday && <span className="sr-only">, today</span>}
             </h2>
           ))}
         </div>
+
         {all.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-secondary">No classes with a known time.</p>
         ) : (
-          <div ref={gridRef} className="relative grid" style={{ ...columns, height: y(to) }}>
-            {starts.map((min) => (
-              <div
-                key={min}
-                aria-hidden
-                className="absolute inset-x-0 border-t border-hairline"
-                style={{ top: y(min) }}
-              >
-                <span className="absolute left-0 top-1 text-xs tabular-nums text-ink-secondary">
-                  {Math.floor(min / 60)}:{String(min % 60).padStart(2, "0")}
-                </span>
-              </div>
-            ))}
+          <div ref={gridRef} className="relative grid" style={{ ...columns, height: totalHeight }}>
+            {/* Period Axis Rows (P1–P11) + Full-Width Lunch Break Band */}
+            {visiblePeriods.map((p) => {
+              const isLunch = lunchInfo?.period === p.period;
+              const h = periodHeight.get(p.period)!;
+              if (isLunch && lunchInfo) {
+                return (
+                  <div
+                    key={`lunch-${p.period}`}
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-0 flex items-center justify-center rounded-lg bg-surface-2"
+                    style={{ top: periodTop.get(p.period)!, height: h }}
+                  >
+                    <span className="text-xs tabular-nums text-ink-secondary">{lunchInfo.label}</span>
+                  </div>
+                );
+              }
+              return (
+                <div
+                  key={`p-${p.period}`}
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-0 border-t border-hairline/80"
+                  style={{ top: periodTop.get(p.period)!, height: h }}
+                >
+                  <p className="pt-1 text-xs leading-[1.25] tabular-nums text-ink-secondary">
+                    <span className="block">{p.start.replace(/^0/, "")}</span>
+                    <span className="block text-ink-muted">P{p.period}</span>
+                  </p>
+                </div>
+              );
+            })}
+
+            {/* Day Columns */}
             <span />
-            {days.map((d, i) => (
+            {canonicalDays.map((d, i) => (
               <ul key={d.key} aria-label={d.name} className={`relative ${d.isToday ? "rounded-xl bg-accent/[0.08]" : ""}`}>
                 {placed[i].timed.map((p, n) => block(p, n, d.name))}
               </ul>
@@ -149,11 +244,13 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
           </div>
         )}
       </div>
+
       {untimed.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm text-ink-secondary">
           {untimed.map(({ day, slot }, i) => (
             <li key={i}>
-              {day}, {formatSlotTime(slot).toLowerCase()}: {readableName(slot.course_name) || slot.course_code}
+              {day}, {formatSlotTime(slot).toLowerCase()}:{" "}
+              {readableName(slot.course_name) || slot.course_code}
               {slot.room && `, room ${slot.room}`}
             </li>
           ))}
@@ -172,6 +269,7 @@ const SlotDialog: React.FC<{
 }> = ({ day, slot, percent, onClose }) => {
   const rows: [string, React.ReactNode][] = [
     ["Time", `${day}, ${formatSlotTime(slot)}`],
+    ["Period", formatPeriodTag(slot) || "Not given"],
     ["Room", slot.room || "Not given"],
     ["Class", classTypeName(inferSlotLtps(slot))],
     ["Attendance", percent ? <strong className={percent.tone}>{percent.value}%</strong> : "No class counted yet"],

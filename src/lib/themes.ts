@@ -1,4 +1,4 @@
-export type StudioAccentId = "blue" | "violet" | "red";
+export type StudioAccentId = "blue" | "lavender" | "red" | "green";
 export type ThemeMode = "dark" | "light";
 
 /** A colour choice sets the whole page, not only the buttons. */
@@ -35,10 +35,10 @@ export const STUDIO_ACCENTS: StudioAccentPalette[] = [
     light: tone("#EEF0F3", "#FFFFFF", "#E3E6EC", "#0F1014", "#3B3D44", "#5A5D66", "#2B3BFF", "#FFFFFF"),
   },
   {
-    id: "violet",
-    name: "Violet",
-    dark: tone("#110F17", "#1A1822", "#2D2A38", "#F8F7FB", "#CAC5D6", "#A49EB3", "#B79CFF", "#110F17"),
-    light: tone("#F1EFF5", "#FFFFFF", "#E8E4EF", "#120F1A", "#413C4D", "#5F596D", "#6D28D9", "#FFFFFF"),
+    id: "lavender",
+    name: "Lavender",
+    dark: tone("#121018", "#1B1824", "#2E2A3A", "#F8F7FC", "#CCC6DA", "#A8A0B8", "#C8A8FF", "#121018"),
+    light: tone("#F3F0F8", "#FFFFFF", "#EAE4F3", "#15111E", "#433C52", "#625A73", "#6B46B0", "#FFFFFF"),
   },
   {
     id: "red",
@@ -46,13 +46,20 @@ export const STUDIO_ACCENTS: StudioAccentPalette[] = [
     dark: tone("#150F10", "#1F1819", "#33292B", "#FBF7F7", "#D8C8CA", "#B29EA1", "#FF8A94", "#150F10"),
     light: tone("#F5EFF0", "#FFFFFF", "#EEE3E5", "#180F11", "#4A3B3E", "#68575A", "#C8102E", "#FFFFFF"),
   },
+  {
+    id: "green",
+    name: "Green",
+    dark: tone("#0D1411", "#141D18", "#233029", "#F5FAF7", "#C2D4CA", "#96ADA0", "#4ADE80", "#0D1411"),
+    light: tone("#EEF4F0", "#FFFFFF", "#E0ECE4", "#0D1712", "#35473E", "#52665C", "#0F6A34", "#FFFFFF"),
+  },
 ];
 
 const STORAGE_KEY = "easyklerp_colour_v2";
 const OLD_STORAGE_KEY = "easyklerp_studio_accent_v1";
 /** The old default was stored for everybody, so it does not count as a choice. */
 const OLD_CHOICES: Record<string, StudioAccentId> = {
-  "lavender-dusk": "violet",
+  "lavender-dusk": "lavender",
+  violet: "lavender",
   "crimson-slate": "red",
   rose: "red",
 };
@@ -77,13 +84,11 @@ export function saveStudioAccent(id: StudioAccentId): void {
   }
 }
 
-/** What a student picks from: one of the colours on a light page, or the dark page. */
-export type Look = StudioAccentId | "dark";
+/** What a student picks from: one of the four colours, plus Light/Dark mode. */
+export type Look = StudioAccentId;
 
-export const LOOKS: { id: Look; name: string; swatch: string }[] = [
-  ...STUDIO_ACCENTS.map((a) => ({ id: a.id, name: a.name, swatch: a.light.hex })),
-  { id: "dark", name: "Dark", swatch: STUDIO_ACCENTS[0].dark.canvas },
-];
+export const LOOKS: { id: Look; name: string; swatch: string }[] =
+  STUDIO_ACCENTS.map((a) => ({ id: a.id, name: a.name, swatch: a.light.hex }));
 
 export function getAccentPalette(id: StudioAccentId): StudioAccentPalette {
   return STUDIO_ACCENTS.find((a) => a.id === id) || STUDIO_ACCENTS[0];
@@ -104,13 +109,18 @@ function mix(from: string, to: string, share: number): string {
 
 const THEME_KEY = "easyklerp_theme_v2";
 
-/** Light unless the student picked dark. The older key was written for everybody, so it is not a choice. */
+/** Follows the system theme until the student picks Light or Dark. */
 export function getSavedTheme(): ThemeMode {
   try {
-    return localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "dark" || saved === "light") return saved;
   } catch {
-    return "light"; // Storage is blocked
+    // Storage is blocked
   }
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "light";
 }
 
 export function saveTheme(mode: ThemeMode): void {
