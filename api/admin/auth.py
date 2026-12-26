@@ -209,8 +209,21 @@ async def clear_rate_limit(ip_hash: str) -> None:
             pass
 
 
+def _allowed_origin_hosts() -> set[str]:
+    hosts = {"easyklerp.vercel.app"}
+    extra = os.getenv("ALLOWED_ORIGINS", "")
+    for item in extra.split(","):
+        raw = item.strip()
+        if not raw:
+            continue
+        parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+        if parsed.hostname:
+            hosts.add(parsed.hostname.lower())
+    return hosts
+
+
 def verify_same_origin(request: Request) -> bool:
-    """Defense-in-depth CSRF check: if Origin or Referer is present, host must match."""
+    """Defense-in-depth CSRF check: if Origin or Referer is present, host must match allowed hosts."""
     origin = request.headers.get("origin", "").strip()
     referer = request.headers.get("referer", "").strip()
     source = origin or referer
@@ -223,6 +236,8 @@ def verify_same_origin(request: Request) -> bool:
         return False
     if not source_host:
         return False
+    if source_host in _allowed_origin_hosts():
+        return True
     req_host = (
         request.headers.get("x-forwarded-host", "").split(",")[0].strip()
         or request.headers.get("host", "").strip()
@@ -234,7 +249,7 @@ def verify_same_origin(request: Request) -> bool:
     if source_host == req_hostname:
         return True
     # Allow loopback-to-loopback in local dev only (e.g., Vite :5173 -> FastAPI :8000)
-    if not os.getenv("VERCEL"):
+    if not (os.getenv("VERCEL") or os.getenv("RENDER")):
         loopback = {"localhost", "127.0.0.1", "::1"}
         if source_host in loopback and req_hostname in loopback:
             return True

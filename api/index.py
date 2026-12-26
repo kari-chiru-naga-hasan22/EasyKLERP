@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+import os
+
+# Must be set before any onnxruntime / numpy / OpenCV import (512 MB Render free tier safety)
+os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import asyncio
 import base64
 import io
@@ -87,9 +94,23 @@ app = FastAPI(title="EasyKLERP API", version="1.0.0")
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
+def _allowed_cors_origins() -> list[str]:
+    origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://easyklerp.vercel.app",
+    ]
+    extra = os.getenv("ALLOWED_ORIGINS", "")
+    for item in extra.split(","):
+        origin = item.strip().rstrip("/")
+        if origin and origin not in origins:
+            origins.append(origin)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=_allowed_cors_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

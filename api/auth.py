@@ -4,10 +4,12 @@ import asyncio
 import base64
 import contextvars
 import hashlib
+import importlib.util
 import io
 import json
 import logging
 import os
+import threading
 import time
 from typing import Any, Optional
 from urllib.parse import urljoin, urlparse
@@ -20,9 +22,13 @@ try:
 except ImportError:
     pass
 
+def _is_hosted() -> bool:
+    return bool(os.getenv("VERCEL") or os.getenv("RENDER"))
+
+
 def get_terminal_erp_creds() -> Optional[dict[str, str]]:
     """Load ERP credentials the companion terminal tool saved on this computer (~/.kl_erp/config.json)."""
-    if os.getenv("VERCEL"):
+    if _is_hosted():
         # A hosted copy serves every student, so it must never sign visitors in as one of them.
         return None
     cfg_path = Path.home() / ".kl_erp" / "config.json"
@@ -44,16 +50,56 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
-try:
-    from PIL import Image
-except ImportError:  # pragma: no cover
-    Image = None  # type: ignore
+_OCR_ENGINE: Any = None
+_OCR_LOCK = threading.Lock()
+_OCR_INIT_FAILED = False
 
-try:
-    import ddddocr
-    _OCR_ENGINE = ddddocr.DdddOcr(show_ad=False)
-except Exception:  # pragma: no cover - optional in lightweight test environments
-    _OCR_ENGINE = None
+
+def is_ocr_available() -> bool:
+    if _OCR_ENGINE is not None:
+        return True
+    if _OCR_INIT_FAILED:
+        return False
+    return importlib.util.find_spec("ddddocr") is not None
+
+
+def _get_ocr_engine() -> Any:
+    """Lazy-load ddddocr with single-threaded ONNX Runtime options to stay within 512 MB RAM."""
+    global _OCR_ENGINE, _OCR_INIT_FAILED
+    if _OCR_ENGINE is not None:
+        return _OCR_ENGINE
+    if _OCR_INIT_FAILED:
+        return None
+    with _OCR_LOCK:
+        if _OCR_ENGINE is not None:
+            return _OCR_ENGINE
+        if _OCR_INIT_FAILED:
+            return None
+        try:
+            os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")
+            os.environ.setdefault("OMP_NUM_THREADS", "1")
+            os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+            import onnxruntime as ort
+            import ddddocr
+
+            orig_session = ort.InferenceSession
+
+            def _low_mem_session(*args: Any, **kwargs: Any) -> Any:
+                opts = kwargs.get("sess_options") or ort.SessionOptions()
+                opts.intra_op_num_threads = 1
+                opts.inter_op_num_threads = 1
+                kwargs["sess_options"] = opts
+                return orig_session(*args, **kwargs)
+
+            ort.InferenceSession = _low_mem_session  # type: ignore[misc]
+            try:
+                _OCR_ENGINE = ddddocr.DdddOcr(show_ad=False)
+            finally:
+                ort.InferenceSession = orig_session  # type: ignore[misc]
+            return _OCR_ENGINE
+        except Exception:  # pragma: no cover - optional in lightweight test environments
+            _OCR_INIT_FAILED = True
+            return None
 
 KLERP_BASE_URL = os.getenv("KLERP_BASE_URL", "https://newerp.kluniversity.in").rstrip("/")
 LOGIN_URL = f"{KLERP_BASE_URL}/index.php?r=site%2Flogin"
@@ -128,7 +174,7 @@ def _load_session_cipher() -> tuple[Fernet, str]:
     secret = os.getenv("EASYKLERP_SECRET_KEY", "").strip()
     if secret and secret not in _PLACEHOLDER_KEYS:
         return _fernet_from_secret(secret), "env"
-    if not os.getenv("VERCEL"):
+    if not _is_hosted():
         saved = _read_or_create_local_key(Path.home() / ".easyklerp" / "secret.key")
         if saved:
             return saved, "file"
@@ -240,7 +286,7 @@ def is_klerp_gateway_error(status_code: int, body_text: str = "") -> bool:
 
 
 def _is_secure_cookie(request: Optional[Request] = None) -> bool:
-    if os.getenv("VERCEL") or os.getenv("EASYKLERP_SECURE_COOKIES") == "1":
+    if _is_hosted() or os.getenv("EASYKLERP_SECURE_COOKIES") == "1":
         return True
     if request is not None:
         proto = request.headers.get("x-forwarded-proto", request.url.scheme)
@@ -358,7 +404,9 @@ def _is_file(res: httpx.Response) -> bool:
 
 def composite_captcha_white_bg(png_bytes: bytes) -> bytes:
     """KLERP serves transparent-background palette PNG captchas; composite onto white RGB."""
-    if Image is None:
+    try:
+        from PIL import Image
+    except ImportError:
         return png_bytes
     try:
         with Image.open(io.BytesIO(png_bytes)) as img:
@@ -373,10 +421,11 @@ def composite_captcha_white_bg(png_bytes: bytes) -> bytes:
 
 
 def solve_captcha_bytes(png_bytes: bytes) -> str:
-    if _OCR_ENGINE is None:
+    engine = _get_ocr_engine()
+    if engine is None:
         raise RuntimeError("ddddocr engine is not installed in this runtime")
     cleaned = composite_captcha_white_bg(png_bytes)
-    text = _OCR_ENGINE.classification(cleaned)
+    text = engine.classification(cleaned)
     return (text or "").strip().lower()
 
 
@@ -448,7 +497,7 @@ async def perform_klerp_login(
             retry_after_s=retry_after,
         )
 
-    if auto_solve and _OCR_ENGINE is None:
+    if auto_solve and not is_ocr_available():
         raise HTTPException(status_code=401, detail=CAPTCHA_NEEDED)
 
     attempts = max_retries if auto_solve else 1
@@ -880,7 +929,7 @@ async def auth_init(request: Request):
     _queue_cookie(request, COOKIE_PREAUTH, preauth_token, PREAUTH_MAX_AGE)
     return {
         "captcha_image": f"data:image/png;base64,{b64}",
-        "ocr_available": _OCR_ENGINE is not None,
+        "ocr_available": is_ocr_available(),
     }
 
 
@@ -939,7 +988,7 @@ async def auth_login(payload: LoginRequest, request: Request, background_tasks: 
     return {
         "authenticated": True,
         "username": username,
-        "auto_relogin_enabled": remember and _OCR_ENGINE is not None,
+        "auto_relogin_enabled": remember and is_ocr_available(),
     }
 
 
@@ -967,5 +1016,5 @@ async def auth_status(request: Request):
         "authenticated": bool(session or creds),
         "username": (session or creds or {}).get("username"),
         "remembered_username": (creds or {}).get("username"),
-        "auto_relogin_enabled": bool(creds) and _OCR_ENGINE is not None,
+        "auto_relogin_enabled": bool(creds) and is_ocr_available(),
     }
