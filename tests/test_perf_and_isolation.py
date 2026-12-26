@@ -177,3 +177,19 @@ def test_shared_transport_not_closed_when_client_closes():
         await http_pool.close_all_pools()
 
     asyncio.run(_run())
+
+
+def test_api_index_does_not_eagerly_import_heavy_ml_modules():
+    """Cold start must never import onnxruntime, cv2, numpy, or PIL into sys.modules."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, time; t0=time.perf_counter(); import api.index; "
+        "ms=round((time.perf_counter()-t0)*1000,1); "
+        "heavy=[m for m in ('onnxruntime','cv2','numpy','PIL','ddddocr') if m in sys.modules]; "
+        "print(f'import_ms={ms} heavy={heavy}'); "
+        "assert not heavy, f'Unexpected heavy imports: {heavy}'"
+    )
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, f"stderr={proc.stderr} stdout={proc.stdout}"

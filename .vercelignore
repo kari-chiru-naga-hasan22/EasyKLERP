@@ -1,6 +1,6 @@
-api/
 tests/
-requirements.txt
-pyproject.toml
-uv.lock
 .venv/
+docs/
+scripts/
+.pytest_cache/
+test_cap.png
