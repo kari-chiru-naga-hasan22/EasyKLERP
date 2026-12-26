@@ -50,7 +50,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from api.http_pool import get_klerp_http
+from api.http_pool import new_klerp_client
 from api.timing import add_klerp_ms, add_parse_ms
 
 try:
@@ -110,7 +110,8 @@ def _get_ocr_engine() -> Any:
             finally:
                 ort.InferenceSession = orig_session  # type: ignore[misc]
             return _OCR_ENGINE
-        except Exception:  # pragma: no cover - optional in lightweight test environments
+        except Exception as exc:  # pragma: no cover - optional in lightweight test environments
+            logger.warning("onnx_init_failed reason=%s", type(exc).__name__)
             _OCR_INIT_FAILED = True
             return None
 
@@ -545,91 +546,106 @@ async def perform_klerp_login(
     for attempt in range(1, attempts + 1):
         t0 = time.perf_counter()
         try:
-            client = get_klerp_http()
-            req_cookies: dict[str, str] = {}
-            if preauth and attempt == 1 and not auto_solve:
-                req_cookies.update(preauth.get("cookies", {}))
-                csrf = preauth.get("csrf", "")
-                solved_captcha = (captcha or "").strip().lower()
-            else:
-                login_page = await client.get(LOGIN_URL, headers={**DEFAULT_HEADERS, **_cookie_header(req_cookies)})
-                req_cookies.update(extract_response_cookies(login_page))
-                if is_klerp_gateway_error(login_page.status_code, login_page.text):
+            async with new_klerp_client(headers=DEFAULT_HEADERS, timeout=KLERP_TIMEOUT) as client:
+                if preauth and attempt == 1 and not auto_solve:
+                    for k, v in preauth.get("cookies", {}).items():
+                        client.cookies.set(k, v)
+                    csrf = preauth.get("csrf", "")
+                    solved_captcha = (captcha or "").strip().lower()
+                else:
+                    login_page = await client.get(LOGIN_URL)
+                    if is_klerp_gateway_error(login_page.status_code, login_page.text):
+                        record_klerp_failure()
+                        raise KlerpUnavailableError(
+                            "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
+                            upstream_status=login_page.status_code,
+                            latency_ms=int((time.perf_counter() - t0) * 1000),
+                        )
+                    tp0 = time.perf_counter()
+                    csrf, captcha_url = await asyncio.to_thread(extract_login_form_meta, login_page.text)
+                    add_parse_ms((time.perf_counter() - tp0) * 1000)
+                    if not csrf:
+                        logger.warning("auto_captcha_attempt_failed attempt=%d reason=csrf_mismatch", attempt)
+                    captcha_res = await client.get(captcha_url)
+                    if auto_solve:
+                        tp1 = time.perf_counter()
+                        try:
+                            solved_captcha = await asyncio.to_thread(solve_captcha_bytes, captcha_res.content)
+                        except Exception as exc:
+                            logger.warning(
+                                "auto_captcha_attempt_failed attempt=%d reason=onnx_error exc=%s",
+                                attempt,
+                                type(exc).__name__,
+                            )
+                            last_error = CAPTCHA_NOT_READ
+                            continue
+                        finally:
+                            add_parse_ms((time.perf_counter() - tp1) * 1000)
+                        if not solved_captcha:
+                            logger.warning("auto_captcha_attempt_failed attempt=%d reason=empty_captcha", attempt)
+                            last_error = CAPTCHA_NOT_READ
+                            continue
+                    else:
+                        solved_captcha = (captcha or "").strip().lower()
+
+                payload = {
+                    "_csrf": csrf,
+                    "LoginForm[username]": username.strip(),
+                    "LoginForm[password]": password,
+                    "LoginForm[captcha]": solved_captcha,
+                    "LoginForm[qr_code]": "",
+                }
+                res = await client.post(
+                    LOGIN_URL,
+                    data=payload,
+                    headers={"Referer": "https://newerp.kluniversity.in/index.php"},
+                )
+                latency_ms = int((time.perf_counter() - t0) * 1000)
+                add_klerp_ms(latency_ms)
+                if is_klerp_gateway_error(res.status_code, res.text):
                     record_klerp_failure()
                     raise KlerpUnavailableError(
                         "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                        upstream_status=login_page.status_code,
-                        latency_ms=int((time.perf_counter() - t0) * 1000),
-                    )
-                tp0 = time.perf_counter()
-                csrf, captcha_url = await asyncio.to_thread(extract_login_form_meta, login_page.text)
-                add_parse_ms((time.perf_counter() - tp0) * 1000)
-                captcha_res = await client.get(captcha_url, headers={**DEFAULT_HEADERS, **_cookie_header(req_cookies)})
-                req_cookies.update(extract_response_cookies(captcha_res))
-                if auto_solve:
-                    tp1 = time.perf_counter()
-                    solved_captcha = await asyncio.to_thread(solve_captcha_bytes, captcha_res.content)
-                    add_parse_ms((time.perf_counter() - tp1) * 1000)
-                else:
-                    solved_captcha = (captcha or "").strip().lower()
-
-            payload = {
-                "_csrf": csrf,
-                "LoginForm[username]": username.strip(),
-                "LoginForm[password]": password,
-                "LoginForm[captcha]": solved_captcha,
-                "LoginForm[qr_code]": "",
-            }
-            res = await client.post(
-                LOGIN_URL,
-                data=payload,
-                headers={
-                    **DEFAULT_HEADERS,
-                    "Referer": "https://newerp.kluniversity.in/index.php",
-                    **_cookie_header(req_cookies),
-                },
-            )
-            req_cookies.update(extract_response_cookies(res))
-            latency_ms = int((time.perf_counter() - t0) * 1000)
-            add_klerp_ms(latency_ms)
-            if is_klerp_gateway_error(res.status_code, res.text):
-                record_klerp_failure()
-                raise KlerpUnavailableError(
-                    "Official KL ERP (newerp.kluniversity.in) is currently down or not responding.",
-                    upstream_status=res.status_code,
-                    latency_ms=latency_ms,
-                )
-            record_klerp_success()
-            KLERP_LATENCY_MS_VAR.set(latency_ms)
-            body_lower = res.text.lower()
-
-            if not is_login_page(res.text, str(res.url)):
-                cookies = req_cookies
-                if "PHPSESSID" not in cookies:
-                    raise KlerpUnavailableError(
-                        "Official KL ERP login succeeded but session cookie was missing.",
                         upstream_status=res.status_code,
                         latency_ms=latency_ms,
                     )
-                return cookies
+                record_klerp_success()
+                KLERP_LATENCY_MS_VAR.set(latency_ms)
+                body_lower = res.text.lower()
 
-            tp2 = time.perf_counter()
-            captcha_error, other_error = await asyncio.to_thread(sign_in_errors, res.text)
-            add_parse_ms((time.perf_counter() - tp2) * 1000)
-            if (
-                "incorrect username or password" in body_lower
-                or "invalid username" in body_lower
-                or "wrong password" in body_lower
-                or "password" in other_error.lower()
-            ):
-                raise HTTPException(status_code=401, detail=WRONG_CREDENTIALS)
-            if other_error and not captcha_error:
-                raise HTTPException(status_code=401, detail=f"The ERP says: {other_error[:200]}")
+                if not is_login_page(res.text, str(res.url)):
+                    cookies = extract_cookies_dict(client)
+                    if "PHPSESSID" not in cookies:
+                        raise KlerpUnavailableError(
+                            "Official KL ERP login succeeded but session cookie was missing.",
+                            upstream_status=res.status_code,
+                            latency_ms=latency_ms,
+                        )
+                    return cookies
 
-            if captcha_error:
-                last_error = CAPTCHA_NOT_READ if auto_solve else CAPTCHA_WRONG
-            else:
-                last_error = SIGN_IN_REFUSED
+                tp2 = time.perf_counter()
+                captcha_error, other_error = await asyncio.to_thread(sign_in_errors, res.text)
+                add_parse_ms((time.perf_counter() - tp2) * 1000)
+                if (
+                    "incorrect username or password" in body_lower
+                    or "invalid username" in body_lower
+                    or "wrong password" in body_lower
+                    or "password" in other_error.lower()
+                ):
+                    raise HTTPException(status_code=401, detail=WRONG_CREDENTIALS)
+                if other_error and not captcha_error:
+                    raise HTTPException(status_code=401, detail=f"The ERP says: {other_error[:200]}")
+
+                if captcha_error:
+                    if auto_solve:
+                        logger.warning(
+                            "auto_captcha_attempt_failed attempt=%d reason=klerp_rejected_captcha", attempt
+                        )
+                    last_error = CAPTCHA_NOT_READ if auto_solve else CAPTCHA_WRONG
+                else:
+                    if auto_solve:
+                        logger.warning("auto_captcha_attempt_failed attempt=%d reason=sign_in_refused", attempt)
+                    last_error = SIGN_IN_REFUSED
         except httpx.TimeoutException:
             latency_ms = int((time.perf_counter() - t0) * 1000)
             record_klerp_failure()
@@ -713,23 +729,22 @@ class KLERPClient:
         await self.close()
 
     async def get_http_client(self) -> httpx.AsyncClient:
-        # Use the shared keep-alive pool; cookies are strictly passed per request.
-        if self._http_client is not None and not self._http_client.is_closed:
-            return self._http_client
-        return get_klerp_http()
+        # Each student request owns an isolated cookie jar over the shared TCP/TLS keep-alive transport.
+        if self._http_client is None or self._http_client.is_closed:
+            self._http_client = new_klerp_client(
+                headers=dict(DEFAULT_HEADERS),
+                cookies=dict(self.cookies),
+                timeout=KLERP_TIMEOUT,
+            )
+        return self._http_client
 
     async def close(self) -> None:
-        """Close only any non-shared client (the shared pool lives across requests)."""
-        shared = None
-        try:
-            shared = get_klerp_http()
-        except Exception:
-            pass
+        """Close this student's isolated client (the shared keep-alive transport stays open)."""
         clients = (*self._retired_clients, self._http_client)
         self._retired_clients = ()
         self._http_client = None
         for http_client in clients:
-            if http_client is not None and http_client is not shared and not http_client.is_closed:
+            if http_client is not None and not http_client.is_closed:
                 await http_client.aclose()
 
     def _use_cookies(self, fresh_cookies: dict[str, str]) -> None:
@@ -824,11 +839,10 @@ class KLERPClient:
             return int((time.perf_counter() - t0) * 1000)
 
         client = await self.get_http_client()
-        req_headers = {**DEFAULT_HEADERS, **(headers or {}), **_cookie_header(self.cookies)}
         retried = False
         while True:
             try:
-                res = await client.request(method, url, params=params, data=data, headers=req_headers)
+                res = await client.request(method, url, params=params, data=data, headers=headers)
                 break
             except (httpx.RemoteProtocolError, httpx.ReadError):
                 # The ERP often drops idle connections. Every request sent from here only reads data
@@ -861,9 +875,8 @@ class KLERPClient:
         if resp_obj is not None and hasattr(resp_obj, "headers"):
             resp_obj.headers["X-KLERP-Latency-Ms"] = str(latency_ms)
 
-        new_cookies = extract_response_cookies(res)
-        if new_cookies:
-            self.cookies.update(new_cookies)
+        if client is self._http_client:
+            self.cookies.update(extract_cookies_dict(client))
         return res
 
     async def request_raw(
@@ -956,31 +969,28 @@ PREAUTH_MAX_AGE = 60 * 15
 async def auth_init(request: Request):
     """Fetch fresh KLERP pre-auth PHPSESSID, CSRF token, and base64 captcha image."""
     t0 = time.perf_counter()
-    client = get_klerp_http()
-    req_cookies: dict[str, str] = {}
-    try:
-        page = await client.get(LOGIN_URL, headers=DEFAULT_HEADERS)
-        req_cookies.update(extract_response_cookies(page))
-        csrf, captcha_url = await asyncio.to_thread(extract_login_form_meta, page.text)
-        cap_res = await client.get(captcha_url, headers={**DEFAULT_HEADERS, **_cookie_header(req_cookies)})
-        req_cookies.update(extract_response_cookies(cap_res))
-        add_klerp_ms((time.perf_counter() - t0) * 1000)
-    except httpx.TimeoutException:
-        raise KlerpTimeoutError(ERP_SLOW, latency_ms=int((time.perf_counter() - t0) * 1000))
-    except httpx.HTTPError:
-        raise KlerpUnavailableError(ERP_DOWN, latency_ms=int((time.perf_counter() - t0) * 1000))
+    async with new_klerp_client(headers=DEFAULT_HEADERS, timeout=KLERP_TIMEOUT) as client:
+        try:
+            page = await client.get(LOGIN_URL)
+            csrf, captcha_url = await asyncio.to_thread(extract_login_form_meta, page.text)
+            cap_res = await client.get(captcha_url)
+            add_klerp_ms((time.perf_counter() - t0) * 1000)
+        except httpx.TimeoutException:
+            raise KlerpTimeoutError(ERP_SLOW, latency_ms=int((time.perf_counter() - t0) * 1000))
+        except httpx.HTTPError:
+            raise KlerpUnavailableError(ERP_DOWN, latency_ms=int((time.perf_counter() - t0) * 1000))
 
-    if page.status_code >= 400 or cap_res.status_code >= 400 or not csrf:
-        raise KlerpUnavailableError(ERP_DOWN, upstream_status=page.status_code)
+        if page.status_code >= 400 or cap_res.status_code >= 400 or not csrf:
+            raise KlerpUnavailableError(ERP_DOWN, upstream_status=page.status_code)
 
-    cleaned_png = await asyncio.to_thread(composite_captcha_white_bg, cap_res.content)
-    b64 = base64.b64encode(cleaned_png).decode("ascii")
-    preauth_token = encrypt_payload(
-        {
-            "csrf": csrf,
-            "cookies": req_cookies,
-        }
-    )
+        cleaned_png = await asyncio.to_thread(composite_captcha_white_bg, cap_res.content)
+        b64 = base64.b64encode(cleaned_png).decode("ascii")
+        preauth_token = encrypt_payload(
+            {
+                "csrf": csrf,
+                "cookies": extract_cookies_dict(client),
+            }
+        )
 
     _queue_cookie(request, COOKIE_PREAUTH, preauth_token, PREAUTH_MAX_AGE)
     return {

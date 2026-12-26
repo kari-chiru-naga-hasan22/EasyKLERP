@@ -86,7 +86,7 @@ from api.analytics.store import (
     record_api_error,
     record_api_health,
 )
-from api.http_pool import close_all_pools, get_klerp_http
+from api.http_pool import close_all_pools, new_klerp_client
 from api.preferences import router as preferences_router
 from api.tg_alerts import router as telegram_router
 from api.timing import add_klerp_ms, format_server_timing, reset_timing, start_timing
@@ -372,12 +372,12 @@ async def health_klerp(force: int = Query(default=0)):
     t0 = time.perf_counter()
     status = "down"
     try:
-        hc = get_klerp_http()
         probe_timeout = httpx.Timeout(4.5, connect=4.0, read=4.5)
         probe_headers = {"User-Agent": "EasyKLERP-HealthProbe/1.0"}
-        res = await hc.head(_KLERP_PROBE_URL, headers=probe_headers, timeout=probe_timeout)
-        if res.status_code == 405:
-            res = await hc.get(_KLERP_PROBE_URL, headers=probe_headers, timeout=probe_timeout)
+        async with new_klerp_client(headers=probe_headers, timeout=probe_timeout) as hc:
+            res = await hc.head(_KLERP_PROBE_URL)
+            if res.status_code == 405:
+                res = await hc.get(_KLERP_PROBE_URL)
         latency_ms = int((time.perf_counter() - t0) * 1000)
         add_klerp_ms(latency_ms)
         if is_klerp_gateway_error(res.status_code, res.text if res.request.method == "GET" else ""):
