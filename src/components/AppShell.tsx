@@ -7,11 +7,13 @@ import { ErpStatusBanner } from "@/components/ErpStatusBanner";
 import { MadeBySunnyBadge } from "@/components/MadeBySunnyBadge";
 import { useOnlineStatus } from "@/components/OfflineBanner";
 import { PicturePicker } from "@/components/PicturePicker";
+import { StudentPicture } from "@/components/StudentPicture";
 import { Button, Dialog, Field, IconButton, inputClass, Switch } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import type { AttendanceDiffRecord } from "@/lib/attendanceDiff";
 import { formatRelativeTime } from "@/lib/cache";
+import { useCharacter } from "@/lib/characters";
 import { studentYears } from "@/lib/terms";
 import { readableName } from "@/lib/text";
 import { LOOKS, type Look } from "@/lib/themes";
@@ -68,6 +70,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isOnline = useOnlineStatus();
+  const character = useCharacter();
   const { slowPending } = useErpHealth();
   const { privacyBlur, togglePrivacyBlur } = usePrivacy();
   const changes = attendanceDiff?.items || [];
@@ -199,12 +202,12 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
 
   return (
     <div className="flex min-h-[100dvh] bg-canvas text-ink-primary">
-      <aside className="no-print sticky top-0 hidden h-[100dvh] w-60 shrink-0 flex-col lg:flex">
+      <aside className="no-print sticky top-0 hidden h-[100dvh] w-60 shrink-0 flex-col border-r border-hairline bg-surface-1 lg:flex">
         <div className="px-5 pb-3 pt-5">
           <p className="text-2xl font-medium tracking-[-0.04em]">EasyKLERP</p>
           <MadeBySunnyBadge />
         </div>
-        <nav aria-label="Pages" className="flex-1 space-y-0.5 overflow-y-auto px-3">
+        <nav aria-label="Pages" className="scroll-quiet flex-1 space-y-0.5 overflow-y-auto px-3">
           {NAV.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -213,7 +216,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
               onClick={() => onNavigate(id)}
               onMouseEnter={() => prefetch(id)}
               onFocus={() => prefetch(id)}
-              className={`flex min-h-[40px] w-full items-center gap-3 rounded-full px-4 text-left text-sm transition-colors ${
+              className={`flex min-h-[40px] w-full items-center gap-3 rounded-full px-4 [@media(max-height:760px)]:min-h-[34px] text-left text-sm transition-colors ${
                 route === id
                   ? "bg-ink-primary font-medium text-canvas"
                   : "text-ink-secondary hover:bg-surface-2 hover:text-ink-primary"
@@ -225,7 +228,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
           ))}
         </nav>
         <div className="space-y-2 p-3">
-          <div role="group" aria-label="Colour" className="flex gap-1 pb-1">
+          <div role="group" aria-label="Colour" className="flex gap-1 pb-1 [@media(max-height:760px)]:hidden">
             {LOOKS.map((look) => (
               <button
                 key={look.id}
@@ -243,10 +246,19 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
             ))}
           </div>
           {profile && (
-            <div className="px-2 text-sm">
-              <p className="truncate font-medium">{readableName(profile.name)}</p>
-              <p className={`text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate("profile")}
+              className="flex w-full items-center gap-3 rounded-xl p-2 text-left text-sm hover:bg-surface-2"
+            >
+              <span className="block h-11 w-[37px] shrink-0 overflow-hidden rounded-lg bg-surface-2 text-sm">
+                <StudentPicture profile={profile} character={character} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate font-medium">{readableName(profile.name)}</span>
+                <span className={`block text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</span>
+              </span>
+            </button>
           )}
           <Button look="quiet" className="w-full !justify-start !px-2" onClick={props.onLogout}>
             {demoMode ? "Leave the demo" : "Sign out"}
@@ -297,7 +309,7 @@ export const AppShell: React.FC<AppShellProps> = (props) => {
         <main
           className={`mx-auto w-full flex-1 px-4 pb-32 pt-5 md:px-6 ${
             route === "timetable"
-              ? "max-w-[1800px] lg:pb-16 lg:pt-8 xl:pb-4 xl:pt-3"
+              ? "max-w-[1800px] lg:pb-16 lg:pt-8 xl:pb-3 xl:pt-1"
               : "max-w-[1160px] lg:pb-16 lg:pt-8"
           }`}
         >

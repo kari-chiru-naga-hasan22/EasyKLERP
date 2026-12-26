@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { Fragment, useEffect, useState } from "react";
 import { WeekGrid } from "@/components/WeekGrid";
 import { Button, PageTitle, Panel, Segmented, STATUS_TEXT } from "@/components/ui";
 import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/academicCalendar";
@@ -68,9 +68,8 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
     return m && hasClasses(m) ? { value: m.percentage, tone: STATUS_TEXT[m.status] } : null;
   };
 
-  return (
-    <div className="space-y-6 xl:space-y-4 xl:[&_header_p]:mt-1 xl:[&_header_p]:text-sm">
-      <PageTitle title="Timetable" note={`${plural(total, "class", "classes")} a week`}>
+  const actions = (
+    <>
         {onOpenFreeSlots && <Button onClick={onOpenFreeSlots}>Free time with friends</Button>}
         <Button
           onClick={async () =>
@@ -91,10 +90,18 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
         >
           Add to calendar
         </Button>
+    </>
+  );
+
+  return (
+    <div className="space-y-5 xl:space-y-3 xl:[&_header>div:first-child]:flex xl:[&_header>div:first-child]:items-baseline xl:[&_header>div:first-child]:gap-3 xl:[&_header]:items-center xl:[&_header_h1]:text-2xl xl:[&_header_p]:mt-0 xl:[&_header_p]:text-sm">
+      <PageTitle title="Timetable" note={`${plural(total, "class", "classes")} a week`}>
+        <div className="hidden gap-2 xl:flex">{actions}</div>
       </PageTitle>
 
       <div className="space-y-4 xl:hidden">
         <Segmented
+          fill
           label="Day"
           value={day}
           options={DAYS.map((d) => ({ id: d, label: DAY_NAMES[d].slice(0, 3) }))}
@@ -106,11 +113,20 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
           ) : (
             <ul className="divide-y divide-hairline border-t border-hairline">
               {slotsOf(day).map((slot, i) => {
-                const { startTime, endTime } = getSlotTimeRange(slot);
+                const { startTime, endTime, startMin } = getSlotTimeRange(slot);
                 const percent = percentOf(slot);
                 const isLive = day === today && live.state === "live" && live.slot === slot;
+                const before = i > 0 ? getSlotTimeRange(slotsOf(day)[i - 1]) : null;
+                const free = before && before.endMin >= 0 && startMin >= 0 ? startMin - before.endMin : 0;
                 return (
-                  <li key={i} className={`flex gap-4 px-4 py-4 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
+                  <Fragment key={i}>
+                  {free >= 30 && (
+                    <li className="bg-surface-2/50 px-4 py-2 text-sm text-ink-secondary md:px-5">
+                      Free for {free >= 60 ? `${Math.floor(free / 60)} h ` : ""}
+                      {free % 60 > 0 && `${free % 60} min`}
+                    </li>
+                  )}
+                  <li className={`flex gap-4 px-4 py-4 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
                     <p className="w-14 shrink-0 tabular-nums">
                       {startTime ? (
                         <>
@@ -136,11 +152,13 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                     </div>
                     {percent && <span className={`figure shrink-0 text-lg ${percent.tone}`}>{percent.value}%</span>}
                   </li>
+                  </Fragment>
                 );
               })}
             </ul>
           )}
         </Panel>
+        <div className="flex flex-wrap gap-2">{actions}</div>
       </div>
 
       <WeekGrid

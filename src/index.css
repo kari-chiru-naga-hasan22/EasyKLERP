@@ -173,15 +173,24 @@
     letter-spacing: -0.035em;
   }
 
-  /* White on grey needs no line around it, black on black does */
+  /* A soft edge lifts white off the grey. On black a line does that. */
   .panel {
-    border: 1px solid transparent;
-    border-radius: 18px;
+    border: 1px solid rgb(15 16 20 / 0.05);
+    border-radius: 20px;
+    box-shadow: 0 1px 2px rgb(15 16 20 / 0.04), 0 14px 28px -20px rgb(15 16 20 / 0.18);
     background-color: rgb(var(--bg-surface-1));
   }
 
   .dark .panel {
     border-color: var(--border-hairline);
+    box-shadow: none;
+  }
+
+  /* A light on the spot where the ID card hangs */
+  @media (min-width: 1024px) {
+    .slab-lit {
+      background-image: radial-gradient(28rem 24rem at 88% 30%, rgb(var(--slab-accent) / 0.2), transparent);
+    }
   }
 
   .id-card {

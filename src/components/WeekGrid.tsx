@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { Button, Dialog } from "@/components/ui";
 import { inferSlotLtps } from "@/lib/morningTriage";
 import { formatSlotTime, getSlotTimeRange } from "@/lib/periodTimings";
 import { classTypeName, readableName } from "@/lib/text";
@@ -16,8 +17,9 @@ interface WeekGridProps {
 const MIN_PX_PER_MIN = 0.66;
 const MAX_PX_PER_MIN = 1.4;
 /** Space kept free under the table. */
-const BELOW = 16;
-const COLUMNS = "grid grid-cols-[3.75rem_repeat(6,minmax(0,1fr))]";
+const BELOW = 12;
+/** Under this attendance the class shows its percentage. The rest is one click away. */
+const LOW = 85;
 
 /** The height left on the screen for the element, with what follows it (classes without a time) kept in view. */
 function useRoomBelow() {
@@ -49,6 +51,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
   const all = placed.flatMap((p) => p.timed);
   const from = Math.min(...all.map((p) => p.startMin));
   const to = Math.max(...all.map((p) => p.endMin));
+  const [opened, setOpened] = useState<{ day: string; slot: TimetableSlot } | null>(null);
+  // A day without classes gives its room to the others
+  const columns = {
+    gridTemplateColumns: `3.25rem ${days.map((d) => (d.slots.length > 0 ? "minmax(0,1fr)" : "minmax(0,0.4fr)")).join(" ")}`,
+  };
   const [gridRef, room] = useRoomBelow();
   const pxPerMin = Math.min(MAX_PX_PER_MIN, Math.max(MIN_PX_PER_MIN, room / (to - from || 1)));
   const y = (min: number) => (min - from) * pxPerMin;
@@ -59,42 +66,48 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
     .filter((min, i, list) => i === 0 || y(min) - y(list[i - 1]) >= 18);
   const untimed = placed.flatMap((p, i) => p.untimed.map((slot) => ({ day: days[i].name, slot })));
 
-  const block = ({ slot, startMin, endMin, lane, lanes }: PlacedSlot, key: number, isToday: boolean) => {
+  const block = ({ slot, startMin, endMin, lane, lanes }: PlacedSlot, key: number, day: string) => {
     const percent = percentOf(slot);
     const isLive = slot === liveSlot;
-    const height = Math.max((endMin - startMin) * pxPerMin - 3, 24);
-    const tall = height >= 82;
-    const nameLines = height >= 58 ? "line-clamp-2" : "truncate";
+    const height = Math.max((endMin - startMin) * pxPerMin - 5, 24);
+    const twoLines = height >= 64;
+    const oneRow = height < 34;
+    const low = percent && percent.value < LOW;
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
     const soft = isLive ? "" : "text-ink-secondary";
     return (
       <li
         key={key}
-        title={`${name}, ${formatSlotTime(slot)}`}
-        className={`absolute flex flex-col overflow-hidden rounded-lg px-2.5 text-xs leading-[1.25] ${tall ? "py-2" : height < 40 ? "justify-center py-0" : "py-1"} ${
-          isLive ? "bg-accent text-accent-fg" : isToday ? "slab" : "bg-surface-1 dark:bg-surface-2"
-        }`}
+        className="absolute"
         style={{
-          top: y(startMin) + 1,
+          top: y(startMin) + 2,
           height,
-          left: `calc(${(lane / lanes) * 100}% + 4px)`,
-          width: `calc(${100 / lanes}% - 8px)`,
+          left: `calc(${(lane / lanes) * 100}% + 5px)`,
+          width: `calc(${100 / lanes}% - 10px)`,
         }}
       >
-        <p className={tall ? `tabular-nums ${soft}` : "sr-only"}>
-          {formatSlotTime(slot)}
-          {isLive && ", now"}
-        </p>
-        <p className={`shrink-0 font-semibold ${nameLines}`}>{name}</p>
-        <p className={`flex items-end justify-between gap-2 ${height < 40 ? "" : "mt-auto"} ${soft}`}>
-          <span className="truncate">
-            {/* The room first: on a narrow column the end is cut */}
-            {[slot.room, classTypeName(inferSlotLtps(slot))].filter(Boolean).join(", ")}
+        <button
+          type="button"
+          onClick={() => setOpened({ day, slot })}
+          title={`${name}, ${formatSlotTime(slot)}`}
+          className={`flex h-full w-full overflow-hidden rounded-lg px-3 text-left text-xs leading-[1.25] transition-shadow hover:ring-2 hover:ring-accent ${
+            oneRow ? "items-center gap-2" : `flex-col justify-between ${twoLines ? "py-2.5" : height < 46 ? "py-0.5" : "py-1.5"}`
+          } ${isLive ? "bg-accent text-accent-fg" : "bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)] dark:bg-surface-2"}`}
+        >
+          <span className={`font-semibold ${oneRow ? "min-w-0 flex-1 truncate" : twoLines ? "line-clamp-2" : "w-full truncate"}`}>
+            {name}
           </span>
-          {percent && (
-            <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
-          )}
-        </p>
+          <span className="sr-only">
+            , {formatSlotTime(slot)}
+            {isLive && ", now"},{" "}
+          </span>
+          <span className={`flex items-end justify-between gap-2 ${oneRow ? "max-w-[50%] shrink-0" : "w-full"} ${soft}`}>
+            <span className="truncate">{slot.room || classTypeName(inferSlotLtps(slot))}</span>
+            {low && !oneRow && (
+              <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
+            )}
+          </span>
+        </button>
       </li>
     );
   };
@@ -102,11 +115,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
   return (
     <div data-week className={className}>
       <div>
-        <div className={`${COLUMNS} border-b border-hairline`}>
+        <div className="grid pb-2" style={columns}>
           <span />
           {days.map((d) => (
-            <h2 key={d.key} className={`px-3 pb-2 text-lg font-medium tracking-[-0.02em] ${d.isToday ? "text-accent" : ""}`}>
-              {d.name}
+            <h2 key={d.key} className={`px-3 text-sm font-medium ${d.isToday ? "text-accent" : d.slots.length === 0 ? "text-ink-muted" : ""}`}>
+              {d.slots.length > 0 ? d.name : <abbr title={`${d.name}, no classes`} className="no-underline">{d.name.slice(0, 3)}</abbr>}
               {d.isToday && <span className="sr-only">, today</span>}
             </h2>
           ))}
@@ -114,7 +127,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
         {all.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-secondary">No classes with a known time.</p>
         ) : (
-          <div ref={gridRef} className={`${COLUMNS} relative mt-2`} style={{ height: y(to) }}>
+          <div ref={gridRef} className="relative grid" style={{ ...columns, height: y(to) }}>
             {starts.map((min) => (
               <div
                 key={min}
@@ -129,8 +142,8 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
             ))}
             <span />
             {days.map((d, i) => (
-              <ul key={d.key} aria-label={d.name} className="relative">
-                {placed[i].timed.map((p, n) => block(p, n, d.isToday))}
+              <ul key={d.key} aria-label={d.name} className={`relative ${d.isToday ? "rounded-xl bg-accent/[0.08]" : ""}`}>
+                {placed[i].timed.map((p, n) => block(p, n, d.name))}
               </ul>
             ))}
           </div>
@@ -146,6 +159,39 @@ export const WeekGrid: React.FC<WeekGridProps> = ({ days, liveSlot, percentOf, c
           ))}
         </ul>
       )}
+      {opened && <SlotDialog {...opened} percent={percentOf(opened.slot)} onClose={() => setOpened(null)} />}
     </div>
+  );
+};
+
+const SlotDialog: React.FC<{
+  day: string;
+  slot: TimetableSlot;
+  percent: { value: number; tone: string } | null;
+  onClose: () => void;
+}> = ({ day, slot, percent, onClose }) => {
+  const rows: [string, React.ReactNode][] = [
+    ["Time", `${day}, ${formatSlotTime(slot)}`],
+    ["Room", slot.room || "Not given"],
+    ["Class", classTypeName(inferSlotLtps(slot))],
+    ["Attendance", percent ? <strong className={percent.tone}>{percent.value}%</strong> : "No class counted yet"],
+  ];
+  return (
+    <Dialog
+      title={readableName(slot.course_name) || slot.course_code || slot.label}
+      note={slot.course_code}
+      size="sm"
+      onClose={onClose}
+      footer={<Button onClick={onClose}>Close</Button>}
+    >
+      <dl className="divide-y divide-hairline">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-6 py-3 first:pt-0 last:pb-0">
+            <dt className="text-ink-secondary">{label}</dt>
+            <dd className="text-right tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
   );
 };

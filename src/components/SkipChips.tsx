@@ -9,16 +9,10 @@ export const SkipChips: React.FC<{ metrics: SubjectModeMetrics; className?: stri
     <span title={sentence} className={`flex flex-wrap items-center gap-1.5 text-sm ${className}`}>
       <span className="sr-only">{sentence}</span>
       {attendanceChips(metrics).map((chip, i) => (
-        <React.Fragment key={chip}>
-          {i > 0 && (
-            <span aria-hidden className="text-xs text-ink-secondary">
-              or
-            </span>
-          )}
-          <span aria-hidden className="whitespace-nowrap rounded-lg border border-hairline-strong px-2.5 py-1 tabular-nums">
-            {chip}
-          </span>
-        </React.Fragment>
+        <span key={chip} aria-hidden className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          {i > 0 && <span className="text-xs text-ink-secondary">or</span>}
+          <span className="rounded-lg bg-surface-2 px-2.5 py-1 tabular-nums">{chip}</span>
+        </span>
       ))}
     </span>
   );

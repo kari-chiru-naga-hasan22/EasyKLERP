@@ -86,14 +86,17 @@ export function Segmented<T extends string>({
   value,
   options,
   onChange,
+  fill = false,
 }: {
   label: string;
   value: T;
   options: { id: T; label: React.ReactNode }[];
   onChange: (next: T) => void;
+  /** Equal parts over the full width. */
+  fill?: boolean;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex w-fit max-w-full gap-1 overflow-x-auto scroll-quiet rounded-full bg-surface-2 p-1">
+    <div role="group" aria-label={label} className={cx("flex max-w-full gap-1 overflow-x-auto scroll-quiet rounded-full bg-surface-2 p-1", fill ? "w-full" : "w-fit")}>
       {options.map((o) => (
         <button
           key={o.id}
@@ -101,7 +104,8 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.id}
           onClick={() => onChange(o.id)}
           className={cx(
-            "min-h-[38px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm transition-colors md:min-h-[32px]",
+            "min-h-[38px] whitespace-nowrap rounded-full text-sm transition-colors md:min-h-[32px]",
+            fill ? "min-w-0 flex-1 px-1" : "shrink-0 px-4",
             value === o.id
               ? "bg-ink-primary font-medium text-canvas"
               : "text-ink-secondary hover:text-ink-primary"
@@ -282,7 +286,7 @@ export const Meter: React.FC<{ value: number | null; status: AttendanceStatus; a
           ? "No class counted yet"
           : `${value} percent${lost ? `, ${after} percent after skipping` : ""}. Marks at 75 and 85.`
       }
-      className={cx("relative h-2.5 w-full", STATUS_TEXT[status], className)}
+      className={cx("relative h-1.5 w-full", STATUS_TEXT[status], className)}
     >
       <div className="absolute inset-0 flex overflow-hidden rounded-full bg-surface-2">
         <div className="h-full bg-current transition-[width] duration-200" style={{ width: `${shown - lost}%` }} />
@@ -291,7 +295,7 @@ export const Meter: React.FC<{ value: number | null; status: AttendanceStatus; a
       {[75, 85].map((mark) => (
         <span
           key={mark}
-          className="absolute -bottom-0.5 -top-0.5 w-0.5 bg-ink-primary ring-1 ring-surface-1"
+          className="absolute -bottom-[3px] -top-[3px] w-0.5 rounded-full bg-ink-primary ring-1 ring-surface-1"
           style={{ left: `${mark}%` }}
         />
       ))}
