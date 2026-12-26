@@ -165,17 +165,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     },
   ];
 
+  const facts = cgpa ? [{ label: "CGPA", value: cgpa.overall_cgpa.toFixed(2) }] : [];
+  const examToggle = (
+    <Button className="w-full sm:w-auto" look={examMode ? "quiet" : "secondary"} onClick={onToggleExamMode}>
+      {examMode ? "Hide exam shortcuts" : "Show exam shortcuts"}
+    </Button>
+  );
+
   return (
-    <div className="space-y-6 md:space-y-8">
+    <div className="space-y-5 md:space-y-8">
       <PageTitle title={longDate(todayIso)}>
         {onToggleExamMode && (
-          <Button look="quiet" className="-ml-5 sm:ml-0" onClick={onToggleExamMode}>
-            {examMode ? "Hide exam shortcuts" : "Show exam shortcuts"}
-          </Button>
+          <div className="hidden sm:block">{examToggle}</div>
         )}
       </PageTitle>
 
       {fallbackNotice && <Notice onDismiss={onDismissFallbackNotice}>{fallbackNotice}</Notice>}
+
+      {/* On laptops the card hangs beside today's classes */}
+      {profile && (
+        <IdCard
+          wide
+          profile={profile}
+          facts={facts}
+          onOpen={() => onNavigate("profile")}
+          className={`max-w-md ${subjects.length > 0 ? "lg:hidden" : ""}`}
+        />
+      )}
 
       {examMode && (
         <Panel
@@ -235,7 +251,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <IdCard
                   className="-mt-2 mr-3"
                   profile={profile}
-                  facts={cgpa ? [{ label: "CGPA", value: cgpa.overall_cgpa.toFixed(2) }] : []}
+                  facts={facts}
                 />
               )
             }
@@ -249,15 +265,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </div>
               <Button onClick={() => onNavigate("attendance")}>Plan and details</Button>
             </div>
-            <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="mt-5 divide-y divide-hairline max-sm:panel sm:grid sm:grid-cols-2 sm:gap-3 sm:divide-y-0 lg:grid-cols-3">
               {sorted.map((s) => {
                 const status = s.started ? s.m.status : "none";
                 return (
-                  <li key={s.course_code} className="panel flex flex-col p-5">
-                    <p className="font-medium leading-snug">{readableName(s.course_name) || s.course_code}</p>
-                    <p className={`figure mt-auto pt-4 text-[1.625rem] leading-none ${STATUS_TEXT[status]}`}>
-                      {s.started ? `${s.m.percentage}%` : "New"}
-                    </p>
+                  <li key={s.course_code} className="p-4 sm:panel sm:p-5">
+                    <div className="flex items-start justify-between gap-4 sm:min-h-[2.75rem]">
+                      <p className="line-clamp-2 font-medium leading-snug">{readableName(s.course_name) || s.course_code}</p>
+                      <p className={`figure shrink-0 text-2xl leading-none ${STATUS_TEXT[status]}`}>
+                        {s.started ? `${s.m.percentage}%` : "New"}
+                      </p>
+                    </div>
                     <Meter className="mt-3" value={s.started ? s.m.percentage : null} status={status} />
                     <SkipChips metrics={s.m} className="mt-3" />
                   </li>
@@ -270,31 +288,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       <section className="pt-4">
         <h2 className="section-title">At a glance</h2>
-        <ul className="mt-4 divide-y divide-hairline border-y border-hairline">
+        <ul className="panel mt-4 overflow-hidden lg:grid lg:grid-cols-3">
           {glance.map((g) => (
-            <li key={g.id}>
+            <li key={g.id} className="border-t border-hairline first:border-t-0 lg:border-l lg:border-t-0 lg:first:border-l-0">
               <button
                 type="button"
                 onClick={() => onNavigate(g.id)}
-                className="flex min-h-[56px] w-full items-center gap-4 py-4 text-left hover:text-accent"
+                className="relative flex min-h-[56px] w-full items-center gap-4 px-4 py-4 text-left hover:text-accent lg:h-full lg:flex-col lg:items-stretch lg:gap-2 lg:p-5"
               >
-                <span className="w-24 shrink-0 text-sm md:w-48 text-ink-secondary">{g.label}</span>
+                <span className="w-20 shrink-0 text-sm text-ink-secondary md:w-48">{g.label}</span>
                 <span className={`min-w-0 flex-1 ${g.private ? blur : ""}`}>
-                  <span className="figure text-xl">{g.value}</span>
+                  <span className="figure text-xl lg:text-2xl">{g.value}</span>
                   {g.note && <span className="block truncate text-sm text-ink-secondary">{g.note}</span>}
                 </span>
-                <ChevronRight className="h-5 w-5 shrink-0 text-ink-muted" aria-hidden />
+                <ChevronRight className="h-5 w-5 shrink-0 text-ink-muted lg:absolute lg:right-4 lg:top-5" aria-hidden />
               </button>
             </li>
           ))}
           {note && (
-            <li>
+            <li className="border-t border-hairline lg:col-span-3">
               <button
                 type="button"
                 onClick={() => onNavigate("counselling")}
-                className="flex w-full items-center gap-4 py-4 text-left hover:text-accent"
+                className="flex w-full items-center gap-4 px-4 py-4 text-left hover:text-accent lg:px-5"
               >
-                <span className="w-24 shrink-0 text-sm md:w-48 text-ink-secondary">Counselling</span>
+                <span className="w-20 shrink-0 text-sm text-ink-secondary md:w-48">Counselling</span>
                 <span className="min-w-0 flex-1 text-sm">
                   <span className="line-clamp-2">{note.Remarks || note.Category}</span>
                   <span className="text-ink-secondary">{note.Date}</span>
@@ -306,6 +324,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </ul>
       </section>
 
+      {onToggleExamMode && <div className="sm:hidden">{examToggle}</div>}
       {onOpenWrapped && subjects.length > 0 && (
         <Button className="w-full sm:w-auto" onClick={onOpenWrapped}>
           Make a semester recap to share

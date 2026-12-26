@@ -1,9 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
+import { Button, Dialog } from "@/components/ui";
 import { inferSlotLtps } from "@/lib/morningTriage";
 import {
   detectLunchPeriod,
   filterCanonicalSlots,
-  formatCompactRange,
   formatPeriodTag,
   formatSlotTime,
   LUNCH_WINDOWS,
@@ -23,12 +23,14 @@ interface WeekGridProps {
   className?: string;
 }
 
-const MIN_PERIOD_ROW_PX = 46;
-const MAX_PERIOD_ROW_PX = 64;
-const BREAK_ROW_PX = 16;
-const LUNCH_ROW_PX = 30;
-const BELOW = 16;
-const COLUMNS = "grid grid-cols-[5.25rem_repeat(6,minmax(0,1fr))]";
+/** A one-hour class needs this for its name and its room. */
+const MIN_PERIOD_ROW_PX = 41;
+const MAX_PERIOD_ROW_PX = 72;
+const BREAK_ROW_PX = 10;
+const LUNCH_ROW_PX = 26;
+const BELOW = 12;
+/** Under this attendance the class shows its percentage. The rest is one click away. */
+const LOW = 85;
 
 function useRoomBelow() {
   const ref = useRef<HTMLDivElement>(null);
@@ -102,6 +104,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
       b.afterPeriod !== absorbedBreakAfter
   );
 
+  const [opened, setOpened] = useState<{ day: string; slot: TimetableSlot } | null>(null);
+  // A day without classes gives its room to the others
+  const columns = {
+    gridTemplateColumns: `3.5rem ${canonicalDays.map((d) => (d.slots.length > 0 ? "minmax(0,1fr)" : "minmax(0,0.4fr)")).join(" ")}`,
+  };
   const [gridRef, room] = useRoomBelow();
   const hasLunchRow = Boolean(lunchInfo && visiblePeriods.some((p) => p.period === lunchInfo.period));
   const normalCount = visiblePeriods.length - (hasLunchRow ? 1 : 0);
@@ -113,7 +120,6 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
 
   const periodTop = new Map<number, number>();
   const periodHeight = new Map<number, number>();
-  const breakTop = new Map<number, number>();
   let cursor = 0;
 
   for (const p of visiblePeriods) {
@@ -122,7 +128,6 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     periodHeight.set(p.period, h);
     cursor += h;
     if (visibleBreaks.some((b) => b.afterPeriod === p.period)) {
-      breakTop.set(p.period, cursor);
       cursor += BREAK_ROW_PX;
     }
   }
@@ -133,60 +138,50 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
     const pEnd = Math.max(pStart, Math.min(lastPeriod, slot.period_end || pStart));
     const top = periodTop.get(pStart) ?? 0;
     const bottom = (periodTop.get(pEnd) ?? top) + (periodHeight.get(pEnd) ?? periodRowPx);
-    return { top: top + 2, height: Math.max(bottom - top - 4, 34) };
+    return { top: top + 2, height: bottom - top - 4 };
   };
 
-  const block = ({ slot, lane, lanes }: PlacedSlot, key: number, isToday: boolean) => {
+  const block = ({ slot, lane, lanes }: PlacedSlot, key: number, day: string) => {
     const percent = percentOf(slot);
     const isLive = slot === liveSlot;
     const { top, height } = blockBounds(slot);
-    const compact = height < 52;
-    const nameLines = height >= 76 ? "line-clamp-2" : "truncate";
+    const twoLines = height >= 64;
+    const low = percent && percent.value < LOW;
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
-    const soft = isLive ? "opacity-90" : "text-ink-secondary";
-    const timeRange = formatCompactRange(slot);
-    const pTag = formatPeriodTag(slot);
-
+    const soft = isLive ? "" : "text-ink-secondary";
     return (
       <li
         key={key}
-        title={`${name} (${pTag}), ${formatSlotTime(slot)}`}
-        className={`absolute flex flex-col overflow-hidden rounded-lg px-2 text-xs leading-[1.2] transition-colors ${
-          compact ? "py-1" : "py-1.5"
-        } ${
-          isLive
-            ? "bg-accent text-accent-fg shadow-sm"
-            : isToday
-              ? "slab"
-              : "border border-hairline bg-surface-1 dark:bg-surface-2"
-        }`}
+        className="absolute"
         style={{
           top,
           height,
-          left: `calc(${(lane / lanes) * 100}% + 3px)`,
-          width: `calc(${100 / lanes}% - 6px)`,
+          left: `calc(${(lane / lanes) * 100}% + 5px)`,
+          width: `calc(${100 / lanes}% - 10px)`,
         }}
       >
-        <p className={`flex items-center justify-between gap-1 text-[10px] font-medium tabular-nums ${soft}`}>
-          <span className="truncate">
-            {timeRange}
-            {isLive ? " · Now" : ""}
+        <button
+          type="button"
+          onClick={() => setOpened({ day, slot })}
+          title={`${name} (${formatPeriodTag(slot)}), ${formatSlotTime(slot)}`}
+          className={`flex h-full w-full flex-col justify-between overflow-hidden rounded-lg px-3 text-left text-xs leading-[1.25] transition-shadow hover:ring-2 hover:ring-accent ${
+            twoLines ? "py-2.5" : height < 46 ? "py-0.5" : "py-1.5"
+          } ${isLive ? "bg-accent text-accent-fg" : "bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)] dark:bg-surface-2"}`}
+        >
+          <span className={`font-semibold ${twoLines ? "line-clamp-2" : "w-full truncate"}`}>
+            {name}
           </span>
-          {!compact && pTag && <span className="shrink-0 opacity-80">{pTag}</span>}
-        </p>
-        <p className={`shrink-0 font-semibold ${compact ? "text-[11px]" : "mt-0.5 text-xs"} ${nameLines}`}>
-          {name}
-        </p>
-        <p className={`mt-auto flex items-end justify-between gap-1.5 text-[10px] ${soft}`}>
-          <span className="truncate">
-            {[slot.room, classTypeName(inferSlotLtps(slot))].filter(Boolean).join(" · ")}
+          <span className="sr-only">
+            , {formatSlotTime(slot)}
+            {isLive && ", now"},{" "}
           </span>
-          {percent && (
-            <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>
-              {percent.value}%
-            </span>
-          )}
-        </p>
+          <span className={`flex w-full items-end justify-between gap-2 ${soft}`}>
+            <span className="truncate">{slot.room || classTypeName(inferSlotLtps(slot))}</span>
+            {low && (
+              <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
+            )}
+          </span>
+        </button>
       </li>
     );
   };
@@ -194,18 +189,11 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
   return (
     <div data-week className={className}>
       <div>
-        <div className={`${COLUMNS} border-b border-hairline`}>
-          <span className="self-end px-1 pb-2 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
-            Time
-          </span>
+        <div className="grid pb-2" style={columns}>
+          <span />
           {canonicalDays.map((d) => (
-            <h2
-              key={d.key}
-              className={`px-2.5 pb-2 text-base font-medium tracking-[-0.02em] ${
-                d.isToday ? "text-accent" : ""
-              }`}
-            >
-              {d.name}
+            <h2 key={d.key} className={`px-3 text-sm font-medium ${d.isToday ? "text-accent" : d.slots.length === 0 ? "text-ink-muted" : ""}`}>
+              {d.slots.length > 0 ? d.name : <abbr title={`${d.name}, no classes`} className="no-underline">{d.name.slice(0, 3)}</abbr>}
               {d.isToday && <span className="sr-only">, today</span>}
             </h2>
           ))}
@@ -214,7 +202,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
         {all.length === 0 ? (
           <p className="px-4 py-6 text-sm text-ink-secondary">No classes with a known time.</p>
         ) : (
-          <div ref={gridRef} className={`${COLUMNS} relative mt-1`} style={{ height: totalHeight }}>
+          <div ref={gridRef} className="relative grid" style={{ ...columns, height: totalHeight }}>
             {/* Period Axis Rows (P1–P11) + Full-Width Lunch Break Band */}
             {visiblePeriods.map((p) => {
               const isLunch = lunchInfo?.period === p.period;
@@ -224,12 +212,10 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                   <div
                     key={`lunch-${p.period}`}
                     aria-hidden
-                    className="pointer-events-none absolute inset-x-0 flex items-center justify-center rounded-md border border-dashed border-hairline-strong bg-surface-2/55"
+                    className="pointer-events-none absolute inset-x-0 flex items-center justify-center rounded-lg bg-surface-2"
                     style={{ top: periodTop.get(p.period)!, height: h }}
                   >
-                    <span className="text-[11px] font-medium tabular-nums text-ink-secondary">
-                      P{p.period} · {lunchInfo.label}
-                    </span>
+                    <span className="text-xs tabular-nums text-ink-secondary">{lunchInfo.label}</span>
                   </div>
                 );
               }
@@ -240,37 +226,19 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
                   className="pointer-events-none absolute inset-x-0 border-t border-hairline/80"
                   style={{ top: periodTop.get(p.period)!, height: h }}
                 >
-                  <div className="flex h-full flex-col justify-center pr-2 leading-[1.15]">
-                    <span className="text-[11px] font-semibold tabular-nums text-ink-primary">
-                      {p.start}
-                    </span>
-                    <span className="text-[10px] tabular-nums text-ink-muted">
-                      P{p.period} · {p.end}
-                    </span>
-                  </div>
+                  <p className="pt-1 text-xs leading-[1.25] tabular-nums text-ink-secondary">
+                    <span className="block">{p.start.replace(/^0/, "")}</span>
+                    <span className="block text-ink-muted">P{p.period}</span>
+                  </p>
                 </div>
               );
             })}
 
-            {/* Ultra-Thin Non-Absorbed Session Break Dividers */}
-            {visibleBreaks.map((brk) => (
-              <div
-                key={`brk-${brk.afterPeriod}`}
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 flex items-center border-t border-dashed border-hairline-strong/80 bg-surface-2/35"
-                style={{ top: breakTop.get(brk.afterPeriod)!, height: BREAK_ROW_PX }}
-              >
-                <span className="px-1 text-[9px] font-medium tabular-nums tracking-tight text-ink-muted">
-                  {brk.start}–{brk.end} · {brk.minutes}m
-                </span>
-              </div>
-            ))}
-
             {/* Day Columns */}
             <span />
             {canonicalDays.map((d, i) => (
-              <ul key={d.key} aria-label={d.name} className="relative">
-                {placed[i].timed.map((p, n) => block(p, n, d.isToday))}
+              <ul key={d.key} aria-label={d.name} className={`relative ${d.isToday ? "rounded-xl bg-accent/[0.08]" : ""}`}>
+                {placed[i].timed.map((p, n) => block(p, n, d.name))}
               </ul>
             ))}
           </div>
@@ -288,6 +256,40 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
           ))}
         </ul>
       )}
+      {opened && <SlotDialog {...opened} percent={percentOf(opened.slot)} onClose={() => setOpened(null)} />}
     </div>
+  );
+};
+
+const SlotDialog: React.FC<{
+  day: string;
+  slot: TimetableSlot;
+  percent: { value: number; tone: string } | null;
+  onClose: () => void;
+}> = ({ day, slot, percent, onClose }) => {
+  const rows: [string, React.ReactNode][] = [
+    ["Time", `${day}, ${formatSlotTime(slot)}`],
+    ["Period", formatPeriodTag(slot) || "Not given"],
+    ["Room", slot.room || "Not given"],
+    ["Class", classTypeName(inferSlotLtps(slot))],
+    ["Attendance", percent ? <strong className={percent.tone}>{percent.value}%</strong> : "No class counted yet"],
+  ];
+  return (
+    <Dialog
+      title={readableName(slot.course_name) || slot.course_code || slot.label}
+      note={slot.course_code}
+      size="sm"
+      onClose={onClose}
+      footer={<Button onClick={onClose}>Close</Button>}
+    >
+      <dl className="divide-y divide-hairline">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-6 py-3 first:pt-0 last:pb-0">
+            <dt className="text-ink-secondary">{label}</dt>
+            <dd className="text-right tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Dialog>
   );
 };

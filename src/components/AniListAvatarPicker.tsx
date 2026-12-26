@@ -12,12 +12,14 @@ import {
   subscribeAvatar,
   type AniListCharacter,
 } from "@/lib/anilistAvatars";
+import { chooseCharacter, useCharacter } from "@/lib/characters";
 import { Button, Dialog, inputClass } from "./ui";
 
 const DEBOUNCE_MS = 350;
 
 export const AniListAvatarPicker: React.FC = () => {
   const [selected, setSelected] = useState<AniListCharacter | null>(() => getSavedAvatar());
+  const drawn = useCharacter();
   const [popular, setPopular] = useState<AniListCharacter[]>(() => getCachedPopular7());
   const [loadingPopular, setLoadingPopular] = useState<boolean>(() => getCachedPopular7().length === 0);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -44,13 +46,16 @@ export const AniListAvatarPicker: React.FC = () => {
   }, []);
 
   const handleSelect = (char: AniListCharacter) => saveAvatar(char);
-  const handleReset = () => saveAvatar(null);
+  const handleReset = () => {
+    saveAvatar(null);
+    chooseCharacter(null); // Chosen from the earlier picker
+  };
 
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium text-ink-primary">Picture on your ID card</p>
-        {selected && (
+        {(selected || drawn) && (
           <button
             type="button"
             onClick={handleReset}

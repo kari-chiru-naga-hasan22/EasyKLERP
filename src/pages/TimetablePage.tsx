@@ -11,7 +11,6 @@ import {
   filterCanonicalSlots,
   formatPeriodTag,
   formatSlotTime,
-  getBreaksBetween,
   getSlotTimeRange,
   LUNCH_WINDOWS,
   resolveLiveOrNextClass,
@@ -79,9 +78,8 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
     return m && hasClasses(m) ? { value: m.percentage, tone: STATUS_TEXT[m.status] } : null;
   };
 
-  return (
-    <div className="space-y-6 xl:space-y-4 xl:[&_header_p]:mt-1 xl:[&_header_p]:text-sm">
-      <PageTitle title="Timetable" note={`${plural(total, "class", "classes")} a week`}>
+  const actions = (
+    <>
         {onOpenFreeSlots && <Button onClick={onOpenFreeSlots}>Free time with friends</Button>}
         <Button
           onClick={async () =>
@@ -102,10 +100,18 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
         >
           Add to calendar
         </Button>
+    </>
+  );
+
+  return (
+    <div className="space-y-5 xl:space-y-3 xl:[&_header>div:first-child]:flex xl:[&_header>div:first-child]:items-baseline xl:[&_header>div:first-child]:gap-3 xl:[&_header]:items-center xl:[&_header_h1]:text-2xl xl:[&_header_p]:mt-0 xl:[&_header_p]:text-sm">
+      <PageTitle title="Timetable" note={`${plural(total, "class", "classes")} a week`}>
+        <div className="hidden gap-2 xl:flex">{actions}</div>
       </PageTitle>
 
       <div className="space-y-4 xl:hidden">
         <Segmented
+          fill
           label="Day"
           value={day}
           options={DAYS.map((d) => ({ id: d, label: DAY_NAMES[d].slice(0, 3) }))}
@@ -122,30 +128,19 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                 const isLive = day === today && live.state === "live" && live.slot === slot;
                 const pTag = formatPeriodTag(slot);
                 const prev = i > 0 ? list[i - 1] : null;
-                const lunchBetween =
-                  prev &&
-                  lunchPeriod !== null &&
-                  prev.period_end < lunchPeriod &&
-                  slot.period_start > lunchPeriod
-                    ? LUNCH_WINDOWS[lunchPeriod]
-                    : null;
-                const breaksBefore = prev
-                  ? getBreaksBetween(prev.period_end, slot.period_start, lunchPeriod)
-                  : [];
+                const gap = prev ? getSlotTimeRange(slot).startMin - getSlotTimeRange(prev).endMin : 0;
+                const hasLunch =
+                  prev && lunchPeriod !== null && prev.period_end < lunchPeriod && slot.period_start > lunchPeriod;
+                // One line for the whole gap, short breaks need none
+                const free = hasLunch
+                  ? LUNCH_WINDOWS[lunchPeriod].label
+                  : gap >= 30
+                    ? `Free for ${[gap >= 60 && `${Math.floor(gap / 60)} h`, gap % 60 > 0 && `${gap % 60} min`].filter(Boolean).join(" ")}`
+                    : "";
                 return (
                   <React.Fragment key={i}>
-                    {breaksBefore.map((brk) => (
-                      <li
-                        key={`brk-${brk.afterPeriod}`}
-                        className="bg-surface-2/45 px-4 py-1 text-[11px] font-medium tabular-nums text-ink-muted md:px-5"
-                      >
-                        {brk.start}–{brk.end} · {brk.label}
-                      </li>
-                    ))}
-                    {lunchBetween && (
-                      <li className="border-y border-dashed border-hairline-strong bg-surface-2/60 px-4 py-2 text-center text-[11px] font-medium tabular-nums text-ink-secondary md:px-5">
-                        P{lunchBetween.period} · {lunchBetween.label}
-                      </li>
+                    {free && (
+                      <li className="bg-surface-2/50 px-4 py-2 text-sm tabular-nums text-ink-secondary md:px-5">{free}</li>
                     )}
                     <li className={`flex gap-3.5 px-4 py-3.5 md:px-5 ${isLive ? "bg-accent/10" : ""}`}>
                       <p className="w-14 shrink-0 tabular-nums leading-tight">
@@ -157,7 +152,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                               {endTime}
                             </span>
                             {pTag && (
-                              <span className="mt-0.5 block text-[10px] font-medium text-ink-muted">
+                              <span className="mt-0.5 block text-xs text-ink-muted">
                                 {pTag}
                               </span>
                             )}
@@ -184,6 +179,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
             </ul>
           )}
         </Panel>
+        <div className="flex flex-wrap gap-2">{actions}</div>
       </div>
 
       <WeekGrid

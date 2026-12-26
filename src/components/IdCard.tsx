@@ -1,8 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { StudentPicture } from "@/components/StudentPicture";
+import React from "react";
+import { MyPicture } from "@/components/StudentPicture";
 import { usePrivacy } from "@/context/PrivacyContext";
-import { useCharacter } from "@/lib/characters";
-import { getSavedAvatar, subscribeAvatar, type AniListCharacter } from "@/lib/anilistAvatars";
 import type { ProfileSummary } from "@/lib/types";
 import { readableName } from "@/lib/text";
 
@@ -11,26 +9,48 @@ interface IdCardProps {
   /** Short facts at the bottom, for example the CGPA. */
   facts?: { label: string; value: React.ReactNode }[];
   className?: string;
+  /** The card lying on its side, for narrow screens. It opens the profile. */
+  wide?: boolean;
+  onOpen?: () => void;
 }
 
 /** The student's own card, hanging from a strap. */
-export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className = "" }) => {
+export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className = "", wide = false, onOpen }) => {
   const { privacyBlur } = usePrivacy();
-  const character = useCharacter();
-  const [avatarStep, setAvatarStep] = useState<0 | 1 | 2>(0);
-  const [customAvatar, setCustomAvatar] = useState<AniListCharacter | null>(() => getSavedAvatar());
   const blur = privacyBlur ? "privacy-blur" : "";
   const name = readableName(profile.name);
 
-  useEffect(() => subscribeAvatar(setCustomAvatar), []);
-  useEffect(() => setAvatarStep(0), [customAvatar?.imageUrl, customAvatar?.fallbackImageUrl]);
-
-  const activeAvatarSrc =
-    customAvatar && avatarStep === 0
-      ? customAvatar.imageUrl
-      : customAvatar && avatarStep === 1 && customAvatar.fallbackImageUrl
-        ? customAvatar.fallbackImageUrl
-        : "";
+  if (wide) {
+    return (
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`${name}, open your profile`}
+        className={`sheet w-full overflow-hidden rounded-2xl bg-surface-1 text-left shadow-[0_18px_36px_-20px_rgb(0_0_0/0.5)] ${className}`}
+      >
+        <span className="relative flex h-9 items-center bg-accent px-4 text-sm font-semibold text-accent-fg">
+          EasyKLERP
+          <span aria-hidden className="absolute left-1/2 h-2.5 w-12 -translate-x-1/2 rounded-full bg-black/35" />
+          <span className="ml-auto text-xs font-normal">by Sunny</span>
+        </span>
+        <span className="flex items-center gap-4 p-4">
+          <span className="block h-[76px] w-[64px] shrink-0 overflow-hidden rounded-lg bg-surface-2">
+            <MyPicture profile={profile} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-2 text-xl font-medium leading-[1.15] tracking-[-0.03em]">{name}</span>
+            <span className={`mt-1 block text-sm tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</span>
+          </span>
+          {facts.map((f) => (
+            <span key={f.label} className="shrink-0 border-l border-hairline pl-4">
+              <span className="block text-xs text-ink-secondary">{f.label}</span>
+              <span className={`figure block text-2xl ${blur}`}>{f.value}</span>
+            </span>
+          ))}
+        </span>
+      </button>
+    );
+  }
 
   return (
     <div className={`id-card w-[208px] ${className}`}>
@@ -40,20 +60,7 @@ export const IdCard: React.FC<IdCardProps> = ({ profile, facts = [], className =
         <div className="flex h-14 items-end bg-accent px-4 pb-2.5 text-sm font-semibold text-accent-fg">EasyKLERP</div>
         <div className="p-4">
           <div className="h-[76px] w-[64px] overflow-hidden rounded-lg bg-surface-2">
-            {activeAvatarSrc ? (
-              <img
-                src={activeAvatarSrc}
-                alt={customAvatar?.name || ""}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                onError={() =>
-                  setAvatarStep((s) => (s === 0 && customAvatar?.fallbackImageUrl ? 1 : 2))
-                }
-                className="h-full w-full object-cover object-top"
-              />
-            ) : (
-              <StudentPicture profile={profile} character={character} />
-            )}
+            <MyPicture profile={profile} />
           </div>
           <p className="mt-3 line-clamp-2 text-xl font-medium leading-[1.1] tracking-[-0.03em]">{name}</p>
           <p className={`mt-1 text-xs tabular-nums text-ink-secondary ${blur}`}>{profile.university_id}</p>

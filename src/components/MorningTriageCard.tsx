@@ -131,7 +131,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
     });
 
   return (
-    <section id={id} className={lead ? "slab flex gap-10 overflow-hidden rounded-2xl px-4 md:px-8" : ""}>
+    <section id={id} className={lead ? "slab slab-lit flex gap-10 overflow-hidden rounded-2xl px-4 md:px-8" : "panel px-4 pb-1 pt-5 md:px-6 md:pt-6"}>
       <div className={`min-w-0 flex-1 ${lead ? "py-6 md:py-8" : ""}`}>
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 pb-5">
           <div className="min-w-0">
@@ -222,7 +222,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
       </ul>
 
       {impacts.length > 0 && (
-        <div className="space-y-4 border-t border-hairline-strong pt-5" aria-live="polite">
+        <div className="space-y-4 border-t border-hairline-strong py-5" aria-live="polite">
           <p className="text-lg font-medium">If you skip {plural(chosen.length, "class", "classes")}</p>
           {impacts.map((impact) => (
             <div key={impact.courseCode}>
@@ -242,7 +242,7 @@ const DayPanel: React.FC<DayPanelProps> = ({
           ))}
         </div>
       )}
-      {footer && <p className="border-t border-hairline pt-3 text-sm text-ink-secondary">{footer}</p>}
+      {footer && <p className="border-t border-hairline py-3 text-sm text-ink-secondary">{footer}</p>}
       </div>
       {aside && <div className="hidden shrink-0 pb-10 lg:block">{aside}</div>}
     </section>
@@ -284,7 +284,7 @@ export const MorningTriageCard: React.FC<MorningTriageCardProps> = ({
   return (
     <>
       {today.length === 0 ? (
-        <section className="slab flex min-h-[260px] gap-10 overflow-hidden rounded-2xl px-4 md:px-8">
+        <section className="slab slab-lit flex gap-10 lg:min-h-[260px] overflow-hidden rounded-2xl px-4 md:px-8">
           <div className="flex-1 self-end py-6 md:py-8">
             <h2 className="display">No classes today</h2>
             <p className="mt-3 text-ink-secondary">{noClassReason(days.today)}</p>
