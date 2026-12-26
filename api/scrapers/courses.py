@@ -4,12 +4,14 @@ import asyncio
 import logging
 import math
 import re
+import time
 from typing import Any
 from urllib.parse import urljoin
 
 from fastapi import HTTPException
 
 from api.term_detector import resolve_term_ids
+from api.timing import add_parse_ms
 
 from . import (
     COURSE_NAMES,
@@ -517,6 +519,30 @@ def _read_course_table(html: str, code_idx: int, name_idx: int):
             }
 
 
+# Bounded cache for parsed handout metadata (credits + evaluation_plan), keyed by handout URL.
+# Evaluation plans are course-level curriculum data and stay static for hours.
+_EVAL_PLAN_CACHE: dict[str, tuple[float, float | None, dict[str, Any]]] = {}
+_EVAL_PLAN_MAX = 64
+_EVAL_PLAN_TTL_S = 6 * 3600.0
+
+
+def _get_cached_handout_meta(url: str) -> tuple[float | None, dict[str, Any]] | None:
+    entry = _EVAL_PLAN_CACHE.get(url)
+    if entry is not None:
+        ts, credits, plan = entry
+        if time.time() - ts < _EVAL_PLAN_TTL_S:
+            return credits, plan
+        _EVAL_PLAN_CACHE.pop(url, None)
+    return None
+
+
+def _set_cached_handout_meta(url: str, credits: float | None, plan: dict[str, Any]) -> None:
+    _EVAL_PLAN_CACHE.pop(url, None)
+    while len(_EVAL_PLAN_CACHE) >= _EVAL_PLAN_MAX:
+        del _EVAL_PLAN_CACHE[next(iter(_EVAL_PLAN_CACHE))]
+    _EVAL_PLAN_CACHE[url] = (time.time(), credits, plan)
+
+
 async def fetch_courses_and_internals(
     client,
     year_id: str = "",
@@ -578,33 +604,57 @@ async def fetch_courses_and_internals(
                         (course["course_code"], label, urljoin(f"{KLERP_BASE_URL}/", a["href"]))
                     )
 
-    sem = asyncio.Semaphore(10)
+    # Bounded concurrency avoids piling up behind KL ERP's PHP session lock.
+    sem = asyncio.Semaphore(3)
 
     async def _load(url: str) -> str | None:
         async with sem:
-            return await load_page(client, url) or await load_page(client, url)
+            return await load_page(client, url)
 
     with_handout = [c for c in courses_map.values() if c["handout_url"]]
+    uncached_handouts: list[dict[str, Any]] = []
+    cached_handout_hits: list[tuple[dict[str, Any], float | None, dict[str, Any]]] = []
+    for c in with_handout:
+        hit = _get_cached_handout_meta(c["handout_url"])
+        if hit is not None:
+            cached_handout_hits.append((c, hit[0], hit[1]))
+        else:
+            uncached_handouts.append(c)
+
     component_pages, handout_pages = await asyncio.gather(
         asyncio.gather(*[_load(url) for _, _, url in component_links]),
-        asyncio.gather(*[_load(c["handout_url"]) for c in with_handout]),
+        asyncio.gather(*[_load(c["handout_url"]) for c in uncached_handouts]),
     )
     partial = partial or None in component_pages or None in handout_pages
 
-    for (code, label, _), html in zip(component_links, component_pages):
-        component = {"name": label, **parse_internal_detail_page(html or "")}
-        if html is None:
-            component["load_failed"] = True
-        courses_map[code]["components"].append(component)
+    tp0 = time.perf_counter()
 
-    for course, html in zip(with_handout, handout_pages):
-        if html is None:
-            continue
-        if course["credits"] is None:
-            course["credits"] = parse_exact_credits(parse_handout_content(html)["credits"])
-        plan = parse_handout_evaluation_plan(html)
-        if plan["components"]:
-            course["evaluation_plan"] = plan
+    def _parse_all() -> None:
+        for (code, label, _), html in zip(component_links, component_pages):
+            component = {"name": label, **parse_internal_detail_page(html or "")}
+            if html is None:
+                component["load_failed"] = True
+            courses_map[code]["components"].append(component)
+
+        for course, credits, plan in cached_handout_hits:
+            if course["credits"] is None and credits is not None:
+                course["credits"] = credits
+            if plan.get("components"):
+                course["evaluation_plan"] = plan
+
+        for course, html in zip(uncached_handouts, handout_pages):
+            if html is None:
+                continue
+            parsed_credits = parse_exact_credits(parse_handout_content(html)["credits"])
+            plan = parse_handout_evaluation_plan(html)
+            _set_cached_handout_meta(course["handout_url"], parsed_credits, plan)
+            if course["credits"] is None:
+                course["credits"] = parsed_credits
+            if plan["components"]:
+                course["evaluation_plan"] = plan
+
+    await asyncio.to_thread(_parse_all)
+    add_parse_ms((time.perf_counter() - tp0) * 1000)
 
     for course in courses_map.values():
         components = course["components"]

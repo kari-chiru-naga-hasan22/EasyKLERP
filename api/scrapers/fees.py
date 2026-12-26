@@ -152,7 +152,7 @@ async def fetch_global_fee_catalog(client) -> dict[str, Any]:
         if re.match(r"\W*PAY\s*-", link["label"], re.IGNORECASE) or "idesc=" in link["href"]
     ]
 
-    sem = asyncio.Semaphore(6)
+    sem = asyncio.Semaphore(3)
 
     async def _scan_module(link: dict[str, str]) -> list[dict[str, Any]]:
         category = re.sub(r"^\W*PAY\s*-\s*", "", link["label"], flags=re.IGNORECASE).strip() or "Other"

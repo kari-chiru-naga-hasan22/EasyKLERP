@@ -8,7 +8,7 @@ import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
 import { useIstToday } from "@/hooks/useIstToday";
 import { resolveCalendarConfig } from "@/lib/academicCalendar";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, clearInFlightApiGets } from "@/lib/api";
 import {
   computeAndPersistAttendanceDiff,
   dismissAttendanceDiff,
@@ -48,7 +48,6 @@ import {
   clearInFlight,
   dedupInFlight,
   fetchModule,
-  prefetchModule,
   StaleSessionError,
 } from "@/lib/queryManager";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
@@ -127,8 +126,8 @@ const PAGES: Record<NavRoute, { preload: () => void }> = {
   hallticket: HallticketPage,
 };
 
-// Loaded quietly after sign-in so the next page opens at once
-const WARMUP_MODULES: ModuleId[] = ["courses", "profile"];
+// Heavy tabs load strictly on demand when clicked (zero post-login warmup storm on Render single worker)
+const WARMUP_MODULES: ModuleId[] = [];
 
 const NO_TERM_OPTIONS: TermOptionsBundle = { academic_years: [], semesters: [] };
 const NO_COURSES: CourseItem[] = [];
@@ -211,6 +210,7 @@ export const App: React.FC = () => {
   const [telegramOpen, setTelegramOpen] = useState(false);
   const [telegramReady, setTelegramReady] = useState(false);
   const [telegramData, setTelegramData] = useState<TelegramSnapshot | null>(null);
+  const telegramStatusCacheRef = useRef<{ configured: boolean; connected: boolean; fetchedAt: number } | null>(null);
   const [examModeOverride, setExamModeOverride] = useState<boolean | null>(null);
   const [attendanceDiff, setAttendanceDiff] = useState<AttendanceDiffRecord | null>(null);
   const [demoDiffDismissed, setDemoDiffDismissed] = useState(false);
@@ -313,7 +313,7 @@ export const App: React.FC = () => {
 
       const cacheKey = `${demoMode ? "demo" : `live:${activeUid}`}:${yearId}:${semId}:${todayIso}`;
       const cached = todayStatusCacheRef.current;
-      if (!force && cached && cached.key === cacheKey && Date.now() - cached.fetchedAt < 3 * 60 * 1000) {
+      if (!force && cached && cached.key === cacheKey && Date.now() - cached.fetchedAt < 2 * 60 * 1000) {
         setTodayStatus(cached.data);
         return;
       }
@@ -378,9 +378,22 @@ export const App: React.FC = () => {
       return;
     }
     let cancelled = false;
-    telegram
-      .status()
+    const cached = telegramStatusCacheRef.current;
+    const isFresh = cached && Date.now() - cached.fetchedAt < 15 * 60 * 1000;
+    if (isFresh) {
+      setTelegramReady(cached.configured);
+      if (cached.connected && telegramData) {
+        telegram.sync(telegramData).catch(() => {});
+      }
+      return;
+    }
+    dedupInFlight("telegram:status", () => telegram.status())
       .then((status) => {
+        telegramStatusCacheRef.current = {
+          configured: status.configured,
+          connected: status.connected,
+          fetchedAt: Date.now(),
+        };
         if (!cancelled) setTelegramReady(status.configured);
         if (status.connected && telegramData) return telegram.sync(telegramData);
       })
@@ -476,6 +489,8 @@ export const App: React.FC = () => {
   /** Forgets the current session: nothing on screen, and running requests are ignored. */
   const resetSession = useCallback(() => {
     clearInFlight();
+    clearInFlightApiGets();
+    telegramStatusCacheRef.current = null;
     loadTokenRef.current += 1;
     companionTokensRef.current = {};
     bootedSessionRef.current = null;
@@ -745,23 +760,12 @@ export const App: React.FC = () => {
     void loadRouteDataRef.current(routeRef.current, { boot: true });
   }, [authenticated, demoMode]);
 
-  /** Gets a page ready before it is opened: its code and its data. */
+  /** Preloads the JS bundle for a route on hover without triggering an ERP scrape. */
   const prefetchRoute = useCallback(
     (targetRoute: NavRoute) => {
       PAGES[targetRoute].preload();
-      if (!authenticated || targetRoute === "dashboard") return;
-      if (isTermModule(targetRoute) && !termRef.current.yearId) return;
-      const wanted = termRef.current;
-      const key = moduleCacheKey(targetRoute, demoMode, wanted);
-      prefetchModule<any>(
-        key,
-        () => fetchModuleData(targetRoute, demoMode, wanted, "Regular", false),
-        moduleTtl(targetRoute, key, !sameTerm(wanted, activeTermRef.current)),
-        isCompleteAnswer
-      );
-      if (targetRoute === "fees") ensureFeeCatalog();
     },
-    [authenticated, demoMode, ensureFeeCatalog]
+    []
   );
   const prefetchRouteRef = useRef(prefetchRoute);
   prefetchRouteRef.current = prefetchRoute;

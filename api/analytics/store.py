@@ -250,29 +250,36 @@ class AnalyticsRedisClient:
             [str(a) if not isinstance(a, (int, float)) else a for a in cmd]
             for cmd in commands
         ]
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(
-                f"{self.redis_url}/pipeline",
-                headers={
-                    "Authorization": f"Bearer {self.redis_token}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            if not isinstance(data, list):
-                return []
-            out: list[Any] = []
-            for item in data:
-                if isinstance(item, dict):
-                    if item.get("error"):
-                        out.append(None)
-                    else:
-                        out.append(item.get("result"))
+        import time as _time
+        from api.http_pool import get_redis_http
+        from api.timing import add_redis_ms
+
+        client = get_redis_http()
+        t0 = _time.perf_counter()
+        resp = await client.post(
+            f"{self.redis_url}/pipeline",
+            headers={
+                "Authorization": f"Bearer {self.redis_token}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=timeout,
+        )
+        add_redis_ms((_time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+        data = resp.json()
+        if not isinstance(data, list):
+            return []
+        out: list[Any] = []
+        for item in data:
+            if isinstance(item, dict):
+                if item.get("error"):
+                    out.append(None)
                 else:
-                    out.append(item)
-            return out
+                    out.append(item.get("result"))
+            else:
+                out.append(item)
+        return out
 
 
 def get_analytics_store() -> AnalyticsRedisClient | Any | None:

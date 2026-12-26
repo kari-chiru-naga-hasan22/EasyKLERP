@@ -125,6 +125,11 @@ export class ApiError extends Error {
 let _inFlightCount = 0;
 let _slowTimer: ReturnType<typeof setTimeout> | null = null;
 const SLOW_LOADING_THRESHOLD_MS = 3500;
+const _inFlightGets = new Map<string, Promise<unknown>>();
+
+export function clearInFlightApiGets(): void {
+  _inFlightGets.clear();
+}
 
 function beginInFlight(): void {
   _inFlightCount += 1;
@@ -187,16 +192,24 @@ function inferAuthErrorCode(status: number, detail: string): ApiErrorCode {
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    const err = new ApiError("You appear to be offline. Check your internet connection.", 0, {
-      errorCode: "OFFLINE",
-    });
-    emitErpHealth({ status: "offline", error: err });
-    throw err;
+  const method = (init?.method || "GET").toUpperCase();
+  const canDedupe = method === "GET" && !url.includes("refresh=true") && !init?.signal;
+  if (canDedupe) {
+    const existing = _inFlightGets.get(url);
+    if (existing) return existing as Promise<T>;
   }
 
-  beginInFlight();
-  try {
+  const run = async (): Promise<T> => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      const err = new ApiError("You appear to be offline. Check your internet connection.", 0, {
+        errorCode: "OFFLINE",
+      });
+      emitErpHealth({ status: "offline", error: err });
+      throw err;
+    }
+
+    beginInFlight();
+    try {
     let res: Response;
     try {
       res = await fetch(url, {
@@ -322,10 +335,20 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       throw err;
     }
 
-    return data as T;
-  } finally {
-    endInFlight();
+      return data as T;
+    } finally {
+      endInFlight();
+    }
+  };
+
+  if (!canDedupe) {
+    return run();
   }
+  const promise = run().finally(() => {
+    if (_inFlightGets.get(url) === promise) _inFlightGets.delete(url);
+  });
+  _inFlightGets.set(url, promise);
+  return promise;
 }
 
 export const api = {

@@ -47,8 +47,11 @@ class AppSnapshot(Snapshot):
     university_id: Text = ""
 
 
-def _open_http() -> httpx.AsyncClient:
+def _default_open_http() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=10.0)
+
+
+_open_http = _default_open_http
 
 
 @asynccontextmanager
@@ -57,17 +60,33 @@ async def _services(config: TgConfig) -> AsyncIterator[tuple[AlertStore, Telegra
     The database and the bot for one request. Their failures get their own answer, so the app never
     tells students that the ERP is down because Telegram is.
     """
-    async with _open_http() as http:
-        try:
-            yield (
-                AlertStore(config.redis_url, config.redis_token, http),
-                TelegramClient(config.bot_token, http),
-            )
-        except (AlertStoreError, TelegramAPIError) as exc:
-            logger.error("Telegram alerts failed: %r", exc)
-            raise HTTPException(
-                status_code=502, detail="Telegram alerts are not answering right now. Try again in a minute."
-            ) from None
+    from api.http_pool import get_external_http, get_redis_http
+
+    if _open_http is not _default_open_http:
+        # Respect test hooks that monkeypatch _open_http
+        async with _open_http() as http:
+            try:
+                yield (
+                    AlertStore(config.redis_url, config.redis_token, http),
+                    TelegramClient(config.bot_token, http),
+                )
+            except (AlertStoreError, TelegramAPIError) as exc:
+                logger.error("Telegram alerts failed: %r", exc)
+                raise HTTPException(
+                    status_code=502, detail="Telegram alerts are not answering right now. Try again in a minute."
+                ) from None
+        return
+
+    try:
+        yield (
+            AlertStore(config.redis_url, config.redis_token, get_redis_http()),
+            TelegramClient(config.bot_token, get_external_http()),
+        )
+    except (AlertStoreError, TelegramAPIError) as exc:
+        logger.error("Telegram alerts failed: %r", exc)
+        raise HTTPException(
+            status_code=502, detail="Telegram alerts are not answering right now. Try again in a minute."
+        ) from None
 
 
 def _required_config() -> TgConfig:

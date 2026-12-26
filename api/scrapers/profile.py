@@ -199,18 +199,19 @@ async def fetch_full_profile(client) -> dict[str, Any]:
             if label and href and not href.startswith("#"):
                 tab_links.append((label, urljoin(f"{KLERP_BASE_URL}/", href)))
 
-    sem = asyncio.Semaphore(6)
+    sem = asyncio.Semaphore(3)
 
     async def _fetch_tab(url: str) -> dict[str, Any]:
         async with sem:
-            first_html = await load_page(client, url) or await load_page(client, url)
+            first_html = await load_page(client, url)
         if first_html is None:
             return {"fields": {}, "tables": [], "load_failed": True}
-        content = parse_tab_content(first_html)
+        content = await asyncio.to_thread(parse_tab_content, first_html)
         # Long lists, such as Courses, go over several pages
         pages = await fetch_paginated_grid(client, first_html)
         for page_html in pages[1:]:
-            for table, more in zip(content["tables"], parse_tab_content(page_html)["tables"]):
+            more_content = await asyncio.to_thread(parse_tab_content, page_html)
+            for table, more in zip(content["tables"], more_content["tables"]):
                 table["rows"].extend(more["rows"])
         if not pages.complete:
             content["load_failed"] = True

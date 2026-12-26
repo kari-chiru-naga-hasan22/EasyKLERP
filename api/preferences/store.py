@@ -42,36 +42,50 @@ class _UpstashPrefsClient:
         self.redis_token = redis_token
 
     async def get_raw(self, key: str) -> str | None:
-        async with httpx.AsyncClient(timeout=PREFS_TIMEOUT_S) as client:
-            resp = await client.post(
-                self.redis_url,
-                headers={
-                    "Authorization": f"Bearer {self.redis_token}",
-                    "Content-Type": "application/json",
-                },
-                json=["GET", key],
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            if isinstance(payload, dict) and payload.get("error"):
-                raise RuntimeError(str(payload["error"]))
-            res = payload.get("result") if isinstance(payload, dict) else None
-            return str(res) if res is not None else None
+        import time as _time
+        from api.http_pool import get_redis_http
+        from api.timing import add_redis_ms
+
+        client = get_redis_http()
+        t0 = _time.perf_counter()
+        resp = await client.post(
+            self.redis_url,
+            headers={
+                "Authorization": f"Bearer {self.redis_token}",
+                "Content-Type": "application/json",
+            },
+            json=["GET", key],
+            timeout=PREFS_TIMEOUT_S,
+        )
+        add_redis_ms((_time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+        payload = resp.json()
+        if isinstance(payload, dict) and payload.get("error"):
+            raise RuntimeError(str(payload["error"]))
+        res = payload.get("result") if isinstance(payload, dict) else None
+        return str(res) if res is not None else None
 
     async def set_raw(self, key: str, value: str) -> None:
-        async with httpx.AsyncClient(timeout=PREFS_TIMEOUT_S) as client:
-            resp = await client.post(
-                self.redis_url,
-                headers={
-                    "Authorization": f"Bearer {self.redis_token}",
-                    "Content-Type": "application/json",
-                },
-                json=["SET", key, value],
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            if isinstance(payload, dict) and payload.get("error"):
-                raise RuntimeError(str(payload["error"]))
+        import time as _time
+        from api.http_pool import get_redis_http
+        from api.timing import add_redis_ms
+
+        client = get_redis_http()
+        t0 = _time.perf_counter()
+        resp = await client.post(
+            self.redis_url,
+            headers={
+                "Authorization": f"Bearer {self.redis_token}",
+                "Content-Type": "application/json",
+            },
+            json=["SET", key, value],
+            timeout=PREFS_TIMEOUT_S,
+        )
+        add_redis_ms((_time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+        payload = resp.json()
+        if isinstance(payload, dict) and payload.get("error"):
+            raise RuntimeError(str(payload["error"]))
 
 
 def _get_store() -> _UpstashPrefsClient | Any | None:

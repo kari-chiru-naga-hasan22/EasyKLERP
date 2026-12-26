@@ -282,11 +282,11 @@ async def fetch_paginated_grid(
     """
     target_urls = extract_grid_page_urls(first_html, max_pages=max_pages)
     if target_urls:
-        sem = asyncio.Semaphore(6)
+        sem = asyncio.Semaphore(3)
 
         async def _fetch_page(u: str) -> Optional[str]:
             async with sem:
-                return await load_page(client, u) or await load_page(client, u)
+                return await load_page(client, u)
 
         fetched = await asyncio.gather(*[_fetch_page(u) for u in target_urls])
         pages = GridPages([first_html, *(p for p in fetched if p is not None)])

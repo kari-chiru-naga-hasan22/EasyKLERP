@@ -27,10 +27,12 @@ export const isTermModule = (mod: ModuleId): boolean => TERM_MODULES.includes(mo
 
 /** Extra data a page shows next to its main data. */
 export const COMPANION_MODULES: Record<NavRoute, ModuleId[]> = {
-  dashboard: ["timetable", "exams", "cgpa", "fees", "counselling"],
+  // Home renders immediately from /api/bootstrap (which already bundles attendance + timetable + profile_summary).
+  // Other tabs load strictly on demand when clicked so login never triggers a request storm.
+  dashboard: [],
   attendance: ["timetable"],
   timetable: ["attendance"],
-  cgpa: ["courses", "attendance"],
+  cgpa: [],
   courses: [],
   exams: [],
   fees: [],

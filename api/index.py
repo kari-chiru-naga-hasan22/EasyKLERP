@@ -15,6 +15,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
@@ -85,12 +86,21 @@ from api.analytics.store import (
     record_api_error,
     record_api_health,
 )
+from api.http_pool import close_all_pools, get_klerp_http
 from api.preferences import router as preferences_router
 from api.tg_alerts import router as telegram_router
+from api.timing import add_klerp_ms, format_server_timing, reset_timing, start_timing
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="EasyKLERP API", version="1.0.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    yield
+    await close_all_pools()
+
+
+app = FastAPI(title="EasyKLERP API", version="1.0.0", lifespan=_lifespan)
 
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
@@ -215,9 +225,10 @@ def _should_track_api_health(path: str) -> bool:
 
 @app.middleware("http")
 async def finish_api_request(request: Request, call_next):
-    """Save sign-in changes, close the ERP connections this request opened, and report timings."""
+    """Save sign-in changes, close any per-request ERP clients, and report zero-PII Server-Timing."""
     start = time.perf_counter()
     token = KLERP_LATENCY_MS_VAR.set(None)
+    timing_tokens = start_timing()
     try:
         response = await call_next(request)
     finally:
@@ -225,13 +236,15 @@ async def finish_api_request(request: Request, call_next):
         KLERP_LATENCY_MS_VAR.reset(token)
         for klerp_client in getattr(request.state, "klerp_clients", []):
             await klerp_client.close()
+        dur_ms = (time.perf_counter() - start) * 1000
+        st_value = format_server_timing(dur_ms)
+        reset_timing(timing_tokens)
     apply_queued_cookies(request, response)
-    dur_ms = round((time.perf_counter() - start) * 1000, 2)
     existing = response.headers.get("Server-Timing")
     if existing:
-        response.headers["Server-Timing"] = f"{existing}, app;dur={dur_ms}"
+        response.headers["Server-Timing"] = f"{existing}, {st_value}"
     else:
-        response.headers["Server-Timing"] = f"app;dur={dur_ms}"
+        response.headers["Server-Timing"] = st_value
     if lat_ms is not None:
         response.headers["X-KLERP-Latency-Ms"] = str(lat_ms)
 
@@ -359,15 +372,14 @@ async def health_klerp(force: int = Query(default=0)):
     t0 = time.perf_counter()
     status = "down"
     try:
-        async with httpx.AsyncClient(
-            follow_redirects=True,
-            timeout=httpx.Timeout(4.5, connect=4.0, read=4.5),
-            headers={"User-Agent": "EasyKLERP-HealthProbe/1.0"},
-        ) as hc:
-            res = await hc.head(_KLERP_PROBE_URL)
-            if res.status_code == 405:
-                res = await hc.get(_KLERP_PROBE_URL)
+        hc = get_klerp_http()
+        probe_timeout = httpx.Timeout(4.5, connect=4.0, read=4.5)
+        probe_headers = {"User-Agent": "EasyKLERP-HealthProbe/1.0"}
+        res = await hc.head(_KLERP_PROBE_URL, headers=probe_headers, timeout=probe_timeout)
+        if res.status_code == 405:
+            res = await hc.get(_KLERP_PROBE_URL, headers=probe_headers, timeout=probe_timeout)
         latency_ms = int((time.perf_counter() - t0) * 1000)
+        add_klerp_ms(latency_ms)
         if is_klerp_gateway_error(res.status_code, res.text if res.request.method == "GET" else ""):
             record_klerp_failure()
             status = "down"
