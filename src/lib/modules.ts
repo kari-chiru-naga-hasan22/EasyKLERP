@@ -32,7 +32,8 @@ export const COMPANION_MODULES: Record<NavRoute, ModuleId[]> = {
   dashboard: [],
   attendance: ["timetable"],
   timetable: ["attendance"],
-  cgpa: [],
+  // CGPA Planner needs registered course credits & internals from /api/courses (backed by 30d Redis credit cache).
+  cgpa: ["courses"],
   courses: [],
   exams: [],
   fees: [],

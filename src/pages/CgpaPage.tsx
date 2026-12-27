@@ -137,6 +137,8 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
   const [targetSemSgpa, setTargetSemSgpa] = useState<number>(8.5);
   const [defaultSplit, setDefaultSplit] = useState<"60/40" | "50/50">("60/40");
   const [manualGrades, setManualGrades] = useState<Record<string, KlGrade>>({});
+  // Tracks student-typed credit overrides so async handout credit hydration never overwrites manual edits.
+  const [manualCredits, setManualCredits] = useState<Record<string, number | null>>({});
   const [guideOpen, setGuideOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [capBreakdownOpen, setCapBreakdownOpen] = useState(false);
@@ -168,11 +170,16 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
       const prev = prevByCode.get(code);
       const officialCr =
         typeof c.credits === "number" && !Number.isNaN(c.credits) ? c.credits : null;
+      const hasManualCredit = Object.prototype.hasOwnProperty.call(manualCredits, code);
+      const resolvedCr = hasManualCredit
+        ? manualCredits[code]
+        : unlockCredits && prev && prev.credits !== null
+          ? prev.credits
+          : officialCr;
       list.push({
         course_code: c.course_code,
         course_name: c.course_name,
-        credits:
-          unlockCredits && prev && prev.credits !== null ? prev.credits : officialCr,
+        credits: resolvedCr,
         officialCredits: officialCr,
         grade: prev?.grade || "A+",
         isOfficial: officialCr !== null,
@@ -190,11 +197,16 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
         typeof official?.credits === "number" && !Number.isNaN(official.credits)
           ? official.credits
           : null;
+      const hasManualCredit = Object.prototype.hasOwnProperty.call(manualCredits, code);
+      const resolvedCr = hasManualCredit
+        ? manualCredits[code]
+        : unlockCredits && prev && prev.credits !== null
+          ? prev.credits
+          : officialCr;
       list.push({
         course_code: s.course_code,
         course_name: s.course_name,
-        credits:
-          unlockCredits && prev && prev.credits !== null ? prev.credits : officialCr,
+        credits: resolvedCr,
         officialCredits: officialCr,
         grade: prev?.grade || "A+",
         isOfficial: officialCr !== null,
@@ -218,7 +230,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
 
   useEffect(() => {
     setWhatIfCourses((prev) => buildOfficialWhatIfList(prev));
-  }, [activeSubjects, activeCourses, cgpa.courses, unlockCredits]);
+  }, [activeSubjects, activeCourses, cgpa.courses, unlockCredits, manualCredits]);
 
   const [newCourseCode, setNewCourseCode] = useState("");
   const [newCourseName, setNewCourseName] = useState("");
@@ -720,6 +732,7 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
               onClick={() => {
                 setUnlockCredits(false);
                 setManualGrades({});
+                setManualCredits({});
                 setWhatIfCourses(buildOfficialWhatIfList([]));
               }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-hairline bg-surface-2 px-3 py-2 min-h-[44px] sm:min-h-0 sm:py-1.5 tabular-nums text-xs sm:text-xs text-ink-secondary hover:text-ink-primary"
@@ -1154,9 +1167,17 @@ const CgpaContent: React.FC<Omit<CgpaPageProps, "loading" | "cgpa"> & { cgpa: Cg
                                 step={0.5}
                                 value={wc.credits ?? ""}
                                 placeholder="—"
+                                title={
+                                  wc.credits === null && !wc.isCustom
+                                    ? "Handout not uploaded on KL ERP yet — enter credits manually"
+                                    : "Credits"
+                                }
                                 onChange={(e) => {
                                   const raw = e.target.value;
                                   const val = raw === "" ? null : Math.max(0, Number(raw) || 0);
+                                  if (!wc.isCustom) {
+                                    setManualCredits((prev) => ({ ...prev, [code]: val }));
+                                  }
                                   setWhatIfCourses((prev) =>
                                     prev.map((item, i) => (i === idx ? { ...item, credits: val } : item))
                                   );

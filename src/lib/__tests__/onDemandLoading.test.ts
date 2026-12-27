@@ -6,8 +6,8 @@ describe("dashboard on-demand loading", () => {
     expect(COMPANION_MODULES.dashboard).toEqual([]);
   });
 
-  it("does not eagerly scrape courses or attendance on cgpa tab", () => {
-    expect(COMPANION_MODULES.cgpa).toEqual([]);
+  it("hydrates registered course credits and internals on cgpa tab only", () => {
+    expect(COMPANION_MODULES.cgpa).toEqual(["courses"]);
   });
 
   it("keeps all other tabs strictly on-demand with no extra scrapes", () => {

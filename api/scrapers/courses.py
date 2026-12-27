@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import math
+import os
 import re
 import time
 from typing import Any
@@ -10,8 +12,22 @@ from urllib.parse import urljoin
 
 from fastapi import HTTPException
 
+from api.auth import is_login_page
+from api.http_pool import get_redis_http
 from api.term_detector import resolve_term_ids
-from api.timing import add_parse_ms
+from api.timing import add_parse_ms, add_redis_ms
+
+
+def get_redis_credentials() -> tuple[str, str]:
+    url = (
+        os.getenv("UPSTASH_REDIS_REST_URL", "").strip()
+        or os.getenv("KV_REST_API_URL", "").strip()
+    ).rstrip("/")
+    token = (
+        os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+        or os.getenv("KV_REST_API_TOKEN", "").strip()
+    )
+    return url, token
 
 from . import (
     COURSE_NAMES,
@@ -56,6 +72,192 @@ def parse_exact_credits(value: Any) -> float | None:
     if not m:
         return None
     return float(m.group(1))
+
+
+_CREDIT_LABEL_RE = re.compile(
+    r"^(?:total\s+|course\s+)?credits?\.?$|^cr\.?$",
+    re.IGNORECASE,
+)
+_LTPS_VALUES_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*[-–/:\s]\s*(\d+(?:\.\d+)?)\s*[-–/:\s]\s*(\d+(?:\.\d+)?)(?:\s*[-–/:\s]\s*(\d+(?:\.\d+)?))?\s*$")
+
+CREDIT_CACHE_PREFIX = "easyklerp:course_credits:v1"
+CREDIT_CACHE_TTL_S = 2_592_000  # 30 days for confirmed numeric credits
+CREDIT_NEG_CACHE_TTL_S = 1_200  # 20 minutes when handout is not uploaded yet
+CREDIT_REDIS_TIMEOUT_S = 1.5
+
+
+def _valid_handout_credit(val: float | None) -> float | None:
+    """Accept 0.0 (non-GPA) or sane half/whole credits in 0.5..10.0."""
+    if val is None or math.isnan(val):
+        return None
+    if val == 0.0:
+        return 0.0
+    if 0.5 <= val <= 10.0:
+        return round(val * 2) / 2 if abs(val * 2 - round(val * 2)) < 0.01 else round(val, 2)
+    return None
+
+
+def _credits_from_ltps(raw_ltps: str) -> float | None:
+    """KL University standard fallback: L + T + P/2 + S/4 when explicit Credits is blank."""
+    m = _LTPS_VALUES_RE.match(clean_text(raw_ltps))
+    if not m:
+        return None
+    l_val = float(m.group(1))
+    t_val = float(m.group(2))
+    p_val = float(m.group(3))
+    s_val = float(m.group(4) or 0.0)
+    total = l_val + t_val + p_val * 0.5 + s_val * 0.25
+    return _valid_handout_credit(round(total, 2))
+
+
+def extract_handout_credits(html: str) -> tuple[float | None, str]:
+    """
+    Resilient lxml extractor for KL ERP course handout credits.
+    Returns (credits, reason) where reason is one of:
+    'ok', 'ltps_fallback', 'redirect_to_login', 'handout_not_uploaded', 'parse_miss'.
+    """
+    if not html or not html.strip():
+        return None, "handout_not_uploaded"
+    if is_login_page(html, ""):
+        return None, "redirect_to_login"
+    low_html = html.lower()
+    if "no handout" in low_html or "handout not uploaded" in low_html or "not yet uploaded" in low_html:
+        return None, "handout_not_uploaded"
+
+    soup = make_soup(html)
+    ltps_raw = ""
+
+    # Scan both 2-cell (key/val) and 4-cell (key/val/key/val) rows across all tables.
+    for tr in soup.find_all("tr"):
+        cells = tr.find_all(["th", "td"])
+        if len(cells) < 2:
+            continue
+        pairs: list[tuple[str, str]] = []
+        if len(cells) == 2:
+            pairs.append((clean_text(cells[0].get_text()), clean_text(cells[1].get_text())))
+        else:
+            for i in range(0, len(cells) - 1, 2):
+                pairs.append((clean_text(cells[i].get_text()), clean_text(cells[i + 1].get_text())))
+        for raw_k, raw_v in pairs:
+            key = raw_k.rstrip(" :.-").strip()
+            val = raw_v.lstrip(" :").strip()
+            if not key:
+                continue
+            key_low = key.lower()
+            if _CREDIT_LABEL_RE.match(key) or ("credit" in key_low and "course" in key_low):
+                parsed = _valid_handout_credit(parse_exact_credits(val))
+                if parsed is not None:
+                    return parsed, "ok"
+            if ("l-t-p-s" in key_low or "l-t-p" in key_low or key_low == "ltps") and val and not ltps_raw:
+                ltps_raw = val
+
+    if ltps_raw:
+        derived = _credits_from_ltps(ltps_raw)
+        if derived is not None:
+            return derived, "ltps_fallback"
+
+    return None, "parse_miss"
+
+
+def _credit_redis_key(year_id: str, sem_id: str, course_code: str) -> str:
+    return f"{CREDIT_CACHE_PREFIX}:{year_id.strip()}:{sem_id.strip()}:{course_code.strip().upper()}"
+
+
+async def _batch_read_cached_credits(
+    year_id: str, sem_id: str, course_codes: list[str]
+) -> dict[str, tuple[float | None, bool]]:
+    """
+    Single Upstash /pipeline MGET call for all course codes in a semester.
+    Returns {CODE: (credits_or_none, is_hit)}.
+    Zero PII: keys contain only (year_id, sem_id, course_code).
+    """
+    if not course_codes:
+        return {}
+    url, token = get_redis_credentials()
+    if not url or not token:
+        return {}
+
+    keys = [_credit_redis_key(year_id, sem_id, code) for code in course_codes]
+    t0 = time.perf_counter()
+    try:
+        resp = await get_redis_http().post(
+            f"{url}/pipeline",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json=[["MGET", *keys]],
+            timeout=CREDIT_REDIS_TIMEOUT_S,
+        )
+        add_redis_ms((time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+        data = resp.json()
+        raw_values = data[0].get("result") if isinstance(data, list) and data and isinstance(data[0], dict) else None
+        if not isinstance(raw_values, list):
+            return {}
+        out: dict[str, tuple[float | None, bool]] = {}
+        for code, raw in zip(course_codes, raw_values):
+            if raw is None:
+                continue
+            try:
+                parsed = json.loads(raw) if isinstance(raw, str) else raw
+                if isinstance(parsed, dict) and parsed.get("miss") is True:
+                    out[code.upper()] = (None, True)
+                elif isinstance(parsed, dict) and "credits" in parsed:
+                    val = _valid_handout_credit(parse_exact_credits(parsed["credits"]))
+                    if val is not None:
+                        out[code.upper()] = (val, True)
+            except Exception:
+                continue
+        return out
+    except Exception as exc:
+        logger.debug("course credits redis mget skipped: %s", type(exc).__name__)
+        return {}
+
+
+async def _batch_write_cached_credits(
+    year_id: str,
+    sem_id: str,
+    found: dict[str, float],
+    misses: list[str],
+) -> None:
+    """
+    Batch-write confirmed credits (30-day TTL) and missing handouts (20-min negative TTL).
+    Zero PII: stores only {credits} or {miss: true}.
+    """
+    if not found and not misses:
+        return
+    url, token = get_redis_credentials()
+    if not url or not token:
+        return
+
+    cmds: list[list[Any]] = []
+    for code, credits in found.items():
+        cmds.append([
+            "SET",
+            _credit_redis_key(year_id, sem_id, code),
+            json.dumps({"credits": credits}, separators=(",", ":")),
+            "EX",
+            CREDIT_CACHE_TTL_S,
+        ])
+    for code in misses:
+        cmds.append([
+            "SET",
+            _credit_redis_key(year_id, sem_id, code),
+            json.dumps({"miss": True}, separators=(",", ":")),
+            "EX",
+            CREDIT_NEG_CACHE_TTL_S,
+        ])
+
+    t0 = time.perf_counter()
+    try:
+        resp = await get_redis_http().post(
+            f"{url}/pipeline",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json=cmds,
+            timeout=CREDIT_REDIS_TIMEOUT_S,
+        )
+        add_redis_ms((time.perf_counter() - t0) * 1000)
+        resp.raise_for_status()
+    except Exception as exc:
+        logger.debug("course credits redis write skipped: %s", type(exc).__name__)
 
 
 _NOT_QUESTION_COLUMNS = {
@@ -604,8 +806,15 @@ async def fetch_courses_and_internals(
                         (course["course_code"], label, urljoin(f"{KLERP_BASE_URL}/", a["href"]))
                     )
 
+    # Batch-read global zero-PII course credits cache in Upstash Redis BEFORE touching KL ERP handouts
+    codes_needing_credits = [c["course_code"] for c in courses_map.values() if c["credits"] is None]
+    redis_credit_hits = await _batch_read_cached_credits(year_id, sem_id, codes_needing_credits)
+    for code, (cached_cr, _is_hit) in redis_credit_hits.items():
+        if cached_cr is not None and code in courses_map and courses_map[code]["credits"] is None:
+            courses_map[code]["credits"] = cached_cr
+
     # Bounded concurrency avoids piling up behind KL ERP's PHP session lock.
-    sem = asyncio.Semaphore(3)
+    sem = asyncio.Semaphore(2)
 
     async def _load(url: str) -> str | None:
         async with sem:
@@ -618,6 +827,9 @@ async def fetch_courses_and_internals(
         hit = _get_cached_handout_meta(c["handout_url"])
         if hit is not None:
             cached_handout_hits.append((c, hit[0], hit[1]))
+        elif c["credits"] is not None and c["course_code"] in redis_credit_hits:
+            # Credits already resolved from global Redis cache; skip re-fetching handout just for credits
+            continue
         else:
             uncached_handouts.append(c)
 
@@ -628,6 +840,8 @@ async def fetch_courses_and_internals(
     partial = partial or None in component_pages or None in handout_pages
 
     tp0 = time.perf_counter()
+    new_credits_to_cache: dict[str, float] = {}
+    credit_misses_to_cache: list[str] = []
 
     def _parse_all() -> None:
         for (code, label, _), html in zip(component_links, component_pages):
@@ -644,17 +858,32 @@ async def fetch_courses_and_internals(
 
         for course, html in zip(uncached_handouts, handout_pages):
             if html is None:
+                logger.info("course_credit_miss code=%s reason=handout_not_uploaded", course["course_code"])
+                credit_misses_to_cache.append(course["course_code"])
                 continue
-            parsed_credits = parse_exact_credits(parse_handout_content(html)["credits"])
+            parsed_credits, credit_reason = extract_handout_credits(html)
             plan = parse_handout_evaluation_plan(html)
             _set_cached_handout_meta(course["handout_url"], parsed_credits, plan)
             if course["credits"] is None:
-                course["credits"] = parsed_credits
+                if parsed_credits is not None:
+                    course["credits"] = parsed_credits
+                    new_credits_to_cache[course["course_code"]] = parsed_credits
+                else:
+                    logger.info("course_credit_miss code=%s reason=%s", course["course_code"], credit_reason)
+                    if credit_reason != "redirect_to_login":
+                        credit_misses_to_cache.append(course["course_code"])
             if plan["components"]:
                 course["evaluation_plan"] = plan
 
     await asyncio.to_thread(_parse_all)
     add_parse_ms((time.perf_counter() - tp0) * 1000)
+
+    # Record any credits found directly in the registration table too (zero extra KL ERP calls)
+    for c in courses_map.values():
+        if c["credits"] is not None and c["course_code"] not in redis_credit_hits:
+            new_credits_to_cache.setdefault(c["course_code"], float(c["credits"]))
+
+    await _batch_write_cached_credits(year_id, sem_id, new_credits_to_cache, credit_misses_to_cache)
 
     for course in courses_map.values():
         components = course["components"]
