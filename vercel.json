@@ -5,8 +5,8 @@
       "maxDuration": 60,
       "excludeFiles": "{node_modules/**,src/**,tests/**,dist/**,public/**,.pytest_cache/**,scripts/**,docs/**}"
     },
-    "api/t.ts": {
-      "maxDuration": 5
+    "api/lite.ts": {
+      "maxDuration": 10
     }
   },
   "crons": [{ "path": "/api/cron/erp-alerts", "schedule": "0 15 * * *" }],
@@ -40,7 +40,13 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/t", "destination": "/api/t.ts" },
+    { "source": "/api/t", "destination": "/api/lite.ts" },
+    { "source": "/api/health", "destination": "/api/lite.ts" },
+    { "source": "/api/health/klerp", "destination": "/api/lite.ts" },
+    { "source": "/api/auth/status", "destination": "/api/lite.ts" },
+    { "source": "/api/auth/saved-creds", "destination": "/api/lite.ts" },
+    { "source": "/api/telegram/status", "destination": "/api/lite.ts" },
+    { "source": "/api/preferences/avatar", "destination": "/api/lite.ts" },
     { "source": "/api/(.*)", "destination": "/api/index.py" },
     { "source": "/((?!api/|assets/|_vercel/).*)", "destination": "/index.html" }
   ]

@@ -85,9 +85,9 @@ export const TTL = {
   PAST_TERM: 24 * 60 * 60 * 1000,              // 24 hours (late attendance posts and revaluation still change old terms)
   PROFILE_OR_CATALOG: 7 * 24 * 60 * 60 * 1000, // 7 days (student profile rarely changes)
   CATALOG: 24 * 60 * 60 * 1000,                // 24 hours
-  COURSES: 3 * 60 * 60 * 1000,                 // 3 hours (handouts & internals rarely change minute-to-minute)
-  STANDARD_MODULE: 30 * 60 * 1000,              // 30 minutes
-  CURRENT_TERM_FAST: 10 * 60 * 1000,            // 10 minutes (attendance, timetable)
+  COURSES: 12 * 60 * 60 * 1000,                // 12 hours (handouts & internals rarely change; manual Refresh bypasses)
+  STANDARD_MODULE: 6 * 60 * 60 * 1000,         // 6 hours
+  CURRENT_TERM_FAST: 20 * 60 * 1000,           // 20 minutes (attendance, timetable)
 } as const;
 
 export function getModuleTTL(moduleName: string, isPastTerm = false): number {

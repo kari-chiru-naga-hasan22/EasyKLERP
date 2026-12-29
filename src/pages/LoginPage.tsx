@@ -77,18 +77,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
   };
 
   useEffect(() => {
-    void loadCaptcha();
     api.healthKlerp().then((res) => setErpSlow(Boolean(res && res.status !== "ok"))).catch(() => {});
     api.status().then((res) => setRemembered(res.remembered_username || null)).catch(() => {});
-    api
-      .getSavedCreds()
-      .then((res) => setTerminalUser(res.available ? res.username : null))
-      .catch(() => {});
+    if (!import.meta.env.PROD) {
+      api
+        .getSavedCreds()
+        .then((res) => setTerminalUser(res.available ? res.username : null))
+        .catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Coming back to a tab that was open for long: get a fresh picture before anyone types the old one
+  // Strictly lazy: only fetch CAPTCHA image when manual entry is actually needed.
   useEffect(() => {
+    if (readCaptcha && !captchaImg && !loadingCaptcha) {
+      void loadCaptcha();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readCaptcha]);
+
+  // Coming back to a tab that was open for long (manual CAPTCHA mode only): refresh if expired.
+  useEffect(() => {
+    if (!readCaptcha) return;
     const refreshOld = () => {
       const old = pictureAt.current > 0 && Date.now() - pictureAt.current > PICTURE_LASTS_MS;
       if (document.visibilityState === "visible" && old && !submitting) void loadCaptcha();
@@ -99,7 +109,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onSuccess, sessionExpired 
       document.removeEventListener("visibilitychange", refreshOld);
       window.removeEventListener("focus", refreshOld);
     };
-  }, [submitting]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readCaptcha, submitting]);
 
   const signIn = async (payload: Parameters<typeof api.login>[0], name: string, keepSignedIn: boolean) => {
     setSubmitting(true);

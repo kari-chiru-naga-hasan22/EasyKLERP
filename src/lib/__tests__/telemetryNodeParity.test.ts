@@ -5,7 +5,7 @@ import handler, {
   normalizeMode,
   normalizePage,
   sanitizeTrail,
-} from "../../../api/t";
+} from "../../../api/_telemetry";
 
 describe("api/t.ts parity with Python analytics", () => {
   it("computes the exact same 4-char HMAC-SHA256 tag as Python derive_student_key", () => {

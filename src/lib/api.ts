@@ -153,7 +153,13 @@ function endInFlight(): void {
   }
 }
 
+let _klerpProbeCache: { data: KlerpProbeResult; fetchedAt: number } | null = null;
+const KLERP_PROBE_CLIENT_TTL_MS = 60_000;
+
 export async function probeKlerpHealth(force = false): Promise<KlerpProbeResult | null> {
+  if (!force && _klerpProbeCache && Date.now() - _klerpProbeCache.fetchedAt < KLERP_PROBE_CLIENT_TTL_MS) {
+    return _klerpProbeCache.data;
+  }
   const controller = new AbortController();
   const tid = setTimeout(() => controller.abort(), 4000);
   try {
@@ -163,6 +169,7 @@ export async function probeKlerpHealth(force = false): Promise<KlerpProbeResult 
     });
     if (!res.ok) return null;
     const data = (await res.json()) as KlerpProbeResult;
+    _klerpProbeCache = { data, fetchedAt: Date.now() };
     if (data?.status === "down") {
       emitErpHealth({ status: "down", latencyMs: data.latency_ms, retryAfterS: data.retry_after_s });
     } else if (data?.status === "slow") {
@@ -354,7 +361,9 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
 export const api = {
   healthKlerp: (force = false) => probeKlerpHealth(force),
   getSavedCreds: () =>
-    fetchJson<{ available: boolean; username: string | null }>("/api/auth/saved-creds"),
+    import.meta.env.PROD
+      ? Promise.resolve({ available: false, username: null })
+      : fetchJson<{ available: boolean; username: string | null }>("/api/auth/saved-creds"),
 
   initAuth: () =>
     fetchJson<{ captcha_image: string; ocr_available: boolean }>("/api/auth/init"),
