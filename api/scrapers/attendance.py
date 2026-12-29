@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from api.auth import page_error
 from api.term_detector import resolve_term_ids
 
+from .crt import detect_crt_menu
 from . import (
     COURSE_NAMES,
     FALLBACK_ACADEMIC_YEARS,
@@ -295,11 +296,17 @@ async def fetch_attendance(
     parsed = parse_attendance_table(post_res.text)
 
     # Always ensure valid dropdown options are attached
+    has_crt_menu, crt_path = detect_crt_menu(form_html)
+    if not has_crt_menu:
+        has_crt_menu, crt_path = detect_crt_menu(post_res.text)
     parsed["options"] = {
         "academic_years": year_options,
         "semesters": sem_options,
     }
     parsed["term"] = {"year_id": target_year, "sem_id": target_sem}
+    parsed["has_crt_menu"] = has_crt_menu
+    if has_crt_menu and crt_path:
+        parsed["crt_attendance_path"] = crt_path
     return parsed
 
 

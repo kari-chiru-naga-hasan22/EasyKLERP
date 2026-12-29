@@ -76,6 +76,35 @@ export interface AttendanceResponse {
   partial?: boolean;
   subjects: AttendanceSubject[];
   options: TermOptionsBundle;
+  has_crt_menu?: boolean;
+  crt_attendance_path?: string;
+}
+
+export type CrtDayPattern = "clean" | "full_day_absent" | "late_arrival" | "walkout";
+export type CrtRemovalRisk = "none" | "low" | "high";
+
+export interface CrtAttendanceDay {
+  day_number: number;
+  morning: ("P" | "A")[];
+  afternoon: ("P" | "A")[];
+  pattern: CrtDayPattern;
+  removal_risk: CrtRemovalRisk;
+  in_progress: boolean;
+}
+
+export interface CrtAttendanceResponse {
+  synced_at?: string;
+  registered: boolean;
+  unchanged?: boolean;
+  present_hours?: number;
+  absent_hours?: number;
+  total_hours?: number;
+  percentage?: number;
+  total_days?: number;
+  walkout_days?: number;
+  low_risk_absent_days?: number;
+  overall_removal_risk?: "low" | "high";
+  days?: CrtAttendanceDay[];
 }
 
 export interface TodayHourStatus {
@@ -497,7 +526,12 @@ export interface BootstrapResponse {
   profile_summary: ProfileSummary;
   defaults: TermDefaults;
   options: TermOptionsBundle;
-  attendance: { subjects: AttendanceSubject[]; options: TermOptionsBundle };
+  attendance: {
+    subjects: AttendanceSubject[];
+    options: TermOptionsBundle;
+    has_crt_menu?: boolean;
+    crt_attendance_path?: string;
+  };
   timetable: { weekly: Record<string, TimetableSlot[]>; today_day: string; today: TimetableSlot[] };
 }
 

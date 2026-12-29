@@ -88,7 +88,15 @@ export const TTL = {
   COURSES: 12 * 60 * 60 * 1000,                // 12 hours (handouts & internals rarely change; manual Refresh bypasses)
   STANDARD_MODULE: 6 * 60 * 60 * 1000,         // 6 hours
   CURRENT_TERM_FAST: 20 * 60 * 1000,           // 20 minutes (attendance, timetable)
+  CRT_ACTIVE_DAY: 30 * 60 * 1000,              // 30 minutes on detected CRT days
+  CRT_OFF_DAY: 24 * 60 * 60 * 1000,            // 24 hours on non-CRT days
+  CRT_UNREGISTERED: 7 * 24 * 60 * 60 * 1000,   // 7 days for non-CRT students
 } as const;
+
+export function getCrtCacheTtlMs(registered: boolean, isCrtToday: boolean): number {
+  if (!registered) return TTL.CRT_UNREGISTERED;
+  return isCrtToday ? TTL.CRT_ACTIVE_DAY : TTL.CRT_OFF_DAY;
+}
 
 export function getModuleTTL(moduleName: string, isPastTerm = false): number {
   if (isPastTerm) {
@@ -185,6 +193,7 @@ function clearStudentKeys(area: "localStorage" | "sessionStorage"): void {
           k.startsWith("easyklerp_att_last_diff") ||
           k.startsWith("easyklerp_cgpa_marks") ||
           k.startsWith("easyklerp_safe_streak") ||
+          k.startsWith("easyklerp_crt_cluster:") ||
           k === LAST_UID_KEY)
       ) {
         keys.push(k);

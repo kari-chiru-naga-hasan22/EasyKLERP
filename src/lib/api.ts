@@ -28,6 +28,7 @@ import type {
   ConsolidateMarks,
   CounsellingResponse,
   CoursesResponse,
+  CrtAttendanceResponse,
   ExamsResponse,
   FeeCatalogResponse,
   FeesResponse,
@@ -437,6 +438,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ date, components }),
     });
+  },
+
+  crtAttendance: async (
+    demo: boolean,
+    opts?: { knownCount?: number; crtPath?: string; refresh?: boolean }
+  ): Promise<CrtAttendanceResponse> => {
+    if (demo) {
+      return { registered: false };
+    }
+    const params = new URLSearchParams();
+    if (typeof opts?.knownCount === "number" && opts.knownCount > 0 && !opts.refresh) {
+      params.set("known_count", String(opts.knownCount));
+    }
+    if (opts?.crtPath) params.set("crt_path", opts.crtPath);
+    if (opts?.refresh) params.set("refresh", "true");
+    const qs = params.toString();
+    return fetchJson<CrtAttendanceResponse>(qs ? `/api/crt/attendance?${qs}` : "/api/crt/attendance");
   },
 
   courses: async (demo: boolean, yearId: string, semId: string, refresh = false): Promise<CoursesResponse> => {

@@ -22,6 +22,8 @@ import {
   clearAllCache,
   dataStore,
   formatRelativeTime,
+  getCrtCacheTtlMs,
+  isCacheFresh,
   LAST_UID_KEY,
   readCache,
   setActiveCacheUser,
@@ -50,6 +52,7 @@ import {
   fetchModule,
   StaleSessionError,
 } from "@/lib/queryManager";
+import { detectCrtSchedule, isCrtDay, readManualCrtCluster } from "@/lib/crtSchedule";
 import { withTimetableSubjects } from "@/lib/registeredSubjects";
 import { setActiveAvatarScope } from "@/lib/anilistAvatars";
 import { sendTelemetryBeacon, type TelemetryMode } from "@/lib/telemetry";
@@ -75,6 +78,7 @@ import type {
   CounsellingResponse,
   CourseItem,
   CoursesResponse,
+  CrtAttendanceResponse,
   ExamsResponse,
   FeeCatalogResponse,
   FeesResponse,
@@ -172,6 +176,9 @@ export const App: React.FC = () => {
   const [counselling, setCounselling] = useState<CounsellingResponse | null>(null);
   const [hallticket, setHallticket] = useState<HallticketResponse | null>(null);
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
+  const [crtAttendance, setCrtAttendance] = useState<CrtAttendanceResponse | null>(null);
+  const [hasCrtMenu, setHasCrtMenu] = useState<boolean>(false);
+  const [crtAttendancePath, setCrtAttendancePath] = useState<string>("");
 
   const [lastSynced, setLastSynced] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -423,6 +430,8 @@ export const App: React.FC = () => {
     switch (mod) {
       case "attendance":
         setSubjects(data.subjects || []);
+        if (typeof data.has_crt_menu === "boolean") setHasCrtMenu(data.has_crt_menu);
+        if (data.crt_attendance_path) setCrtAttendancePath(data.crt_attendance_path);
         break;
       case "courses":
         setCourses(data);
@@ -472,6 +481,9 @@ export const App: React.FC = () => {
     setCgpa(null);
     setCounselling(null);
     setLibrary(null);
+    setCrtAttendance(null);
+    setHasCrtMenu(false);
+    setCrtAttendancePath("");
   }, [clearTermData]);
 
   const showSavedData = useCallback(
@@ -585,6 +597,12 @@ export const App: React.FC = () => {
         setFallbackNotice(data.fallback_notice || null);
         showSavedData(["courses", "exams", "hallticket", "cgpa", "fees", "counselling"], isDemo);
         setSubjects(data.attendance?.subjects || []);
+        if (typeof data.attendance?.has_crt_menu === "boolean") {
+          setHasCrtMenu(data.attendance.has_crt_menu);
+        }
+        if (data.attendance?.crt_attendance_path) {
+          setCrtAttendancePath(data.attendance.crt_attendance_path);
+        }
         setTimetable({ ...data.timetable, synced_at: data.synced_at || savedAt });
         setLastSynced(data.synced_at || savedAt);
       }
@@ -786,7 +804,69 @@ export const App: React.FC = () => {
     void loadRouteData(next);
   };
 
-  const handleRefresh = () => void loadRouteData(route, { force: true });
+  const loadCrtAttendance = useCallback(
+    async (force = false) => {
+      if (!authenticated || demoMode || !hasCrtMenu) return;
+      const cacheKey = "live:crt_attendance_v1";
+      const cached = readCache<CrtAttendanceResponse>(cacheKey);
+      if (cached && cached.data?.registered === true) {
+        setCrtAttendance(cached.data);
+      }
+
+      const schedule = detectCrtSchedule(timetable?.weekly, readManualCrtCluster(activeUid));
+      const crtToday = isCrtDay(schedule, todayIso);
+      const ttl = getCrtCacheTtlMs(Boolean(cached?.data?.registered), crtToday);
+      if (!force && cached && isCacheFresh(cached, ttl)) {
+        return;
+      }
+
+      const knownCount =
+        !force && cached?.data?.registered === true && typeof cached.data.total_hours === "number"
+          ? cached.data.total_hours
+          : undefined;
+      try {
+        const res = await dedupInFlight(
+          cacheKey,
+          () =>
+            api.crtAttendance(false, {
+              knownCount,
+              crtPath: crtAttendancePath || undefined,
+              refresh: force,
+            }),
+          force
+        );
+        if (res.registered === false) {
+          writeCache(cacheKey, { registered: false });
+          setCrtAttendance({ registered: false });
+          return;
+        }
+        if (res.unchanged && cached?.data?.registered === true) {
+          writeCache(cacheKey, cached.data);
+          setCrtAttendance(cached.data);
+          return;
+        }
+        writeCache(cacheKey, res);
+        setCrtAttendance(res);
+      } catch {
+        // Non-blocking: Attendance page keeps working even if CRT page is slow
+      }
+    },
+    [authenticated, demoMode, hasCrtMenu, timetable?.weekly, activeUid, todayIso, crtAttendancePath]
+  );
+
+  // Only fetch CRT when the student opens the Attendance tab and has the CRT sidebar link
+  useEffect(() => {
+    if (route === "attendance" && authenticated && !demoMode && hasCrtMenu) {
+      void loadCrtAttendance(false);
+    }
+  }, [route, authenticated, demoMode, hasCrtMenu, loadCrtAttendance]);
+
+  const handleRefresh = () => {
+    if (route === "attendance" && hasCrtMenu && !demoMode) {
+      void loadCrtAttendance(true);
+    }
+    void loadRouteData(route, { force: true });
+  };
 
   const handleTermChange = (nextYear: string, nextSem: string) => {
     const next: Term = { yearId: nextYear, semId: nextSem };
@@ -1101,6 +1181,8 @@ export const App: React.FC = () => {
                 onSwitchToPrevTerm={handleSwitchToPrevTerm}
                 prevTermLabel={prevTerm?.label}
                 attendanceDiff={attendanceDiff}
+                crtAttendance={crtAttendance}
+                userKey={activeUid}
               />
             )}
             {route === "courses" && (

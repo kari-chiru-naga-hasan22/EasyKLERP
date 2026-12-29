@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ChevronDown, Minus, Plus } from "lucide-react";
 import { AcademicCalendarModal } from "@/components/AcademicCalendarModal";
 import { CalculatorGuideModal } from "@/components/CalculatorGuideModal";
+import { CrtAttendanceStrip } from "@/components/CrtAttendanceStrip";
 import { EmptyTermCard } from "@/components/EmptyTermCard";
 import { SkipChips } from "@/components/SkipChips";
 import { SubjectSemPlanner } from "@/components/SubjectSemPlanner";
@@ -14,7 +15,15 @@ import { withTimetableSubjects } from "@/lib/registeredSubjects";
 import { deriveDynamicSemesterBoundaries } from "@/lib/semesterEngine";
 import { forecastSemesterAttendance } from "@/lib/semesterForecast";
 import { classTypeName, plural, readableName, shortDate } from "@/lib/text";
-import type { AttendanceSubject, BunkRecovery, TcbrMode, TermDefaults, TimetableResponse } from "@/lib/types";
+import {
+  detectCrtSchedule,
+  isCrtDay,
+  readManualCrtCluster,
+  saveManualCrtCluster,
+  type CrtCluster,
+} from "@/lib/crtSchedule";
+import { useIstToday } from "@/hooks/useIstToday";
+import type { AttendanceSubject, BunkRecovery, CrtAttendanceResponse, TcbrMode, TermDefaults, TimetableResponse } from "@/lib/types";
 
 interface AttendancePageProps {
   subjects: AttendanceSubject[];
@@ -27,6 +36,8 @@ interface AttendancePageProps {
   onSwitchToPrevTerm?: () => void;
   prevTermLabel?: string;
   attendanceDiff?: AttendanceDiffRecord | null;
+  crtAttendance?: CrtAttendanceResponse | null;
+  userKey?: string;
 }
 
 const MODES: { id: TcbrMode; label: string }[] = [
@@ -61,7 +72,25 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   onSwitchToPrevTerm,
   prevTermLabel,
   attendanceDiff,
+  crtAttendance,
+  userKey = "",
 }) => {
+  const todayIso = useIstToday();
+  const [manualCrtCluster, setManualCrtCluster] = useState<CrtCluster | null>(() =>
+    readManualCrtCluster(userKey)
+  );
+  useEffect(() => {
+    setManualCrtCluster(readManualCrtCluster(userKey));
+  }, [userKey]);
+  const crtSchedule = useMemo(
+    () => detectCrtSchedule(timetable?.weekly, manualCrtCluster),
+    [timetable?.weekly, manualCrtCluster]
+  );
+  const crtIsToday = useMemo(() => isCrtDay(crtSchedule, todayIso), [crtSchedule, todayIso]);
+  const handleSelectCrtCluster = (cluster: CrtCluster) => {
+    saveManualCrtCluster(userKey, cluster);
+    setManualCrtCluster(cluster);
+  };
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [simDeltas, setSimDeltas] = useState<
     Record<string, Record<string, { attend: number; skip: number }>>
@@ -204,6 +233,15 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
         />
       ) : (
         <>
+          {crtAttendance?.registered === true && (
+            <CrtAttendanceStrip
+              crt={crtAttendance}
+              schedule={crtSchedule}
+              isCrtToday={crtIsToday}
+              onSelectCluster={handleSelectCrtCluster}
+            />
+          )}
+
           <div className="space-y-1.5">
             <Segmented label="TCBR mode" value={tcbrMode} options={MODES} onChange={onModeChange} />
             <p className="text-sm tabular-nums text-ink-secondary">

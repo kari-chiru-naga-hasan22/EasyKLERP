@@ -55,6 +55,7 @@ from api.scrapers.attendance import (
 from api.scrapers.cgpa import fetch_cgpa
 from api.scrapers.counselling import fetch_counselling
 from api.scrapers.courses import fetch_courses_and_internals, fetch_handout_content
+from api.scrapers.crt import fetch_crt_attendance
 from api.scrapers.exams import (
     fetch_exams_bundle,
     fetch_qp_components,
@@ -709,6 +710,34 @@ async def api_attendance_today_status(
         "checked_at": ist_now().isoformat(timespec="seconds"),
         "statuses": statuses,
     }
+
+
+@app.get("/api/crt/attendance")
+async def api_crt_attendance(
+    request: Request,
+    response: Response,
+    known_count: int | None = Query(default=None, ge=0),
+    crt_path: str = Query(default=""),
+    refresh: bool = Query(default=False),
+):
+    """
+    Lazy CRT -> Attendance endpoint (never called on login or bootstrap).
+    Supports ?known_count=<int> for 1-request unchanged checks.
+    Never exposes raw Crsattdataiid integers in the response.
+    """
+    client = KLERPClient(request, response)
+    if not refresh and known_count is not None:
+        return {
+            "synced_at": _now_iso(),
+            **(await fetch_crt_attendance(client, crt_path=crt_path, known_count=known_count)),
+        }
+    return await _saved_or_new(
+        client,
+        "crt:attendance",
+        1800.0,
+        refresh,
+        lambda: fetch_crt_attendance(client, crt_path=crt_path, known_count=None),
+    )
 
 
 @app.get("/api/courses")
