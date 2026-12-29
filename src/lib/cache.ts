@@ -205,6 +205,7 @@ function clearStudentKeys(area: "localStorage" | "sessionStorage"): void {
           k.startsWith("easyklerp_cgpa_marks") ||
           k.startsWith("easyklerp_safe_streak") ||
           k.startsWith("easyklerp_crt_cluster:") ||
+          k.startsWith("easyklerp_feedback_submitted_v1:") ||
           k === LAST_UID_KEY)
       ) {
         keys.push(k);

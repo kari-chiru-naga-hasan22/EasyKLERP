@@ -1257,6 +1257,7 @@ export const App: React.FC = () => {
                 pending={feedbackPending}
                 loading={moduleLoading}
                 isDemo={demoMode}
+                userKey={activeUid}
                 onSubmitted={(_savedItemId, remainingCourses) => {
                   const nextPending: FeedbackPendingResponse = {
                     synced_at: new Date().toISOString(),

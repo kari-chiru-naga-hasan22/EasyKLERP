@@ -3,10 +3,17 @@ import { CheckCircle2, ClipboardCheck } from "lucide-react";
 import { FeedbackFormModal } from "@/components/FeedbackFormModal";
 import { Empty, Meter, Notice, PageTitle, Panel } from "@/components/ui";
 import { api } from "@/lib/api";
-import { countTotalPending, groupFeedbackCourses } from "@/lib/feedback";
+import {
+  groupFeedbackCourses,
+  mergePendingWithSubmitted,
+  readSubmittedFeedback,
+  recordSubmittedFeedback,
+  type MergedFeedbackComponent,
+  type MergedFeedbackCourse,
+  type SubmittedFeedbackEntry,
+} from "@/lib/feedback";
 import { plural, readableName } from "@/lib/text";
 import type {
-  FeedbackComponentItem,
   FeedbackCourseGroup,
   FeedbackFormResponse,
   FeedbackPendingResponse,
@@ -16,27 +23,34 @@ interface FeedbackPageProps {
   pending: FeedbackPendingResponse | null;
   loading: boolean;
   isDemo: boolean;
+  userKey: string;
   onSubmitted: (savedItemId: string, remainingCourses: FeedbackCourseGroup[]) => void;
 }
 
 interface ActiveSelection {
   courseCode: string;
   courseName: string;
-  item: FeedbackComponentItem;
+  item: MergedFeedbackComponent;
 }
 
 export const FeedbackPage: React.FC<FeedbackPageProps> = ({
   pending,
   loading,
   isDemo,
+  userKey,
   onSubmitted,
 }) => {
-  const courses = useMemo(
+  const pendingCourses = useMemo(
     () => groupFeedbackCourses(pending?.courses || []),
     [pending?.courses]
   );
-  const [submittedIds, setSubmittedIds] = useState<Record<string, boolean>>({});
-  const [initialTotalCount, setInitialTotalCount] = useState(0);
+  const [submittedEntries, setSubmittedEntries] = useState<SubmittedFeedbackEntry[]>(() =>
+    readSubmittedFeedback(userKey)
+  );
+  useEffect(() => {
+    setSubmittedEntries(readSubmittedFeedback(userKey));
+  }, [userKey]);
+
   const [active, setActive] = useState<ActiveSelection | null>(null);
   const [form, setForm] = useState<FeedbackFormResponse | null>(null);
   const [formLoading, setFormLoading] = useState(false);
@@ -45,28 +59,32 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
-  const currentPendingTotal = useMemo(() => countTotalPending(courses), [courses]);
-  useEffect(() => {
-    setInitialTotalCount((prev) => Math.max(prev, currentPendingTotal));
-  }, [currentPendingTotal]);
+  const mergedCourses = useMemo(
+    () => mergePendingWithSubmitted(pendingCourses, submittedEntries),
+    [pendingCourses, submittedEntries]
+  );
 
-  const flatItems = useMemo(() => {
+  const pendingFlatItems = useMemo(() => {
     const out: ActiveSelection[] = [];
-    for (const c of courses) {
+    for (const c of mergedCourses) {
       for (const item of c.components) {
-        if (!submittedIds[item.item_id]) {
+        if (!item.submitted) {
           out.push({ courseCode: c.course_code, courseName: c.course_name, item });
         }
       }
     }
     return out;
-  }, [courses, submittedIds]);
+  }, [mergedCourses]);
 
-  const totalCount = Math.max(initialTotalCount, currentPendingTotal);
-  const submittedCount = Math.max(0, totalCount - flatItems.length);
+  const totalCount = useMemo(
+    () => mergedCourses.reduce((sum, c) => sum + c.components.length, 0),
+    [mergedCourses]
+  );
+  const submittedCount = totalCount - pendingFlatItems.length;
   const pct = totalCount > 0 ? Math.round((submittedCount / totalCount) * 100) : 100;
 
-  const openComponent = async (course: FeedbackCourseGroup, item: FeedbackComponentItem) => {
+  const openComponent = async (course: MergedFeedbackCourse, item: MergedFeedbackComponent) => {
+    if (item.submitted || !item.form_token) return;
     setActive({ courseCode: course.course_code, courseName: course.course_name, item });
     setForm(null);
     setLoadError(null);
@@ -89,10 +107,21 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
     try {
       await api.feedbackSubmit(form.submit_token, answers, isDemo);
       const savedId = active.item.item_id;
-      setSubmittedIds((prev) => ({ ...prev, [savedId]: true }));
+      const courseMeta = mergedCourses.find((c) => c.course_code === active.courseCode);
+      const nextEntries = recordSubmittedFeedback(userKey, {
+        item_id: savedId,
+        course_code: active.courseCode,
+        course_name: active.courseName,
+        semester: courseMeta?.semester,
+        component: active.item.component,
+        section: active.item.section,
+        faculty_name: active.item.faculty_name,
+        submitted_at: new Date().toISOString(),
+      });
+      setSubmittedEntries(nextEntries);
       setBannerMsg(`Saved feedback for ${active.courseCode} (${active.item.component}).`);
 
-      const remainingCourses = courses
+      const remainingCourses = pendingCourses
         .map((c) => ({
           ...c,
           components: c.components.filter((comp) => comp.item_id !== savedId),
@@ -101,10 +130,10 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
       onSubmitted(savedId, remainingCourses);
 
       if (goNext) {
-        const remaining = flatItems.filter((entry) => entry.item.item_id !== savedId);
+        const remaining = pendingFlatItems.filter((entry) => entry.item.item_id !== savedId);
         if (remaining.length > 0) {
           const next = remaining[0];
-          const courseObj = courses.find((c) => c.course_code === next.courseCode);
+          const courseObj = mergedCourses.find((c) => c.course_code === next.courseCode);
           if (courseObj) {
             await openComponent(courseObj, next.item);
             return;
@@ -122,8 +151,8 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
 
   const hasNext = useMemo(() => {
     if (!active) return false;
-    return flatItems.some((entry) => entry.item.item_id !== active.item.item_id);
-  }, [active, flatItems]);
+    return pendingFlatItems.some((entry) => entry.item.item_id !== active.item.item_id);
+  }, [active, pendingFlatItems]);
 
   return (
     <div className="space-y-6">
@@ -152,57 +181,57 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
         </Panel>
       )}
 
-      {loading && courses.length === 0 ? (
+      {loading && mergedCourses.length === 0 ? (
         <Panel>
           <p className="py-4 text-sm text-ink-secondary">Checking pending feedback on KL ERP...</p>
         </Panel>
-      ) : flatItems.length === 0 ? (
+      ) : mergedCourses.length === 0 ? (
         <Panel flush>
           <Empty title="No pending feedback right now">
-            {totalCount > 0
-              ? `All ${plural(totalCount, "feedback component")} have been submitted.`
-              : "When faculty feedback opens on KL ERP, pending courses will appear here."}
+            When faculty feedback opens on KL ERP, pending courses will appear here.
           </Empty>
         </Panel>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {courses.map((course) => {
-            const pendingInCourse = course.components.filter(
-              (c) => !submittedIds[c.item_id]
-            );
-            return (
-              <Panel key={course.course_code} className="flex flex-col gap-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold text-ink-primary">
-                      {readableName(course.course_name) || course.course_code}
-                    </h2>
-                    <p className="text-xs text-ink-secondary">
-                      {course.course_code}
-                      {course.semester ? ` · ${course.semester}` : ""}
-                    </p>
+        <div className="space-y-4">
+          {pendingFlatItems.length === 0 && totalCount > 0 && (
+            <Notice tone="info" title={`All ${plural(totalCount, "feedback component")} submitted`}>
+              Your completed feedback components are shown below.
+            </Notice>
+          )}
+          <div className="grid gap-4 md:grid-cols-2">
+            {mergedCourses.map((course) => {
+              const doneInCourse = course.components.filter((c) => c.submitted).length;
+              return (
+                <Panel key={course.course_code} className="flex flex-col gap-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-ink-primary">
+                        {readableName(course.course_name) || course.course_code}
+                      </h2>
+                      <p className="text-xs text-ink-secondary">
+                        {course.course_code}
+                        {course.semester ? ` · ${course.semester}` : ""}
+                      </p>
+                    </div>
+                    <span className="shrink-0 rounded-full border border-hairline-strong bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+                      {doneInCourse} / {course.components.length}
+                    </span>
                   </div>
-                  <span className="shrink-0 rounded-full border border-hairline-strong bg-surface-2 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
-                    {course.components.length - pendingInCourse.length} / {course.components.length}
-                  </span>
-                </div>
 
-                <div className="flex flex-wrap gap-2">
-                  {course.components.map((item) => {
-                    const done = Boolean(submittedIds[item.item_id]);
-                    return (
+                  <div className="flex flex-wrap gap-2">
+                    {course.components.map((item) => (
                       <button
                         key={item.item_id}
                         type="button"
-                        disabled={done}
+                        disabled={item.submitted}
                         onClick={() => void openComponent(course, item)}
                         className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-left text-xs transition-colors ${
-                          done
+                          item.submitted
                             ? "border-status-safe/30 bg-status-safe/10 text-status-safe"
                             : "border-hairline-strong bg-surface-2/60 text-ink-primary hover:border-accent hover:bg-accent/10"
                         }`}
                       >
-                        {done ? (
+                        {item.submitted ? (
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
                         ) : (
                           <ClipboardCheck className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
@@ -211,13 +240,18 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
                         <span className="max-w-[160px] truncate text-ink-secondary">
                           {item.faculty_name || item.section}
                         </span>
+                        {item.submitted && (
+                          <span className="rounded-full bg-status-safe/15 px-1.5 py-0.5 text-[10px] font-semibold">
+                            Submitted
+                          </span>
+                        )}
                       </button>
-                    );
-                  })}
-                </div>
-              </Panel>
-            );
-          })}
+                    ))}
+                  </div>
+                </Panel>
+              );
+            })}
+          </div>
         </div>
       )}
 

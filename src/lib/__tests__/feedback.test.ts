@@ -5,6 +5,9 @@ import {
   countTotalPending,
   FEEDBACK_CACHE_KEY,
   groupFeedbackCourses,
+  mergePendingWithSubmitted,
+  readSubmittedFeedback,
+  recordSubmittedFeedback,
   validateFeedbackAnswers,
 } from "../feedback";
 import type { FeedbackCourseGroup, FeedbackQuestion } from "../types";
@@ -123,5 +126,36 @@ describe("feedback helpers", () => {
     clearAllCache();
     setActiveCacheUser("2400000001");
     expect(readCache(FEEDBACK_CACHE_KEY)).toBeNull();
+  });
+
+  it("persists submitted items and merges them back after refresh", () => {
+    recordSubmittedFeedback("2400000001", {
+      item_id: "sub1",
+      course_code: "24EC07HF",
+      course_name: "RF Analog",
+      semester: "Even Sem",
+      component: "L",
+      section: "S-51",
+      faculty_name: "Prof A",
+      submitted_at: "2026-12-29T17:00:00Z",
+    });
+
+    const pendingAfterRefresh: FeedbackCourseGroup[] = [
+      {
+        course_code: "24EC07HF",
+        course_name: "RF Analog",
+        components: [{ item_id: "pend1", component: "P", section: "S-51", faculty_name: "Prof A", form_token: "t2" }],
+      },
+    ];
+
+    const merged = mergePendingWithSubmitted(pendingAfterRefresh, readSubmittedFeedback("2400000001"));
+    expect(merged).toHaveLength(1);
+    expect(merged[0].components).toHaveLength(2);
+    expect(merged[0].components.find((c) => c.item_id === "sub1")?.submitted).toBe(true);
+    expect(merged[0].components.find((c) => c.item_id === "pend1")?.submitted).toBe(false);
+
+    // Cleared on logout
+    clearAllCache();
+    expect(readSubmittedFeedback("2400000001")).toEqual([]);
   });
 });
