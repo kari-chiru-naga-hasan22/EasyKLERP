@@ -1,5 +1,5 @@
-import telemetryHandler from "./_telemetry.ts";
-import { deriveStudentKey, fernetDecryptJson } from "./_fernet.ts";
+import telemetryHandler from "./_telemetry";
+import { deriveStudentKey, fernetDecryptJson } from "./_fernet";
 
 const KLERP_PROBE_URL = "https://newerp.kluniversity.in/index.php?r=site%2Flogin";
 const KLERP_PROBE_TTL_MS = 25_000;
