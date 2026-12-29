@@ -55,11 +55,11 @@ const NAV: { id: NavRoute; label: string; icon: React.ElementType }[] = [
   { id: "cgpa", label: "CGPA", icon: Award },
   { id: "courses", label: "Courses and internal", icon: BookOpen },
   { id: "exams", label: "Exams", icon: FileText },
+  { id: "feedback", label: "Feedback", icon: ClipboardCheck },
   { id: "hallticket", label: "Hall ticket", icon: Ticket },
   { id: "fees", label: "Fees", icon: CreditCard },
   { id: "library", label: "Library", icon: BookMarked },
   { id: "counselling", label: "Counselling", icon: MessageSquare },
-  { id: "feedback", label: "Feedback", icon: ClipboardCheck },
   { id: "profile", label: "Profile", icon: User },
 ];
 const BOTTOM_TABS = NAV.slice(0, 4);

@@ -41,11 +41,11 @@ const PAGES: [NavRoute, string, string][] = [
   ["cgpa", "CGPA", "sgpa grades planner what if"],
   ["courses", "Courses and internal", "internals handout predictor"],
   ["exams", "Exams", "seating results answer scripts question papers"],
+  ["feedback", "Feedback", "faculty rating pending form"],
   ["hallticket", "Hall ticket", "hallticket exam"],
   ["fees", "Fees", "payments receipts catalog"],
   ["library", "Library", "books no due"],
   ["counselling", "Counselling", "diary counsellor"],
-  ["feedback", "Feedback", "faculty rating pending form"],
   ["profile", "Profile", "student details"],
 ];
 
