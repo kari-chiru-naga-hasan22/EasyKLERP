@@ -3,6 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { TopBanner } from "@/components/TopBanner";
 import { Button, buttonClass, Empty, Notice, Panel } from "@/components/ui";
 import { useErpHealth } from "@/context/ErpHealthContext";
 import { usePrivacy } from "@/context/PrivacyContext";
@@ -1106,6 +1107,7 @@ export const App: React.FC = () => {
         onOpenWrapped={() => setWrappedOpen(true)}
         onOpenTelegram={telegramReady || import.meta.env.DEV ? () => setTelegramOpen(true) : undefined}
       >
+        <TopBanner activeRoute={route} onNavigate={handleNavigate} />
         {moduleError?.isStaleData && (
           <div className="mb-5">
             <Notice
