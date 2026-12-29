@@ -1258,11 +1258,18 @@ export const App: React.FC = () => {
                 loading={moduleLoading}
                 isDemo={demoMode}
                 userKey={activeUid}
-                onSubmitted={(_savedItemId, remainingCourses) => {
+                onSubmitted={(_savedItemId, updatedCourses) => {
+                  const totalCount = updatedCourses.reduce((sum, c) => sum + c.components.length, 0);
+                  const submittedCount = updatedCourses.reduce(
+                    (sum, c) => sum + c.components.filter((comp) => comp.submitted).length,
+                    0
+                  );
                   const nextPending: FeedbackPendingResponse = {
                     synced_at: new Date().toISOString(),
-                    courses: remainingCourses,
-                    total_pending: remainingCourses.reduce((sum, c) => sum + c.components.length, 0),
+                    courses: updatedCourses,
+                    total_count: totalCount,
+                    submitted_count: submittedCount,
+                    total_pending: Math.max(0, totalCount - submittedCount),
                   };
                   setFeedbackPending(nextPending);
                   writeCache(

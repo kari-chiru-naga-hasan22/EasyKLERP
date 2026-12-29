@@ -24,7 +24,7 @@ interface FeedbackPageProps {
   loading: boolean;
   isDemo: boolean;
   userKey: string;
-  onSubmitted: (savedItemId: string, remainingCourses: FeedbackCourseGroup[]) => void;
+  onSubmitted: (savedItemId: string, updatedCourses: FeedbackCourseGroup[]) => void;
 }
 
 interface ActiveSelection {
@@ -121,13 +121,13 @@ export const FeedbackPage: React.FC<FeedbackPageProps> = ({
       setSubmittedEntries(nextEntries);
       setBannerMsg(`Saved feedback for ${active.courseCode} (${active.item.component}).`);
 
-      const remainingCourses = pendingCourses
-        .map((c) => ({
-          ...c,
-          components: c.components.filter((comp) => comp.item_id !== savedId),
-        }))
-        .filter((c) => c.components.length > 0);
-      onSubmitted(savedId, remainingCourses);
+      const updatedCourses: FeedbackCourseGroup[] = pendingCourses.map((c) => ({
+        ...c,
+        components: c.components.map((comp) =>
+          comp.item_id === savedId ? { ...comp, submitted: true, form_token: null } : comp
+        ),
+      }));
+      onSubmitted(savedId, updatedCourses);
 
       if (goNext) {
         const remaining = pendingFlatItems.filter((entry) => entry.item.item_id !== savedId);

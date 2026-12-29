@@ -16,6 +16,7 @@ from api.auth import _FERNET, is_login_page, page_error
 from api.scrapers import KLERP_BASE_URL, clean_text, get_page
 
 PENDING_FEEDBACK_PATH = "index.php?r=feedback%2Ffeedbackstudentresultinfo%2Fcreatestudentfeedback"
+SUBMITTED_FEEDBACK_PATH = "index.php?r=feedback%2Ffeedbackstudentresultinfo%2Findexindi"
 FORM_TOKEN_TTL_S = 1800  # 30 minutes
 SUBMIT_TOKEN_TTL_S = 900  # 15 minutes
 
@@ -86,6 +87,124 @@ def open_token(token: str, *, expected_kind: str, expected_uid: str, max_age_s: 
     return data
 
 
+def _infer_component_from_question(question_text: str) -> str:
+    low = (question_text or "").lower()
+    if any(k in low for k in ("skill", "skilling", "hands on", "hands-on", "teaching assistant")):
+        return "S"
+    if any(k in low for k in ("experiment", "laboratory", "lab ", "practical")):
+        return "P"
+    if "tutorial" in low:
+        return "T"
+    return "L"
+
+
+def _norm_faculty(name: str) -> str:
+    return re.sub(r"\s+", " ", (name or "").strip()).lower()
+
+
+def parse_submitted_feedback_page(html_text: str, academic_year: str = "", semester: str = "") -> list[dict[str, str]]:
+    """
+    Parse page 1 of KL ERP's newest-first Student Feedback table (indexindi) using lxml.html.
+    NEVER paginates historical rows. Returns deduplicated list of submitted records for the
+    target academic_year/semester: [{course_code, faculty_norm, inferred_component}].
+    """
+    if not html_text:
+        return []
+    doc = lxml_html.fromstring(html_text)
+    seen: set[tuple[str, str, str]] = set()
+    out: list[dict[str, str]] = []
+
+    target_year = clean_text(academic_year).lower()
+    target_sem = clean_text(semester).lower()
+
+    for table in doc.xpath("//table"):
+        headers = [clean_text(th.text_content()).lower() for th in table.xpath(".//thead//tr[1]//th")]
+        if not any("course code" in h for h in headers) or not any("question" in h for h in headers):
+            continue
+
+        def _col(substrings: tuple[str, ...], fallback: int) -> int:
+            for idx, h in enumerate(headers):
+                if any(s in h for s in substrings):
+                    return idx
+            return fallback
+
+        year_idx = _col(("academic year",), 2)
+        sem_idx = _col(("semester",), 4)
+        q_idx = _col(("question",), 6)
+        code_idx = _col(("course code",), 8)
+        fac_idx = _col(("faculty",), 9)
+
+        trs = table.xpath(".//tbody//tr") or table.xpath(".//tr[td]")
+        for tr in trs:
+            tds = tr.xpath("./td")
+            if len(tds) <= max(code_idx, q_idx, fac_idx):
+                continue
+            row_year = clean_text(tds[year_idx].text_content()).lower() if year_idx < len(tds) else ""
+            row_sem = clean_text(tds[sem_idx].text_content()).lower() if sem_idx < len(tds) else ""
+            if target_year and row_year and row_year != target_year:
+                continue
+            if target_sem and row_sem and row_sem != target_sem:
+                continue
+            code = clean_text(tds[code_idx].text_content()).upper()
+            if not code:
+                continue
+            fac_norm = _norm_faculty(tds[fac_idx].text_content())
+            inferred_comp = _infer_component_from_question(tds[q_idx].text_content())
+            key = (code, fac_norm, inferred_comp)
+            if key not in seen:
+                seen.add(key)
+                out.append({"course_code": code, "faculty_norm": fac_norm, "component": inferred_comp})
+        if out:
+            break
+
+    return out
+
+
+def merge_submitted_into_pending(
+    pending_payload: dict[str, Any],
+    submitted_records: list[dict[str, str]],
+) -> dict[str, Any]:
+    """
+    Mark matching components in pending_payload as submitted=True and form_token=None.
+    Computes accurate submitted_count, total_count, and total_pending.
+    """
+    courses = pending_payload.get("courses") or []
+    submitted_by_exact = {(r["course_code"], r["faculty_norm"], r["component"]) for r in submitted_records}
+    submitted_by_course_fac = {(r["course_code"], r["faculty_norm"]) for r in submitted_records}
+
+    # Count how many components share (course_code, faculty_norm)
+    pair_counts: dict[tuple[str, str], int] = {}
+    for course in courses:
+        code = (course.get("course_code") or "").upper()
+        for comp in course.get("components") or []:
+            pair = (code, _norm_faculty(comp.get("faculty_name") or ""))
+            pair_counts[pair] = pair_counts.get(pair, 0) + 1
+
+    total_count = 0
+    submitted_count = 0
+    for course in courses:
+        code = (course.get("course_code") or "").upper()
+        for comp in course.get("components") or []:
+            total_count += 1
+            c_name = (comp.get("component") or "").upper()
+            fac_norm = _norm_faculty(comp.get("faculty_name") or "")
+            pair = (code, fac_norm)
+            is_sub = bool(comp.get("submitted")) or (code, fac_norm, c_name) in submitted_by_exact
+            if not is_sub and pair_counts.get(pair, 0) == 1 and pair in submitted_by_course_fac:
+                is_sub = True
+            comp["submitted"] = is_sub
+            if is_sub:
+                comp["form_token"] = None
+                submitted_count += 1
+
+    return {
+        "courses": courses,
+        "total_count": total_count,
+        "submitted_count": submitted_count,
+        "total_pending": max(0, total_count - submitted_count),
+    }
+
+
 def _extract_course_groups(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -106,6 +225,7 @@ def _extract_course_groups(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "assoc_section": row["assoc_section"],
                 "faculty_name": row["faculty_name"],
                 "form_token": row["form_token"],
+                "submitted": bool(row.get("submitted", False)),
             }
         )
     return list(grouped.values())
@@ -197,7 +317,14 @@ def parse_pending_feedback_html(html_text: str, uid: str) -> dict[str, Any]:
             break
 
     courses = _extract_course_groups(rows_out)
-    return {"courses": courses, "total_pending": len(rows_out)}
+    total = len(rows_out)
+    submitted = sum(1 for r in rows_out if r.get("submitted"))
+    return {
+        "courses": courses,
+        "total_count": total,
+        "submitted_count": submitted,
+        "total_pending": max(0, total - submitted),
+    }
 
 
 def _extract_question_text(radiogroup_el, fallback_index: int) -> tuple[int, str]:
@@ -346,8 +473,34 @@ def parse_feedback_form_html(
 
 
 async def fetch_pending_feedback(client) -> dict[str, Any]:
+    from urllib.parse import quote as _quote
+
     html_text = await get_page(client, PENDING_FEEDBACK_PATH)
-    return parse_pending_feedback_html(html_text, uid=client.username)
+    pending = parse_pending_feedback_html(html_text, uid=client.username)
+    courses = pending.get("courses") or []
+    if not courses:
+        return pending
+
+    # Make at most 1 single filtered GET to newest-first `indexindi` (never paginates history!)
+    # so submitted items (e.g. 24CC3039) show accurately even on a fresh browser/device.
+    sample = courses[0]
+    acad_year = sample.get("academic_year") or ""
+    semester = sample.get("semester") or ""
+    qs_parts = []
+    if acad_year:
+        qs_parts.append(f"FeedbackStudentResultInfoSearch%5BacademicYear%5D={_quote(acad_year)}")
+    if semester:
+        qs_parts.append(f"FeedbackStudentResultInfoSearch%5Bsemester%5D={_quote(semester)}")
+    submitted_url = f"{SUBMITTED_FEEDBACK_PATH}&{'&'.join(qs_parts)}" if qs_parts else SUBMITTED_FEEDBACK_PATH
+
+    try:
+        res = await client.get(submitted_url)
+        if getattr(res, "status_code", 200) == 200 and not is_login_page(res.text, str(getattr(res, "url", ""))):
+            submitted_records = parse_submitted_feedback_page(res.text, academic_year=acad_year, semester=semester)
+            return merge_submitted_into_pending(pending, submitted_records)
+    except Exception:
+        pass
+    return pending
 
 
 async def fetch_feedback_form(client, form_token: str) -> dict[str, Any]:

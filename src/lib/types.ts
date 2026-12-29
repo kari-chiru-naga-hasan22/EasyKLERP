@@ -575,7 +575,8 @@ export interface FeedbackComponentItem {
   section: string;
   assoc_section?: string;
   faculty_name: string;
-  form_token: string;
+  form_token: string | null;
+  submitted?: boolean;
 }
 
 export interface FeedbackCourseGroup {
@@ -591,6 +592,8 @@ export interface FeedbackPendingResponse {
   partial?: boolean;
   courses: FeedbackCourseGroup[];
   total_pending: number;
+  total_count?: number;
+  submitted_count?: number;
 }
 
 export interface FeedbackQuestionOption {

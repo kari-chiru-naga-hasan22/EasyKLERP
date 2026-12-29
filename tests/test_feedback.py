@@ -13,9 +13,11 @@ from api.feedback import (
     SUBMIT_TOKEN_TTL_S,
     fetch_feedback_form,
     fetch_pending_feedback,
+    merge_submitted_into_pending,
     open_token,
     parse_feedback_form_html,
     parse_pending_feedback_html,
+    parse_submitted_feedback_page,
     seal_token,
     submit_feedback_form,
 )
@@ -236,3 +238,72 @@ def test_submit_route_enforces_same_origin():
         json={"submit_token": "abc", "answers": {}},
     )
     assert resp.status_code == 403
+
+
+def test_parse_submitted_indexindi_and_merge_with_pending():
+    submitted_html = """
+    <html><body>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Fsriid</th><th>Academic Year</th><th>Offering Year</th>
+            <th>Semester</th><th>Extension Name</th><th>Question</th>
+            <th>Answer Option</th><th>Course Code</th><th>Faculty Name</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td><td>19718188</td><td>2026-2027</td><td>3</td><td>Even Sem</td>
+            <td>Normal</td><td>Overall rating of your skill teacher.</td><td>1</td>
+            <td>24CC3039</td><td>Shameem Syed</td>
+          </tr>
+          <tr>
+            <td>2</td><td>18200596</td><td>2026-2027</td><td>3</td><td>Odd Sem</td>
+            <td>Normal</td><td>Overall rating of your skill teacher.</td><td>1</td>
+            <td>24CC3026</td><td>Old Faculty</td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>
+    """
+    pending_html = """
+    <html><body>
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Course Code</th><th>Course Desc</th><th>Main Section</th>
+            <th>Associative Sectionno</th><th>Course Component</th><th>Academic Year</th>
+            <th>Semester</th><th>Offering Year</th><th>Click</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>1</td><td>24CC3039</td><td>IIOT</td><td>S-51</td><td>MA</td>
+            <td>S</td><td>2026-2027</td><td>Even Sem</td><td>3</td>
+            <td><a class="crudjax2" value="/index.php?r=feedback%2Ffeedbackstudentresultinfo%2Fstudentfeedback&amp;id=tokS">Shameem Syed</a></td>
+          </tr>
+          <tr>
+            <td>2</td><td>24EC07HF</td><td>RF ANALOG</td><td>S-51</td><td>MA</td>
+            <td>L</td><td>2026-2027</td><td>Even Sem</td><td>3</td>
+            <td><a class="crudjax2" value="/index.php?r=feedback%2Ffeedbackstudentresultinfo%2Fstudentfeedback&amp;id=tokL">Prof B</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </body></html>
+    """
+    pending = parse_pending_feedback_html(pending_html, uid="2400000001")
+    submitted = parse_submitted_feedback_page(submitted_html, academic_year="2026-2027", semester="Even Sem")
+    assert len(submitted) == 1
+    assert submitted[0]["course_code"] == "24CC3039"
+    assert submitted[0]["component"] == "S"
+
+    merged = merge_submitted_into_pending(pending, submitted)
+    assert merged["total_count"] == 2
+    assert merged["submitted_count"] == 1
+    assert merged["total_pending"] == 1
+    c_24cc = merged["courses"][0]["components"][0]
+    assert c_24cc["submitted"] is True
+    assert c_24cc["form_token"] is None
+    c_24ec = merged["courses"][1]["components"][0]
+    assert c_24ec["submitted"] is False
+    assert c_24ec["form_token"] is not None

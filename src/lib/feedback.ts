@@ -83,8 +83,8 @@ export function mergePendingWithSubmitted(
           component: comp.component,
           section: comp.section,
           faculty_name: comp.faculty_name,
-          form_token: comp.form_token,
-          submitted: Boolean(sub),
+          form_token: comp.submitted ? "" : comp.form_token || "",
+          submitted: Boolean(comp.submitted || sub),
           submitted_at: sub?.submitted_at,
         };
       }),

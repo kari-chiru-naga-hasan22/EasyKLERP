@@ -158,4 +158,27 @@ describe("feedback helpers", () => {
     clearAllCache();
     expect(readSubmittedFeedback("2400000001")).toEqual([]);
   });
+
+  it("preserves server-marked submitted: true items across fresh browser / cache reset", () => {
+    const serverPayload: FeedbackCourseGroup[] = [
+      {
+        course_code: "24CC3039",
+        course_name: "IIOT",
+        components: [
+          { item_id: "s1", component: "S", section: "S-51", faculty_name: "Prof A", form_token: null, submitted: true },
+        ],
+      },
+      {
+        course_code: "24EC07HF",
+        course_name: "RF Analog",
+        components: [
+          { item_id: "l1", component: "L", section: "S-51", faculty_name: "Prof B", form_token: "tok", submitted: false },
+        ],
+      },
+    ];
+    const merged = mergePendingWithSubmitted(serverPayload, []);
+    expect(merged).toHaveLength(2);
+    expect(merged[0].components[0].submitted).toBe(true);
+    expect(merged[1].components[0].submitted).toBe(false);
+  });
 });
