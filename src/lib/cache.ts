@@ -91,6 +91,7 @@ export const TTL = {
   CRT_ACTIVE_DAY: 30 * 60 * 1000,              // 30 minutes on detected CRT days
   CRT_OFF_DAY: 24 * 60 * 60 * 1000,            // 24 hours on non-CRT days
   CRT_UNREGISTERED: 7 * 24 * 60 * 60 * 1000,   // 7 days for non-CRT students
+  FEEDBACK_PENDING: 20 * 60 * 1000,            // 20 minutes for pending faculty feedback
 } as const;
 
 export function getCrtCacheTtlMs(registered: boolean, isCrtToday: boolean): number {
@@ -112,6 +113,8 @@ export function getModuleTTL(moduleName: string, isPastTerm = false): number {
       return TTL.CURRENT_TERM_FAST;
     case "courses":
       return TTL.COURSES;
+    case "feedback":
+      return TTL.FEEDBACK_PENDING;
     case "cgpa":
     case "exams":
     case "fees":
@@ -157,6 +160,14 @@ export function writeCache<T>(key: string, data: T): CachedRecord<T> {
     }
   }
   return record;
+}
+
+export function removeCache(key: string): void {
+  try {
+    dataStore().removeItem(scopedKey(key));
+  } catch {
+    // Ignore
+  }
 }
 
 export function cleanLegacyCache(): void {

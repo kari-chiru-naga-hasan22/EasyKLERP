@@ -569,6 +569,52 @@ export interface LibraryResponse {
   nodue: LibraryNodueItem[];
 }
 
+export interface FeedbackComponentItem {
+  item_id: string;
+  component: string;
+  section: string;
+  assoc_section?: string;
+  faculty_name: string;
+  form_token: string;
+}
+
+export interface FeedbackCourseGroup {
+  course_code: string;
+  course_name: string;
+  academic_year?: string;
+  semester?: string;
+  components: FeedbackComponentItem[];
+}
+
+export interface FeedbackPendingResponse {
+  synced_at?: string;
+  partial?: boolean;
+  courses: FeedbackCourseGroup[];
+  total_pending: number;
+}
+
+export interface FeedbackQuestionOption {
+  value: string;
+  label: string;
+}
+
+export interface FeedbackQuestion {
+  index: number;
+  name: string;
+  number: number;
+  text: string;
+  required: boolean;
+  options: FeedbackQuestionOption[];
+}
+
+export interface FeedbackFormResponse {
+  submit_token: string;
+  course_code: string;
+  component: string;
+  faculty_name: string;
+  questions: FeedbackQuestion[];
+}
+
 export type NavRoute =
   | "dashboard"
   | "attendance"
@@ -580,4 +626,5 @@ export type NavRoute =
   | "timetable"
   | "cgpa"
   | "counselling"
-  | "hallticket";
+  | "hallticket"
+  | "feedback";

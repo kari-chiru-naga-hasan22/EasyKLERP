@@ -31,6 +31,8 @@ import type {
   CrtAttendanceResponse,
   ExamsResponse,
   FeeCatalogResponse,
+  FeedbackFormResponse,
+  FeedbackPendingResponse,
   FeesResponse,
   HallticketResponse,
   LibraryResponse,
@@ -624,5 +626,36 @@ export const api = {
   library: async (demo: boolean, refresh = false): Promise<LibraryResponse> => {
     if (demo) return { ...DEMO_LIBRARY, synced_at: new Date().toISOString() };
     return fetchJson<LibraryResponse>(refresh ? "/api/library?refresh=true" : "/api/library");
+  },
+
+  feedbackPending: async (demo: boolean, refresh = false): Promise<FeedbackPendingResponse> => {
+    if (demo) {
+      return { synced_at: new Date().toISOString(), courses: [], total_pending: 0 };
+    }
+    return fetchJson<FeedbackPendingResponse>(
+      refresh ? "/api/feedback/pending?refresh=true" : "/api/feedback/pending"
+    );
+  },
+
+  feedbackForm: async (token: string, demo = false): Promise<FeedbackFormResponse> => {
+    if (demo) {
+      throw new ApiError("Feedback submission is disabled in demo mode.", 400);
+    }
+    const qs = new URLSearchParams({ token });
+    return fetchJson<FeedbackFormResponse>(`/api/feedback/form?${qs.toString()}`);
+  },
+
+  feedbackSubmit: async (
+    submitToken: string,
+    answers: Record<string, string>,
+    demo = false
+  ): Promise<{ submitted: boolean }> => {
+    if (demo) {
+      throw new ApiError("Feedback submission is disabled in demo mode.", 400);
+    }
+    return fetchJson<{ submitted: boolean }>("/api/feedback/submit", {
+      method: "POST",
+      body: JSON.stringify({ submit_token: submitToken, answers }),
+    });
   },
 };

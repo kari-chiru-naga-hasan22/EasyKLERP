@@ -41,6 +41,7 @@ export const COMPANION_MODULES: Record<NavRoute, ModuleId[]> = {
   counselling: [],
   hallticket: [],
   library: [],
+  feedback: [],
 };
 
 // Bumped when the saved shape of a module changes
@@ -52,6 +53,7 @@ const CACHE_NAMES: Partial<Record<ModuleId, string>> = {
   library: "library_v2",
   fees: "fees_v2",
   profile: "profile_v2",
+  feedback: "feedback_pending_v1",
 };
 
 export function moduleCacheKey(
@@ -93,6 +95,8 @@ export function fetchModuleData(
       return api.counselling(demo, refresh);
     case "library":
       return api.library(demo, refresh);
+    case "feedback":
+      return api.feedbackPending(demo, refresh);
   }
 }
 

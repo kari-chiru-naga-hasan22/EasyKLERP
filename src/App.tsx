@@ -81,6 +81,7 @@ import type {
   CrtAttendanceResponse,
   ExamsResponse,
   FeeCatalogResponse,
+  FeedbackPendingResponse,
   FeesResponse,
   HallticketResponse,
   LibraryResponse,
@@ -104,6 +105,7 @@ const ExamsPage = lazyPage(() => import("@/pages/ExamsPage").then((m) => m.Exams
 const FeesPage = lazyPage(() => import("@/pages/FeesPage").then((m) => m.FeesPage));
 const HallticketPage = lazyPage(() => import("@/pages/HallticketPage").then((m) => m.HallticketPage));
 const LibraryPage = lazyPage(() => import("@/pages/LibraryPage").then((m) => m.LibraryPage));
+const FeedbackPage = lazyPage(() => import("@/pages/FeedbackPage").then((m) => m.FeedbackPage));
 const ProfilePage = lazyPage(() => import("@/pages/ProfilePage").then((m) => m.ProfilePage));
 const TimetablePage = lazyPage(() => import("@/pages/TimetablePage").then((m) => m.TimetablePage));
 const KlWrappedModal = lazyPage(() =>
@@ -128,6 +130,7 @@ const PAGES: Record<NavRoute, { preload: () => void }> = {
   cgpa: CgpaPage,
   counselling: CounsellingPage,
   hallticket: HallticketPage,
+  feedback: FeedbackPage,
 };
 
 // Heavy tabs load strictly on demand when clicked (zero post-login warmup storm on Render single worker)
@@ -176,6 +179,7 @@ export const App: React.FC = () => {
   const [counselling, setCounselling] = useState<CounsellingResponse | null>(null);
   const [hallticket, setHallticket] = useState<HallticketResponse | null>(null);
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
+  const [feedbackPending, setFeedbackPending] = useState<FeedbackPendingResponse | null>(null);
   const [crtAttendance, setCrtAttendance] = useState<CrtAttendanceResponse | null>(null);
   const [hasCrtMenu, setHasCrtMenu] = useState<boolean>(false);
   const [crtAttendancePath, setCrtAttendancePath] = useState<string>("");
@@ -460,6 +464,9 @@ export const App: React.FC = () => {
       case "library":
         setLibrary(data);
         break;
+      case "feedback":
+        setFeedbackPending(data);
+        break;
     }
   }, []);
 
@@ -481,6 +488,7 @@ export const App: React.FC = () => {
     setCgpa(null);
     setCounselling(null);
     setLibrary(null);
+    setFeedbackPending(null);
     setCrtAttendance(null);
     setHasCrtMenu(false);
     setCrtAttendancePath("");
@@ -956,6 +964,8 @@ export const App: React.FC = () => {
         return Boolean(hallticket);
       case "library":
         return Boolean(library);
+      case "feedback":
+        return Boolean(feedbackPending);
       default:
         return true;
     }
@@ -1240,6 +1250,25 @@ export const App: React.FC = () => {
               />
             )}
             {route === "library" && <LibraryPage library={library} loading={moduleLoading} />}
+            {route === "feedback" && (
+              <FeedbackPage
+                pending={feedbackPending}
+                loading={moduleLoading}
+                isDemo={demoMode}
+                onSubmitted={(_savedItemId, remainingCourses) => {
+                  const nextPending: FeedbackPendingResponse = {
+                    synced_at: new Date().toISOString(),
+                    courses: remainingCourses,
+                    total_pending: remainingCourses.reduce((sum, c) => sum + c.components.length, 0),
+                  };
+                  setFeedbackPending(nextPending);
+                  writeCache(
+                    moduleCacheKey("feedback", demoMode, termRef.current, regularityRef.current),
+                    nextPending
+                  );
+                }}
+              />
+            )}
             {route === "counselling" && (
               <CounsellingPage data={counselling} loading={moduleLoading} />
             )}

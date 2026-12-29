@@ -44,6 +44,11 @@ def set_cached(key: str, data: Any) -> None:
     _CACHE[hk] = (time.time(), data)
 
 
+def delete_cached(key: str) -> None:
+    """Remove a single cached item immediately."""
+    _CACHE.pop(_hmac_key(key), None)
+
+
 def invalidate_user_cache(user: str) -> None:
     """Invalidate all cached items for a given user on logout or manual refresh."""
     prefix = f"{_hmac_key(user + ':').split(':', 1)[0]}:"

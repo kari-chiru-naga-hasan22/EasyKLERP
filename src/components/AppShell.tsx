@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Award, Bell, BookMarked, BookOpen, CheckSquare, Clock, CreditCard, FileText, Home, Menu,
+  Award, Bell, BookMarked, BookOpen, CheckSquare, ClipboardCheck, Clock, CreditCard, FileText, Home, Menu,
   MessageSquare, Moon, RefreshCw, Search, Send, Settings, Sun, Ticket, User,
 } from "lucide-react";
 import { ErpStatusBanner } from "@/components/ErpStatusBanner";
@@ -59,6 +59,7 @@ const NAV: { id: NavRoute; label: string; icon: React.ElementType }[] = [
   { id: "fees", label: "Fees", icon: CreditCard },
   { id: "library", label: "Library", icon: BookMarked },
   { id: "counselling", label: "Counselling", icon: MessageSquare },
+  { id: "feedback", label: "Feedback", icon: ClipboardCheck },
   { id: "profile", label: "Profile", icon: User },
 ];
 const BOTTOM_TABS = NAV.slice(0, 4);

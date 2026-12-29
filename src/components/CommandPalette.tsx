@@ -45,6 +45,7 @@ const PAGES: [NavRoute, string, string][] = [
   ["fees", "Fees", "payments receipts catalog"],
   ["library", "Library", "books no due"],
   ["counselling", "Counselling", "diary counsellor"],
+  ["feedback", "Feedback", "faculty rating pending form"],
   ["profile", "Profile", "student details"],
 ];
 

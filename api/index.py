@@ -43,7 +43,7 @@ from api.auth import (
     record_klerp_success,
     router as auth_router,
 )
-from api.cache import get_cached, set_cached
+from api.cache import delete_cached, get_cached, set_cached
 from api.clock import ist_now, ist_today
 from api.scrapers import get_page, load_page
 from api.scrapers.attendance import (
@@ -81,6 +81,8 @@ from api.term_detector import (
     study_year_in,
 )
 from api.admin import router as admin_router
+from api.admin.auth import verify_same_origin
+from api.feedback import fetch_feedback_form, fetch_pending_feedback, submit_feedback_form
 from api.analytics import router as analytics_router
 from api.analytics.store import (
     extract_repo_frame,
@@ -1153,3 +1155,50 @@ async def api_library(
 ):
     client = KLERPClient(request, response)
     return await _saved_or_new(client, "library", 1800.0, refresh, lambda: fetch_library_and_nodue(client))
+
+
+class FeedbackSubmitRequest(BaseModel):
+    submit_token: str
+    answers: dict[str, str] = Field(default_factory=dict)
+
+
+@app.get("/api/feedback/pending")
+async def api_feedback_pending(
+    request: Request,
+    response: Response,
+    refresh: bool = Query(default=False),
+):
+    client = KLERPClient(request, response)
+    return await _saved_or_new(
+        client,
+        "feedback:pending",
+        900.0,
+        refresh,
+        lambda: fetch_pending_feedback(client),
+    )
+
+
+@app.get("/api/feedback/form")
+async def api_feedback_form(
+    request: Request,
+    response: Response,
+    token: str = Query(..., min_length=1),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    client = KLERPClient(request, response)
+    return await fetch_feedback_form(client, token)
+
+
+@app.post("/api/feedback/submit")
+async def api_feedback_submit(
+    body: FeedbackSubmitRequest,
+    request: Request,
+    response: Response,
+):
+    if not verify_same_origin(request):
+        raise HTTPException(status_code=403, detail="Cross-origin feedback submission blocked.")
+    response.headers["Cache-Control"] = "private, no-store"
+    client = KLERPClient(request, response)
+    result = await submit_feedback_form(client, body.submit_token, body.answers)
+    delete_cached(f"{client.username}:feedback:pending")
+    return result
