@@ -42,6 +42,63 @@ def extract_course_code(slot_text: str) -> str:
     return re.sub(r"\s+", "", head)
 
 
+_SECTION_TOKEN_RE = re.compile(
+    r"(?:^|[\s\-/])S\s*[-–]?\s*(\d{1,3}[A-Z]?)\b(?:\s*\(\s*([A-Z]{1,3})\s*\))?",
+    re.IGNORECASE,
+)
+_ASSOC_TOKEN_RE = re.compile(r"^(MA|MB|MC|MD|A|B|C|D|E|F)$", re.IGNORECASE)
+
+
+def extract_slot_section(slot_text: str) -> str:
+    """
+    Extract normalized section string (e.g. 'S-51', 'S-52', 'S-51A') from a KL ERP
+    timetable cell. Returns '' cleanly when no section token is present.
+    """
+    txt = clean_text(slot_text).upper()
+    if not txt:
+        return ""
+    # Split off leading course code so codes containing 'S' (like 24SDEC06) never false-match
+    parts = [p.strip() for p in re.split(r"[-–]", txt) if p.strip()]
+    if len(parts) >= 2:
+        for i, p in enumerate(parts[1:], start=1):
+            # Case: "...-S-52-..." -> parts[i] == "S", parts[i+1] == "52" or "52A"
+            if p == "S" and i + 1 < len(parts):
+                nxt = re.match(r"^(\d{1,3}[A-Z]?)(?:\s*\(.*\))?$", parts[i + 1])
+                if nxt:
+                    return f"S-{nxt.group(1)}"
+            # Case: "...-S52-..." -> compact section token
+            m_compact = re.match(r"^S(\d{1,3}[A-Z]?)(?:\s*\(.*\))?$", p)
+            if m_compact:
+                return f"S-{m_compact.group(1)}"
+    # Fallback regex strictly after the course code
+    tail = txt.split("-", 1)[1] if "-" in txt else ""
+    if tail:
+        m = _SECTION_TOKEN_RE.search(tail)
+        if m:
+            return f"S-{m.group(1)}"
+    return ""
+
+
+def extract_slot_assoc_section(slot_text: str) -> str:
+    """Extract optional associative section token (e.g. 'MA', 'B') if present after main section."""
+    txt = clean_text(slot_text).upper()
+    if not txt:
+        return ""
+    # Parenthetical form e.g. S-51 (MA)
+    paren = re.search(r"S\s*[-–]?\s*\d{1,3}[A-Z]?\s*\(\s*([A-Z]{1,3})\s*\)", txt)
+    if paren and _ASSOC_TOKEN_RE.match(paren.group(1)):
+        return paren.group(1)
+    parts = [p.strip() for p in re.split(r"[-–]", txt) if p.strip()]
+    for i in range(1, len(parts)):
+        is_sec_split = parts[i] == "S" and i + 1 < len(parts) and re.match(r"^\d{1,3}[A-Z]?$", parts[i + 1])
+        is_sec_compact = bool(re.match(r"^S\d{1,3}[A-Z]?$", parts[i]))
+        if is_sec_split and i + 2 < len(parts) and _ASSOC_TOKEN_RE.match(parts[i + 2]):
+            return parts[i + 2]
+        if is_sec_compact and i + 1 < len(parts) and _ASSOC_TOKEN_RE.match(parts[i + 1]):
+            return parts[i + 1]
+    return ""
+
+
 def extract_slot_ltps(slot_text: str) -> str:
     """Extract L, T, P, S component tag from timetable slot text."""
     txt = clean_text(slot_text).upper()
@@ -196,6 +253,8 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                 room = parts[-1].strip() if len(parts) >= 3 else ""
                 course_title = COURSE_NAMES.get(course_code, "")
                 ltps = extract_slot_ltps(slot_text)
+                section = extract_slot_section(slot_text)
+                assoc_section = extract_slot_assoc_section(slot_text)
                 raw_slots.append(
                     {
                         "period_start": period_start,
@@ -208,6 +267,8 @@ def parse_timetable_html(html: str) -> dict[str, Any]:
                         "label": slot_text,
                         "room": room,
                         "ltps": ltps,
+                        "section": section,
+                        "assoc_section": assoc_section,
                     }
                 )
 

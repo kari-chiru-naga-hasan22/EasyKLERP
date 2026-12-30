@@ -5,6 +5,7 @@ import { getAttendanceStatus, hasClasses } from "@/lib/attendanceMath";
 import { describeDay, findNextClassDay, type DayInfo } from "@/lib/dayPlan";
 import { buildMorningTriagePlan, simulateSelectedSlotsImpact, type TriageSlotItem } from "@/lib/morningTriage";
 import { formatSlotTime, getIstDateParts } from "@/lib/periodTimings";
+import { formatSlotSection, resolveSlotSection } from "@/lib/timetableSection";
 import { getIstTodayIso } from "@/lib/semesterEngine";
 import { classTypeName, longDate, plural, readableName } from "@/lib/text";
 import type { AttendanceSubject, TcbrMode, TimetableSlot, TodayHourStatus } from "@/lib/types";
@@ -186,6 +187,10 @@ const DayPanel: React.FC<DayPanelProps> = ({
                   <span className="block text-lg font-medium tracking-[-0.015em] text-ink-primary">{readableName(item.courseName)}</span>
                   <span className="block text-sm text-ink-secondary">
                     {classTypeName(item.ltps)}
+                    {(() => {
+                      const sec = formatSlotSection(resolveSlotSection(item.slot, subjects), item.slot.assoc_section);
+                      return sec ? ` · ${sec}` : "";
+                    })()}
                     {item.periods > 1 && `, ${item.periods} hours`}
                     {item.slot.room && `, room ${item.slot.room}`}
                   </span>

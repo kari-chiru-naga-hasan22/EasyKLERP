@@ -428,6 +428,8 @@ export interface TimetableSlot {
   label: string;
   room: string;
   ltps?: "L" | "T" | "P" | "S" | string;
+  section?: string;
+  assoc_section?: string;
 }
 
 export interface TimetableResponse {

@@ -1,6 +1,8 @@
 from api.scrapers.timetable import (
     extract_course_code,
+    extract_slot_assoc_section,
     extract_slot_ltps,
+    extract_slot_section,
     parse_timetable_html,
 )
 
@@ -156,3 +158,39 @@ def test_never_merges_across_breaks_and_tg_alerts_matches_canonical():
 
     # Telegram alerts engine shares exact canonical starts
     assert _PERIOD_STARTS == {p: times[0] for p, times in KL_PERIOD_TIMES.items()}
+
+
+def test_extract_slot_section_and_assoc_variants():
+    assert extract_slot_section("24EC3112-L-S-52-MA-R204") == "S-52"
+    assert extract_slot_assoc_section("24EC3112-L-S-52-MA-R204") == "MA"
+
+    assert extract_slot_section("24EC3112 - P - S-52-B - R204") == "S-52"
+    assert extract_slot_assoc_section("24EC3112 - P - S-52-B - R204") == "B"
+
+    assert extract_slot_section("24CS03EF - S - S-12") == "S-12"
+    assert extract_slot_assoc_section("24CS03EF - S - S-12") == ""
+
+    assert extract_slot_section("24EDS3101A-T-S-51A-R101") == "S-51A"
+    assert extract_slot_section("24EC07HF-L-S-51 (MA)-R204") == "S-51"
+    assert extract_slot_assoc_section("24EC07HF-L-S-51 (MA)-R204") == "MA"
+
+    assert extract_slot_section("24SDEC06-L-S52-R302") == "S-52"
+    assert extract_slot_section("24SC2006 (L)") == ""
+    assert extract_slot_assoc_section("24SC2006 (L)") == ""
+    assert extract_slot_section("24SDEC06 (S)") == ""
+
+    html = """
+    <table><tbody>
+      <tr>
+        <td>MON</td>
+        <td>24EC3112-L-S-52-MA-R204</td>
+        <td>24SC2006 (L)</td>
+      </tr>
+      <tr><td>TUE</td><td>FREE</td></tr>
+    </tbody></table>
+    """
+    mon = parse_timetable_html(html)["weekly"]["MON"]
+    assert mon[0]["section"] == "S-52"
+    assert mon[0]["assoc_section"] == "MA"
+    assert mon[1]["section"] == ""
+    assert mon[1]["assoc_section"] == ""
