@@ -147,13 +147,14 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
   const block = ({ slot, lane, lanes }: PlacedSlot, key: number, day: string) => {
     const percent = percentOf(slot);
     const section = sectionOf ? sectionOf(slot) : slot.section || "";
+    const sectionLabel = formatSlotSection(section, slot.assoc_section);
     const isLive = slot === liveSlot;
     const { top, height } = blockBounds(slot);
     const twoLines = height >= 64;
     const low = percent && percent.value < LOW;
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
     const soft = isLive ? "" : "text-ink-secondary";
-    const meta = [section, slot.room || classTypeName(inferSlotLtps(slot))].filter(Boolean).join(" · ");
+    const meta = [sectionLabel, slot.room || classTypeName(inferSlotLtps(slot))].filter(Boolean).join(" · ");
     return (
       <li
         key={key}

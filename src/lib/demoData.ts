@@ -110,17 +110,17 @@ export const DEMO_TIMETABLE: TimetableResponse = {
   synced_at: NOW,
   today_day: "MON",
   today: [
-    { period_start: 1, period_end: 2, periods: 2, start_time: "07:10", end_time: "08:50", course_code: "24SC2006", course_name: "Object Oriented Programming", label: "24SC2006-L-S59", room: "C-408", ltps: "L", section: "S-59" },
-    { period_start: 3, period_end: 4, periods: 2, start_time: "09:20", end_time: "11:00", course_code: "24EDS3101A", course_name: "Advanced Embedded Systems", label: "24EDS3101A-P-S52", room: "R-204 Lab", ltps: "P", section: "S-52" },
-    { period_start: 5, period_end: 5, periods: 1, start_time: "11:10", end_time: "12:00", course_code: "24EC2229F", course_name: "Wireless Sensor Networks", label: "24EC2229F-L-S50", room: "C-312", ltps: "L", section: "S-50" },
-    { period_start: 7, period_end: 8, periods: 2, start_time: "13:00", end_time: "14:40", course_code: "24CS03EF", course_name: "Visual Programming", label: "24CS03EF-P-S51", room: "M-105 Lab", ltps: "P", section: "S-51" },
+    { period_start: 1, period_end: 2, periods: 2, start_time: "07:10", end_time: "08:50", course_code: "24SC2006", course_name: "Object Oriented Programming", label: "24SC2006-L-S59", room: "C-408", ltps: "L", section: "S-59", assoc_section: "MA" },
+    { period_start: 3, period_end: 4, periods: 2, start_time: "09:20", end_time: "11:00", course_code: "24EDS3101A", course_name: "Advanced Embedded Systems", label: "24EDS3101A-P-S52", room: "R-204 Lab", ltps: "P", section: "S-52", assoc_section: "A" },
+    { period_start: 5, period_end: 5, periods: 1, start_time: "11:10", end_time: "12:00", course_code: "24EC2229F", course_name: "Wireless Sensor Networks", label: "24EC2229F-L-S50", room: "C-312", ltps: "L", section: "S-50", assoc_section: "MA" },
+    { period_start: 7, period_end: 8, periods: 2, start_time: "13:00", end_time: "14:40", course_code: "24CS03EF", course_name: "Visual Programming", label: "24CS03EF-P-S51", room: "M-105 Lab", ltps: "P", section: "S-51", assoc_section: "B" },
   ],
   weekly: {
     MON: [
-      { period_start: 1, period_end: 2, periods: 2, start_time: "07:10", end_time: "08:50", course_code: "24SC2006", course_name: "Object Oriented Programming", label: "24SC2006 (L)", room: "C-408", ltps: "L", section: "S-59" },
-      { period_start: 3, period_end: 4, periods: 2, start_time: "09:20", end_time: "11:00", course_code: "24EDS3101A", course_name: "Advanced Embedded Systems", label: "24EDS3101A (P)", room: "R-204", ltps: "P", section: "S-52" },
-      { period_start: 5, period_end: 5, periods: 1, start_time: "11:10", end_time: "12:00", course_code: "24EC2229F", course_name: "Wireless Sensor Networks", label: "24EC2229F (L)", room: "C-312", ltps: "L", section: "S-50" },
-      { period_start: 7, period_end: 8, periods: 2, start_time: "13:00", end_time: "14:40", course_code: "24CS03EF", course_name: "Visual Programming", label: "24CS03EF (P)", room: "M-105", ltps: "P", section: "S-51" },
+      { period_start: 1, period_end: 2, periods: 2, start_time: "07:10", end_time: "08:50", course_code: "24SC2006", course_name: "Object Oriented Programming", label: "24SC2006 (L)", room: "C-408", ltps: "L", section: "S-59", assoc_section: "MA" },
+      { period_start: 3, period_end: 4, periods: 2, start_time: "09:20", end_time: "11:00", course_code: "24EDS3101A", course_name: "Advanced Embedded Systems", label: "24EDS3101A (P)", room: "R-204", ltps: "P", section: "S-52", assoc_section: "A" },
+      { period_start: 5, period_end: 5, periods: 1, start_time: "11:10", end_time: "12:00", course_code: "24EC2229F", course_name: "Wireless Sensor Networks", label: "24EC2229F (L)", room: "C-312", ltps: "L", section: "S-50", assoc_section: "MA" },
+      { period_start: 7, period_end: 8, periods: 2, start_time: "13:00", end_time: "14:40", course_code: "24CS03EF", course_name: "Visual Programming", label: "24CS03EF (P)", room: "M-105", ltps: "P", section: "S-51", assoc_section: "B" },
     ],
     TUE: [
       { period_start: 2, period_end: 3, periods: 2, start_time: "08:00", end_time: "10:10", course_code: "24EC3112", course_name: "Discrete Time Signal Processing", label: "24EC3112 (L)", room: "C-214", ltps: "L", section: "S-52" },
