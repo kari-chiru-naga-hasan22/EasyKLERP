@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from api.auth import page_error
 from api.term_detector import resolve_term_ids
 
+from api.faculty_map import hydrate_attendance_faculty_names, parse_attendance_section
 from .crt import detect_crt_menu
 from . import (
     COURSE_NAMES,
@@ -191,7 +192,8 @@ def parse_attendance_table(html: str) -> dict[str, Any]:
             if (not name or name == code) and code in COURSE_NAMES:
                 name = COURSE_NAMES[code]
             ltps = clean_text(tds[3].get_text()).upper()[:1] or "L"
-            section = clean_text(tds[4].get_text())
+            section_raw = clean_text(tds[4].get_text())
+            section, main_section, assoc_section = parse_attendance_section(section_raw)
             year_label = clean_text(tds[5].get_text())
             sem_label = clean_text(tds[6].get_text())
             fr_date = clean_text(tds[7].get_text()).upper() or "N"
@@ -214,6 +216,8 @@ def parse_attendance_table(html: str) -> dict[str, Any]:
                     "ltps": ltps,
                     "weight": get_component_weight(ltps),
                     "section": section,
+                    "main_section": main_section,
+                    "assoc_section": assoc_section,
                     "academic_year": year_label,
                     "semester": sem_label,
                     "fr_date": fr_date,
@@ -307,6 +311,7 @@ async def fetch_attendance(
     parsed["has_crt_menu"] = has_crt_menu
     if has_crt_menu and crt_path:
         parsed["crt_attendance_path"] = crt_path
+    await hydrate_attendance_faculty_names(parsed)
     return parsed
 
 

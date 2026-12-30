@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { Button, Dialog } from "@/components/ui";
 import { inferSlotLtps } from "@/lib/morningTriage";
+import type { TimetableSlotMeta } from "@/lib/timetableMeta";
 import { formatSlotSection } from "@/lib/timetableSection";
 import {
   detectLunchPeriod,
@@ -21,6 +22,7 @@ interface WeekGridProps {
   liveSlot: TimetableSlot | null;
   percentOf: (slot: TimetableSlot) => { value: number; tone: string } | null;
   sectionOf?: (slot: TimetableSlot) => string;
+  metaOf?: (slot: TimetableSlot) => TimetableSlotMeta;
   lunchPeriod?: 5 | 6 | 7 | null;
   className?: string;
 }
@@ -65,6 +67,7 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
   liveSlot,
   percentOf,
   sectionOf,
+  metaOf,
   lunchPeriod: lunchProp,
   className = "",
 }) => {
@@ -146,15 +149,19 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
 
   const block = ({ slot, lane, lanes }: PlacedSlot, key: number, day: string) => {
     const percent = percentOf(slot);
-    const section = sectionOf ? sectionOf(slot) : slot.section || "";
-    const sectionLabel = formatSlotSection(section, slot.assoc_section);
+    const resolvedMeta = metaOf ? metaOf(slot) : null;
+    const section = resolvedMeta
+      ? resolvedMeta.displaySection
+      : formatSlotSection(sectionOf ? sectionOf(slot) : slot.section || "", slot.assoc_section);
+    const faculty = resolvedMeta?.facultyName || slot.faculty_name || "";
     const isLive = slot === liveSlot;
     const { top, height } = blockBounds(slot);
     const twoLines = height >= 64;
+    const showFaculty = Boolean(faculty) && height >= 60;
     const low = percent && percent.value < LOW;
     const name = readableName(slot.course_name) || slot.course_code || slot.label;
     const soft = isLive ? "" : "text-ink-secondary";
-    const meta = [sectionLabel, slot.room || classTypeName(inferSlotLtps(slot))].filter(Boolean).join(" · ");
+    const meta = [section, slot.room || classTypeName(inferSlotLtps(slot))].filter(Boolean).join(" · ");
     return (
       <li
         key={key}
@@ -169,9 +176,9 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
         <button
           type="button"
           onClick={() => setOpened({ day, slot })}
-          title={`${name}${section ? ` · ${formatSlotSection(section, slot.assoc_section)}` : ""} (${formatPeriodTag(slot)}), ${formatSlotTime(slot)}`}
+          title={`${name}${section ? ` · ${section}` : ""}${faculty ? ` · ${readableName(faculty)}` : ""} (${formatPeriodTag(slot)}), ${formatSlotTime(slot)}`}
           className={`flex h-full w-full flex-col justify-between overflow-hidden rounded-lg px-3 text-left text-xs leading-[1.25] transition-shadow hover:ring-2 hover:ring-accent ${
-            twoLines ? "py-2.5" : height < 46 ? "py-0.5" : "py-1.5"
+            twoLines ? "py-2" : height < 46 ? "py-0.5" : "py-1.5"
           } ${isLive ? "bg-accent text-accent-fg" : "bg-surface-1 shadow-[0_1px_2px_rgb(0_0_0/0.06)] dark:bg-surface-2"}`}
         >
           <span className={`font-semibold ${twoLines ? "line-clamp-2" : "w-full truncate"}`}>
@@ -181,11 +188,18 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
             , {formatSlotTime(slot)}
             {isLive && ", now"},{" "}
           </span>
-          <span className={`flex w-full items-end justify-between gap-2 ${soft}`}>
-            <span className="truncate tabular-nums">{meta}</span>
-            {low && (
-              <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
+          <span className={`w-full space-y-0.5 ${soft}`}>
+            {showFaculty && (
+              <span className="block truncate text-[11px] opacity-85">
+                {readableName(faculty)}
+              </span>
             )}
+            <span className="flex w-full items-end justify-between gap-2">
+              <span className="truncate tabular-nums">{meta}</span>
+              {low && (
+                <span className={`shrink-0 font-semibold tabular-nums ${isLive ? "" : percent.tone}`}>{percent.value}%</span>
+              )}
+            </span>
           </span>
         </button>
       </li>
@@ -266,7 +280,16 @@ export const WeekGrid: React.FC<WeekGridProps> = ({
         <SlotDialog
           {...opened}
           percent={percentOf(opened.slot)}
-          section={sectionOf ? sectionOf(opened.slot) : opened.slot.section || ""}
+          section={
+            metaOf
+              ? metaOf(opened.slot).fullSection || metaOf(opened.slot).displaySection
+              : sectionOf
+                ? sectionOf(opened.slot)
+                : opened.slot.section || ""
+          }
+          facultyName={
+            metaOf ? metaOf(opened.slot).facultyName : opened.slot.faculty_name || ""
+          }
           onClose={() => setOpened(null)}
         />
       )}
@@ -279,13 +302,15 @@ const SlotDialog: React.FC<{
   slot: TimetableSlot;
   percent: { value: number; tone: string } | null;
   section?: string;
+  facultyName?: string;
   onClose: () => void;
-}> = ({ day, slot, percent, section = "", onClose }) => {
-  const sectionLabel = formatSlotSection(section, slot.assoc_section);
+}> = ({ day, slot, percent, section = "", facultyName = "", onClose }) => {
+  const sectionLabel = section || formatSlotSection(slot.section, slot.assoc_section);
   const rows: [string, React.ReactNode][] = [
     ["Time", `${day}, ${formatSlotTime(slot)}`],
     ["Period", formatPeriodTag(slot) || "Not given"],
     ["Section", sectionLabel || "Not given"],
+    ["Faculty", facultyName ? readableName(facultyName) : "Not available yet"],
     ["Room", slot.room || "Not given"],
     ["Class", classTypeName(inferSlotLtps(slot))],
     ["Attendance", percent ? <strong className={percent.tone}>{percent.value}%</strong> : "No class counted yet"],

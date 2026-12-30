@@ -31,6 +31,9 @@ export interface AttendanceComponent {
   ltps: "L" | "T" | "P" | "S" | string;
   weight: number;
   section: string;
+  main_section?: string;
+  assoc_section?: string;
+  faculty_name?: string;
   academic_year: string;
   semester: string;
   fr_date: "Y" | "N" | string;
@@ -430,6 +433,7 @@ export interface TimetableSlot {
   ltps?: "L" | "T" | "P" | "S" | string;
   section?: string;
   assoc_section?: string;
+  faculty_name?: string;
 }
 
 export interface TimetableResponse {

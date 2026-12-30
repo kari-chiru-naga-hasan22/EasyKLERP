@@ -5,7 +5,7 @@ import { getAcademicCalendarConfig, type AcademicCalendarConfig } from "@/lib/ac
 import { hasClasses } from "@/lib/attendanceMath";
 import { downloadTimetableIcs } from "@/lib/icsExport";
 import { inferSlotLtps } from "@/lib/morningTriage";
-import { formatSlotSection, resolveSlotSection } from "@/lib/timetableSection";
+import { resolveTimetableMeta } from "@/lib/timetableMeta";
 import {
   compareSlots,
   detectLunchPeriod,
@@ -78,7 +78,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
     const m = bySubject.get(slot.course_code.trim().toUpperCase());
     return m && hasClasses(m) ? { value: m.percentage, tone: STATUS_TEXT[m.status] } : null;
   };
-  const sectionOf = (slot: TimetableSlot) => resolveSlotSection(slot, subjects);
+  const metaOf = (slot: TimetableSlot) => resolveTimetableMeta(slot, subjects);
 
   const actions = (
     <>
@@ -170,13 +170,18 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
                         <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-ink-secondary">
                           {isLive && <strong className="text-accent">Now,</strong>}
                           <span>{classTypeName(inferSlotLtps(slot))}</span>
-                          {sectionOf(slot) && (
+                          {metaOf(slot).displaySection && (
                             <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-primary">
-                              {formatSlotSection(sectionOf(slot), slot.assoc_section)}
+                              {metaOf(slot).displaySection}
                             </span>
                           )}
                           {slot.room && <span>room {slot.room}</span>}
                         </p>
+                        {metaOf(slot).facultyName && (
+                          <p className="mt-0.5 truncate text-xs text-ink-muted">
+                            {readableName(metaOf(slot).facultyName)}
+                          </p>
+                        )}
                       </div>
                       {percent && <span className={`figure shrink-0 text-lg ${percent.tone}`}>{percent.value}%</span>}
                     </li>
@@ -194,7 +199,7 @@ export const TimetablePage: React.FC<TimetablePageProps> = ({
         days={DAYS.map((d) => ({ key: d, name: DAY_NAMES[d], isToday: d === today, slots: slotsOf(d) }))}
         liveSlot={(live.state === "live" && live.slot) || null}
         percentOf={percentOf}
-        sectionOf={sectionOf}
+        metaOf={metaOf}
         lunchPeriod={lunchPeriod}
       />
     </div>

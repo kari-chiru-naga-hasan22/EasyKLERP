@@ -5,7 +5,7 @@ import { getAttendanceStatus, hasClasses } from "@/lib/attendanceMath";
 import { describeDay, findNextClassDay, type DayInfo } from "@/lib/dayPlan";
 import { buildMorningTriagePlan, simulateSelectedSlotsImpact, type TriageSlotItem } from "@/lib/morningTriage";
 import { formatSlotTime, getIstDateParts } from "@/lib/periodTimings";
-import { formatSlotSection, resolveSlotSection } from "@/lib/timetableSection";
+import { resolveTimetableMeta } from "@/lib/timetableMeta";
 import { getIstTodayIso } from "@/lib/semesterEngine";
 import { classTypeName, longDate, plural, readableName } from "@/lib/text";
 import type { AttendanceSubject, TcbrMode, TimetableSlot, TodayHourStatus } from "@/lib/types";
@@ -188,12 +188,22 @@ const DayPanel: React.FC<DayPanelProps> = ({
                   <span className="block text-sm text-ink-secondary">
                     {classTypeName(item.ltps)}
                     {(() => {
-                      const sec = formatSlotSection(resolveSlotSection(item.slot, subjects), item.slot.assoc_section);
-                      return sec ? ` · ${sec}` : "";
+                      const meta = resolveTimetableMeta(item.slot, subjects);
+                      return [
+                        meta.displaySection ? ` · ${meta.displaySection}` : "",
+                        item.periods > 1 ? `, ${item.periods} hours` : "",
+                        item.slot.room ? `, room ${item.slot.room}` : "",
+                      ].join("");
                     })()}
-                    {item.periods > 1 && `, ${item.periods} hours`}
-                    {item.slot.room && `, room ${item.slot.room}`}
                   </span>
+                  {(() => {
+                    const fac = resolveTimetableMeta(item.slot, subjects).facultyName;
+                    return fac ? (
+                      <span className="block truncate text-xs text-ink-muted">
+                        {readableName(fac)}
+                      </span>
+                    ) : null;
+                  })()}
                 </span>
                 <span className="mt-1.5 flex shrink-0 items-center gap-3 sm:mt-0 sm:justify-end">
                   {canPick && (

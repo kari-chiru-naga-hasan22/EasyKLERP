@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from lxml import html as lxml_html
 
 from api.auth import _FERNET, is_login_page, page_error
+from api.faculty_map import batch_write_faculty_map, normalize_section_token
 from api.scrapers import KLERP_BASE_URL, clean_text, get_page
 
 PENDING_FEEDBACK_PATH = "index.php?r=feedback%2Ffeedbackstudentresultinfo%2Fcreatestudentfeedback"
@@ -480,6 +481,23 @@ async def fetch_pending_feedback(client) -> dict[str, Any]:
     courses = pending.get("courses") or []
     if not courses:
         return pending
+
+    # Hydrate zero-PII shared Redis faculty map from already-fetched pending rows (fail-open)
+    faculty_entries: list[tuple[str, str, str, str, str, str]] = []
+    for course in courses:
+        y = course.get("academic_year") or ""
+        s = course.get("semester") or ""
+        code = course.get("course_code") or ""
+        for comp in course.get("components") or []:
+            main_sec = normalize_section_token(comp.get("section") or "")
+            assoc = (comp.get("assoc_section") or "").strip().upper()
+            full_sec = f"{main_sec}-{assoc}" if main_sec and assoc else main_sec
+            fac = (comp.get("faculty_name") or "").strip()
+            c_name = (comp.get("component") or "").strip().upper()
+            if y and s and code and c_name and full_sec and fac:
+                faculty_entries.append((y, s, code, c_name, full_sec, fac))
+    if faculty_entries:
+        await batch_write_faculty_map(faculty_entries)
 
     # Make at most 1 single filtered GET to newest-first `indexindi` (never paginates history!)
     # so submitted items (e.g. 24CC3039) show accurately even on a fresh browser/device.
