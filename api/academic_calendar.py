@@ -14,7 +14,6 @@ PUBLIC_HOLIDAYS_2026_27: list[dict[str, Any]] = [
     {"id": "h_dussehra", "name": "Vijaya Dasami (Dussehra)", "date": "2026-10-20", "enabled": True},
     {"id": "h_diwali", "name": "Deepavali (Diwali)", "date": "2026-11-08", "enabled": True},
     {"id": "h_xmas", "name": "Christmas", "date": "2026-12-25", "enabled": True},
-    {"id": "h_ny", "name": "New Year Day", "date": "2027-01-01", "enabled": True},
     {"id": "h_bhogi", "name": "Bhogi", "date": "2027-01-14", "enabled": True},
     {"id": "h_sankranti", "name": "Makara Sankranti", "date": "2027-01-15", "enabled": True},
     {"id": "h_kanuma", "name": "Kanuma", "date": "2027-01-16", "enabled": True},
